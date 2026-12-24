@@ -1,0 +1,95 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(nova-framework
+        VERSION 0.1.0
+        DESCRIPTION "Nova - C++ web framework"
+        LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+# ---- Library ----
+# Asli framework me GLOB nahi, file ke naam haath se likhte hai.
+# Nayi class banao to yaha ek line badhao, bas.
+add_library(nova
+        src/Math.cpp
+)
+add_library(Nova::nova ALIAS nova)
+
+target_compile_features(nova PUBLIC cxx_std_17)
+
+target_include_directories(nova PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+
+target_compile_options(nova PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>
+        $<$<CXX_COMPILER_ID:MSVC>:/W4>)
+
+set_target_properties(nova PROPERTIES
+        OUTPUT_NAME nova
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR}
+)
+
+# ---- Tests: sirf jab Nova khud main project ho ----
+# Dusra banda Nova jode to uske yaha tumhare test nahi banege.
+if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    set(NOVA_IS_TOP_LEVEL ON)
+else ()
+    set(NOVA_IS_TOP_LEVEL OFF)
+endif ()
+
+option(NOVA_BUILD_TESTS "Build the nova test programs" ${NOVA_IS_TOP_LEVEL})
+
+if (NOVA_BUILD_TESTS)
+    enable_testing()
+
+    file(GLOB_RECURSE NOVA_TEST_SOURCES CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+
+    foreach (test_source IN LISTS NOVA_TEST_SOURCES)
+        get_filename_component(test_name "${test_source}" NAME_WE)
+        string(REPLACE " " "_" test_name "${test_name}")
+
+        add_executable(${test_name} "${test_source}")
+        target_link_libraries(${test_name} PRIVATE Nova::nova)
+        add_test(NAME ${test_name} COMMAND ${test_name})
+    endforeach ()
+endif ()
+
+# ---- Install: dusre ke computer par Nova bithana ----
+install(TARGETS nova
+        EXPORT NovaTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+install(EXPORT NovaTargets
+        FILE NovaTargets.cmake
+        NAMESPACE Nova::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Nova
+)
+
+configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/NovaConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/NovaConfig.cmake"
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Nova
+)
+
+write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/NovaConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/NovaConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/NovaConfigVersion.cmake"
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Nova
+)
