@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: ubuntu-latest
+            name: linux-x64
+          - os: macos-latest
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Sajao
+        run: cmake --install build --config Release --prefix dist
+
+      - name: Dabba band karo
+        shell: bash
+        run: |
+          cd dist
+          cmake -E tar cf ../nova-${{ matrix.name }}.zip --format=zip .
+
+      - name: Release me rakho
+        uses: softprops/action-gh-release@v2
+        with:
+          files: nova-${{ matrix.name }}.zip
