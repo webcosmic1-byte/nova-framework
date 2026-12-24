@@ -2,7 +2,5 @@
 using namespace std;
 
 namespace nova {
-  class Math {
-    // codd
-  }
+  // code
 }
