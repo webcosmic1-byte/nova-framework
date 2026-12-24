@@ -1,8 +1,7 @@
 #include <nova/Math.hpp>
-#include <iostream>
-
-using namespace std;
 
 namespace nova {
-  Math::functionName() {...}
+  int Math::add(int a, int b) {
+    return a + b;
+  }
 }
