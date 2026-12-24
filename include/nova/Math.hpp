@@ -1,6 +1,3 @@
-#ifndef MATH_HPP
-#define MATH_HPP
+#pragma once
 
-// CODE
-
-#endif
+// code
