@@ -1,10 +1,8 @@
 #pragma once
 
-#include <iostream>
-using namespace std;
-
 namespace nova {
   class Math {
-    // code
-  }
+  public:
+    int add(int a, int b);
+  };
 }
