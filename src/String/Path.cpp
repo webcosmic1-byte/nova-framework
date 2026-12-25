@@ -1,10 +1,50 @@
 #include <nova/String/Path.hpp>
 
 namespace nova {
+namespace {
+
+// Copy of s with every '\' turned into '/'.
+std::string forwardSlashes(const std::string& s)
+{
+    std::string out = s;
+    for (char& c : out) {
+        if (c == '\\') c = '/';
+    }
+    return out;
+}
+
+// Text after the last '/' (the whole path when there is no '/').
+std::string namePart(const std::string& p)
+{
+    const std::size_t slash = p.rfind('/');
+    return slash == std::string::npos ? p : p.substr(slash + 1);
+}
+
+// Position of the extension dot inside the file name; npos when there is none.
+//   "main.cpp"   -> dot at 4
+//   "Makefile"   -> npos
+//   ".gitignore" -> npos  (leading dot is not an extension)
+//   "a.b/c"      -> npos  (dot belongs to a folder, not the file)
+std::size_t extensionDot(const std::string& p)
+{
+    const std::size_t slash = p.rfind('/');
+    const std::size_t dot = p.rfind('.');
+    if (dot == std::string::npos) return std::string::npos;
+    if (slash != std::string::npos && dot < slash) return std::string::npos;
+    if (dot == 0) return std::string::npos;
+    if (slash != std::string::npos && dot == slash + 1) return std::string::npos;
+    return dot;
+}
+
+} // namespace
+
+// ---- constructor: '\' is fixed once, on the way in ----
+Path::Path(const std::string& p) : value(forwardSlashes(p)) {}
+Path::Path(const char* p) : value(p ? forwardSlashes(p) : std::string()) {}
 
 Path& Path::set(const std::string& p)
 {
-    value = p;
+    value = forwardSlashes(p);
     return *this;
 }
 
@@ -16,13 +56,14 @@ Path& Path::reset()
 
 Path& Path::append(const std::string& part)
 {
-    if (part.empty()) return *this;
+    const std::string clean = forwardSlashes(part);
+    if (clean.empty()) return *this;
     if (value.empty()) {
-        value = part;
+        value = clean;
         return *this;
     }
     if (value.back() != '/') value += '/';
-    value += (part.front() == '/') ? part.substr(1) : part;
+    value += (clean.front() == '/') ? clean.substr(1) : clean;
     return *this;
 }
 
@@ -71,90 +112,66 @@ Path& Path::normalize()
     return *this;
 }
 
-Path& Path::parent()
-{
-    std::string s = value;
-    while (s.size() > 1 && s.back() == '/') s.pop_back();
-
-    const std::size_t p = s.rfind('/');
-    if (p == std::string::npos) {
-        value.clear();
-    } else if (p == 0) {
-        value = "/";
-    } else {
-        value = s.substr(0, p);
-    }
-    return *this;
-}
-
-Path& Path::fileName()
-{
-    const std::size_t p = value.rfind('/');
-    if (p != std::string::npos) value = value.substr(p + 1);
-    return *this;
-}
-
-Path& Path::stem()
-{
-    fileName();
-    const std::size_t dot = value.rfind('.');
-    if (dot != std::string::npos && dot != 0) value.resize(dot);
-    return *this;
-}
-
-Path& Path::extension()
-{
-    const std::string name = [this] {
-        const std::size_t p = value.rfind('/');
-        return p == std::string::npos ? value : value.substr(p + 1);
-    }();
-
-    const std::size_t dot = name.rfind('.');
-    if (dot == std::string::npos || dot == 0) value.clear();
-    else value = name.substr(dot);
-    return *this;
-}
-
 Path& Path::withExtension(const std::string& ext)
 {
     stripExtension();
     if (!ext.empty()) {
-        if (ext.front() == '.') value += ext;
-        else value += '.' + ext;
+        value += (ext.front() == '.') ? ext : '.' + ext;
     }
     return *this;
 }
 
 Path& Path::stripExtension()
 {
-    const std::size_t slash = value.rfind('/');
-    const std::size_t dot = value.rfind('.');
-    if (dot != std::string::npos && dot != 0 &&
-        (slash == std::string::npos || slash < dot) &&
-        !(dot == slash + 1)) {
-        value.resize(dot);
-    }
+    const std::size_t dot = extensionDot(value);
+    if (dot != std::string::npos) value.resize(dot);
     return *this;
+}
+
+// ---- asking: these only read, the path stays the same ----
+
+std::string Path::fileName() const
+{
+    return namePart(value);
+}
+
+std::string Path::stem() const
+{
+    std::string name = namePart(value);
+    const std::size_t dot = name.rfind('.');
+    if (dot != std::string::npos && dot != 0) name.resize(dot);
+    return name;
+}
+
+std::string Path::extension() const
+{
+    const std::size_t dot = extensionDot(value);
+    return dot == std::string::npos ? std::string() : value.substr(dot);
+}
+
+Path Path::parent() const
+{
+    std::string s = value;
+    while (s.size() > 1 && s.back() == '/') s.pop_back();
+
+    const std::size_t p = s.rfind('/');
+    if (p == std::string::npos) return Path();
+    if (p == 0) return Path("/");
+    return Path(s.substr(0, p));
 }
 
 bool Path::isAbsolute() const
 {
     if (value.empty()) return false;
-    if (value.front() == '/' || value.front() == '\\') return true;
-    return value.size() >= 2 && value[1] == ':';      // C:\ or C:/
+    if (value.front() == '/') return true;
+    // "C:/main.cpp" is absolute, "C:main.cpp" is NOT (it is relative to
+    // the current folder of drive C). The third character must be a slash.
+    return value.size() >= 3 && value[1] == ':' && (value[2] == '/' || value[2] == '\\');
 }
 
 bool Path::isRelative() const { return !isAbsolute(); }
 
-bool Path::hasExtension() const
-{
-    const std::size_t slash = value.rfind('/');
-    const std::size_t dot = value.rfind('.');
-    if (dot == std::string::npos) return false;
-    if (slash != std::string::npos && dot < slash) return false;
-    if (dot == 0 || dot == slash + 1) return false;   // ".gitignore" has no extension
-    return true;
-}
+bool Path::hasExtension() const { return extensionDot(value) != std::string::npos; }
 
 std::vector<std::string> Path::components() const
 {

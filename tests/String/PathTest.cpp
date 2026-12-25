@@ -87,11 +87,11 @@ int main()
     checkStr("parent/root", Path("/a").parent().get(), "/");
     checkStr("parent/no slash", Path("file.txt").parent().get(), "");
 
-    checkStr("fileName", Path("a/b/main.cpp").fileName().get(), "main.cpp");
-    checkStr("stem", Path("a/b/main.cpp").stem().get(), "main");
-    checkStr("extension", Path("main.cpp").extension().get(), ".cpp");
-    checkStr("extension/none", Path("Makefile").extension().get(), "");
-    checkStr("extension/dotfile", Path(".gitignore").extension().get(), "");
+    checkStr("fileName", Path("a/b/main.cpp").fileName(), "main.cpp");
+    checkStr("stem", Path("a/b/main.cpp").stem(), "main");
+    checkStr("extension", Path("main.cpp").extension(), ".cpp");
+    checkStr("extension/none", Path("Makefile").extension(), "");
+    checkStr("extension/dotfile", Path(".gitignore").extension(), "");
 
     checkStr("withExtension", Path("main.cpp").withExtension(".hpp").get(), "main.hpp");
     checkStr("withExtension/no dot", Path("main.cpp").withExtension("hpp").get(), "main.hpp");
@@ -114,6 +114,28 @@ int main()
     checkInt("size", static_cast<long long>(Path("abc").size()), 3);
     checkBool("empty", Path("").empty(), true);
     checkStr("toString", Path("a/b").toString(), "a/b");
+
+    // ---- asking must NOT change the path ----
+    {
+        Path p("src/main.cpp");
+        checkStr("query/extension", p.extension(), ".cpp");
+        checkStr("query/fileName", p.fileName(), "main.cpp");
+        checkStr("query/stem", p.stem(), "main");
+        checkStr("query/parent", p.parent().get(), "src");
+        checkStr("query/path untouched", p.get(), "src/main.cpp");
+    }
+
+    // ---- backslash is fixed once, in the constructor ----
+    checkStr("ctor/backslash", Path("src\\main.cpp").get(), "src/main.cpp");
+    checkStr("ctor/backslash fileName", Path("src\\main.cpp").fileName(), "main.cpp");
+    checkStr("ctor/backslash extension", Path("src\\main.cpp").extension(), ".cpp");
+    checkStr("set/backslash", Path().set("a\\b").get(), "a/b");
+    checkStr("append/backslash", Path("a").append("b\\c").get(), "a/b/c");
+
+    // ---- "C:" alone is not absolute ----
+    checkBool("isAbsolute/C:file", Path("C:main.cpp").isAbsolute(), false);
+    checkBool("isAbsolute/C:/file", Path("C:/main.cpp").isAbsolute(), true);
+    checkBool("isAbsolute/C:\\file", Path("C:\\main.cpp").isAbsolute(), true);
 
     checkStr("join", Path::join("src", "main.cpp").get(), "src/main.cpp");
     checkStr("join/nested", Path::join("src", "/main.cpp").get(), "src/main.cpp");
