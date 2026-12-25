@@ -1,0 +1,76 @@
+# ---- Build folders ----
+build/
+build-*/
+cmake-build-*/
+out/
+dist/
+install-test/
+install/
+
+# ---- CMake / compiler generated files ----
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+NovaConfig.cmake
+NovaConfigVersion.cmake
+NovaTargets.cmake
+CMakeUserPresets.json
+_deps/
+
+# ---- Compiled output ----
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.pdb
+*.ilk
+*.exp
+*.idb
+
+# ---- Precompiled headers / dependency files ----
+*.gch
+*.pch
+*.d
+
+# ---- Coverage / profiling ----
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+coverage/
+
+# ---- Test scratch files ----
+*.tmp
+
+# ---- Editor and IDE ----
+.vscode/
+.idea/
+.vs/
+*.code-workspace
+*.user
+*.suo
+*.sln.docstates
+*.swp
+*~
+
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# ---- Logs and local secrets ----
+*.log
+.env
+.env.*
