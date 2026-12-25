@@ -14,6 +14,11 @@ include(CMakePackageConfigHelpers)
 add_library(nova
         src/Math.cpp
         src/String/Str.cpp
+        src/String/Path.cpp
+        src/String/Slug.cpp
+        src/String/StringBuilder.cpp
+        src/String/StringView.cpp
+        src/String/Wildcard.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
