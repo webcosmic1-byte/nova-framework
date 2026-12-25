@@ -86,4 +86,5 @@ int main() {
 | `<nova/Log.hpp>` | `nova::Log`, `nova::Logger`, `nova::ProgressBar`, `nova::Spinner`, `nova::Stopwatch` | logging: levels, colours, sinks (console/file rotation/memory), patterns, progress bar |
 | `<nova/Date.hpp>` | `nova::Date` | date + time: components, weekday, format/parse, addDays/addMonths, start/end of day/month/year, diff |
 | `<nova/Uuid.hpp>` | `nova::Uuid` | UUID: v3 (MD5) / v4 (random) / v5 (SHA-1), parse/format, version/variant, nil |
+| `<nova/Version.hpp>` | `nova::Version` | semantic version: parse/compare/bump (semver 2.0.0) + library version constants |
 | `<nova/Json/JsonError.hpp>` | `nova::JsonError` | error family: JsonParseError, JsonTypeError, JsonRangeError, ... |

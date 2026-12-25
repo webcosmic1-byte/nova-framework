@@ -52,10 +52,17 @@ add_library(nova
         src/Log.cpp
         src/Date.cpp
         src/Uuid.cpp
+        src/Version.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
 target_compile_features(nova PUBLIC cxx_std_17)
+
+# Library version — nova::Version::library() / NOVA_VERSION_* macros yahi se aate hain.
+target_compile_definitions(nova PUBLIC
+        NOVA_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+        NOVA_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+        NOVA_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 
 # nlohmann json: PRIVATE include dir -> only Nova's own sources see it,
 # the users do not get this path (and nlohmann_json stays out of the install export).
