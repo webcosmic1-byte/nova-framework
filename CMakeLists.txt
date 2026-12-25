@@ -13,6 +13,7 @@ include(CMakePackageConfigHelpers)
 # Nayi class banao to yaha ek line badhao, bas.
 add_library(nova
         src/Math.cpp
+        src/String/Str.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
