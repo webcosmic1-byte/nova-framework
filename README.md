@@ -84,4 +84,5 @@ int main() {
 | `<nova/File/FileMode.hpp>` | `OpenMode`, `SeekFrom`, `FileType`, `Perm`, `CopyOption` | the small enums / flags |
 | `<nova/File/FileError.hpp>` | `nova::FileError` | error family: FileNotFoundError, FileAccessError, ... |
 | `<nova/Log.hpp>` | `nova::Log`, `nova::Logger`, `nova::ProgressBar`, `nova::Spinner`, `nova::Stopwatch` | logging: levels, colours, sinks (console/file rotation/memory), patterns, progress bar |
+| `<nova/Date.hpp>` | `nova::Date` | date + time: components, weekday, format/parse, addDays/addMonths, start/end of day/month/year, diff |
 | `<nova/Json/JsonError.hpp>` | `nova::JsonError` | error family: JsonParseError, JsonTypeError, JsonRangeError, ... |

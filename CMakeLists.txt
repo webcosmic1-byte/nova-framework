@@ -50,6 +50,7 @@ add_library(nova
         src/File/FileSystem.cpp
         src/File/TempFile.cpp
         src/Log.cpp
+        src/Date.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
