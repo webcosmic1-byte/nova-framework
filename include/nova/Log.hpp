@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -88,6 +89,7 @@ class ConsoleSink : public LogSink {
 private:
     bool color_;
     bool useStderr_;
+    bool autoFlush_ = true;
 
 public:
     explicit ConsoleSink(bool useColor = true, bool useStderr = false);
@@ -98,6 +100,8 @@ public:
     bool color() const { return color_; }
     void setStderr(bool on) { useStderr_ = on; }
     bool useStderr() const { return useStderr_; }
+    void setAutoFlush(bool on) { autoFlush_ = on; }     // false = faster, flush() yourself
+    bool autoFlush() const { return autoFlush_; }
 };
 
 // Writes to a file, with optional size based rotation (app.log -> app.log.1 -> ...).
@@ -114,6 +118,7 @@ private:
 
 public:
     explicit FileSink(const std::string& path, std::size_t maxBytes = 0, int maxFiles = 0);
+    ~FileSink() override;
     void write(const LogRecord& record, const std::string& formatted) override;
     void flush() override;
 
@@ -148,7 +153,7 @@ public:
 class Logger {
 private:
     std::string name_;
-    LogLevel level_ = LogLevel::Info;
+    std::atomic<LogLevel> level_{LogLevel::Info};
     std::string pattern_ = "{time} [{level}] {msg}";
     std::vector<std::shared_ptr<LogSink>> sinks_;
     std::mutex mutex_;
@@ -158,14 +163,21 @@ public:
 
     const std::string& name() const { return name_; }
 
-    void setLevel(LogLevel level) { level_ = level; }
-    LogLevel level() const { return level_; }
-    bool shouldLog(LogLevel level) const { return level >= level_ && level_ != LogLevel::Off; }
+    void setLevel(LogLevel level) { level_.store(level); }
+    LogLevel level() const { return level_.load(); }
+
+    // "Off" is never a message level, and nothing passes when the logger is Off
+    bool shouldLog(LogLevel level) const
+    {
+        const LogLevel own = level_.load();
+        return level != LogLevel::Off && own != LogLevel::Off && level >= own;
+    }
 
     void setPattern(const std::string& pattern) { pattern_ = pattern; }
     const std::string& pattern() const { return pattern_; }
 
     void addSink(std::shared_ptr<LogSink> sink);
+    bool hasFileSink(const std::string& path) const;      // already logging to this file?
     void clearSinks() { sinks_.clear(); }
     std::size_t sinkCount() const { return sinks_.size(); }
 
@@ -222,6 +234,7 @@ private:
     bool showEta_ = true;
     bool color_ = true;
     bool finished_ = false;
+    bool printed_ = false;
     std::chrono::steady_clock::time_point start_;
 
 public:

@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <thread>
@@ -238,7 +240,7 @@ void ConsoleSink::write(const LogRecord&, const std::string& formatted)
 {
     std::ostream& out = useStderr_ ? std::cerr : std::cout;
     out << (color_ ? formatted : stripAnsi(formatted)) << '\n';
-    out.flush();
+    if (autoFlush_) out.flush();
 }
 
 void ConsoleSink::flush()
@@ -250,6 +252,10 @@ FileSink::FileSink(const std::string& path, std::size_t maxBytes, int maxFiles)
     : path_(path), maxBytes_(maxBytes), maxFiles_(maxFiles)
 {
     stream_.open(path_, std::ios::out | std::ios::app);
+
+    std::error_code ec;
+    const auto existing = std::filesystem::file_size(path_, ec);
+    if (!ec) bytes_ = existing;      // the file may already have content
 }
 
 bool FileSink::isOpen() const
@@ -262,8 +268,7 @@ void FileSink::write(const LogRecord&, const std::string& formatted)
     if (!stream_.is_open()) return;
 
     const std::string line = stripAnsi(formatted) + "\n";
-    stream_ << line;
-    stream_.flush();
+    stream_ << line;                 // no flush per line: flush() / destructor does it
     ++written_;
     bytes_ += line.size();
 
@@ -273,6 +278,11 @@ void FileSink::write(const LogRecord&, const std::string& formatted)
 void FileSink::flush()
 {
     if (stream_.is_open()) stream_.flush();
+}
+
+FileSink::~FileSink()
+{
+    flush();
 }
 
 void FileSink::rotate()
@@ -296,7 +306,7 @@ void FileSink::rotate()
 
 void MemorySink::write(const LogRecord&, const std::string& formatted)
 {
-    lines_.push_back(formatted);
+    lines_.push_back(stripAnsi(formatted));     // plain text, readable back
 }
 
 std::string MemorySink::last() const
@@ -354,9 +364,19 @@ void Logger::fatal(const std::string& message, const char* file, int line) { log
 
 void Logger::flush()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& sink : sinks_) {
         if (sink) sink->flush();
     }
+}
+
+bool Logger::hasFileSink(const std::string& path) const
+{
+    for (const auto& sink : sinks_) {
+        const auto* fs = dynamic_cast<const FileSink*>(sink.get());
+        if (fs && fs->path() == path) return true;
+    }
+    return false;
 }
 
 Logger& Logger::get(const std::string& name)
@@ -397,6 +417,7 @@ bool Log::color() { return logColorEnabled(); }
 
 void Log::setFile(const std::string& path, std::size_t maxBytes, int maxFiles)
 {
+    if (Logger::defaultLogger().hasFileSink(path)) return;   // already logging to it
     Logger::defaultLogger().addSink(std::make_shared<FileSink>(path, maxBytes, maxFiles));
 }
 
@@ -421,14 +442,19 @@ ProgressBar::ProgressBar(std::size_t total, std::string label, std::size_t width
 
 ProgressBar::~ProgressBar()
 {
-    if (!finished_) std::cout << '\n';
+    if (printed_ && !finished_) std::cout << '\n';
 }
 
 void ProgressBar::set(std::size_t value)
 {
     value_ = value > total_ ? total_ : value;
     std::cout << '\r' << render() << std::flush;
-    if (total_ > 0 && value_ >= total_) finished_ = true;
+    printed_ = true;
+
+    if (total_ > 0 && value_ >= total_ && !finished_) {
+        std::cout << '\n' << std::flush;      // 100%: end the line
+        finished_ = true;
+    }
 }
 
 void ProgressBar::increment(std::size_t by)
@@ -440,6 +466,7 @@ void ProgressBar::finish()
 {
     value_ = total_;
     std::cout << '\r' << render() << '\n' << std::flush;
+    printed_ = true;
     finished_ = true;
 }
 

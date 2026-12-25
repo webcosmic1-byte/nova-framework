@@ -216,6 +216,43 @@ int main()
         sw.reset();
     }
 
+    // ---- regression: MemorySink plain text, Off never logs, FileSink existing size ----
+    {
+        Logger lg("reg");
+        auto m = std::make_shared<MemorySink>();
+        lg.addSink(m);
+        lg.setPattern("{level} {msg}");
+        lg.setLevel(LogLevel::Info);
+        logSetColorEnabled(true);
+        lg.info("plain");
+        checkBool("memory sink has no ansi", m->last().find('\033') == std::string::npos, true);
+        checkBool("memory sink keeps text", contains(m->last(), "plain"), true);
+        lg.log(LogLevel::Off, "off msg");
+        checkInt("log(Off) is rejected", static_cast<long long>(m->count()), 1);
+    }
+    {
+        const std::string path = "nova_log_rotate_test.tmp";
+        std::remove(path.c_str());
+        std::remove((path + ".1").c_str());
+        FileSystem::writeAll(path, std::string(40, 'x'));      // 40 bytes already there
+        {
+            FileSink fs(path, 10, 2);                          // limit 10: must rotate at once
+            fs.write(LogRecord{}, "line");
+        }
+        checkBool("existing file size counted", FileSystem::exists(path + ".1"), true);
+        std::remove(path.c_str());
+        std::remove((path + ".1").c_str());
+        std::remove((path + ".2").c_str());
+    }
+    {
+        Logger::reset();
+        Log::setFile("nova_log_setfile_test.tmp");
+        Log::setFile("nova_log_setfile_test.tmp");
+        checkInt("setFile twice = one sink", static_cast<long long>(Logger::defaultLogger().sinkCount()), 2);
+        Logger::reset();
+        std::remove("nova_log_setfile_test.tmp");
+    }
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");
