@@ -1,6 +1,68 @@
-# skeleton CMakeLists.txt me ye dalna zaruri hai 
+# nova-framework
+
+Nova is a C++17 framework for building web apps, APIs and desktop apps.
+Everything lives in the `nova` namespace.
+
+## Folder layout
+
+```
+include/nova/          public headers   ->  #include <nova/Math.hpp>
+    Math.hpp
+    String/
+        Str.hpp
+        StringBuilder.hpp
+        StringView.hpp
+        Path.hpp
+        Wildcard.hpp
+        Slug.hpp
+src/                   implementations (built into the `nova` library)
+tests/                 self-check programs (one executable per file, run by CTest)
+```
+
+## Build and test
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Install (headers + library + CMake package files):
+
+```bash
+cmake --install build --config Release --prefix ./install-test
+```
+
+## Use Nova in your own project
+
+`skeleton` ke `CMakeLists.txt` me ye dalna zaruri hai:
 
 ```cmake
 add_executable(animeverse src/main.cpp)
 target_link_libraries(animeverse PRIVATE Nova::nova)
 ```
+
+Phir code me sirf:
+
+```cpp
+#include <nova/Math.hpp>
+#include <nova/String/Str.hpp>
+
+int main() {
+    double x = nova::Math(10).add(5).multiply(2).sqrt().get();   // 5.477...
+    std::string s = nova::Str("  Hello World  ").trim().toLower().get();
+    return 0;
+}
+```
+
+## What is inside
+
+| Header | Class | What it does |
+|---|---|---|
+| `<nova/Math.hpp>` | `nova::Math` | 200 fluent math methods (arithmetic, trig, stats, easing, primes, random) |
+| `<nova/String/Str.hpp>` | `nova::Str` | 122 string methods (trim, case, replace, slice, encode, split, checks) |
+| `<nova/String/StringBuilder.hpp>` | `nova::StringBuilder` | fast appending into one buffer |
+| `<nova/String/StringView.hpp>` | `nova::StringView` | non-owning view (no copy) over a string |
+| `<nova/String/Path.hpp>` | `nova::Path` | path join / normalize / fileName / extension |
+| `<nova/String/Wildcard.hpp>` | `nova::Wildcard` | glob match with `*` and `?` |
+| `<nova/String/Slug.hpp>` | `nova::Slug` | URL slug: `"Hello, World!"` -> `"hello-world"` |

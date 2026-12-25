@@ -1131,7 +1131,9 @@ std::vector<char> Str::chars() const { return std::vector<char>(value.begin(), v
 int Str::toInt() const
 {
     try {
-        return std::stoi(value);
+        std::size_t used = 0;
+        const int v = std::stoi(value, &used);
+        return used == value.size() ? v : 0;       // "12abc" -> 0, "42" -> 42
     } catch (...) {
         return 0;
     }
@@ -1140,7 +1142,9 @@ int Str::toInt() const
 long long Str::toLong() const
 {
     try {
-        return std::stoll(value);
+        std::size_t used = 0;
+        const long long v = std::stoll(value, &used);
+        return used == value.size() ? v : 0;
     } catch (...) {
         return 0;
     }
@@ -1149,7 +1153,9 @@ long long Str::toLong() const
 double Str::toDouble() const
 {
     try {
-        return std::stod(value);
+        std::size_t used = 0;
+        const double v = std::stod(value, &used);
+        return used == value.size() ? v : 0.0;
     } catch (...) {
         return 0.0;
     }

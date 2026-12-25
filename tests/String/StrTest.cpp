@@ -260,6 +260,9 @@ int main()
     std::printf("\n--- Queries: conversions ---\n");
     checkInt("toInt", Str("42").toInt(), 42);
     checkInt("toInt/invalid", Str("abc").toInt(), 0);
+    checkInt("toInt/trailing junk", Str("12abc").toInt(), 0);
+    checkInt("toInt/leading space", Str(" 42").toInt(), 42);
+    checkBool("toDouble/trailing junk", Str("3.14xyz").toDouble() == 0.0, true);
     checkInt("toLong", Str("123456789").toLong(), 123456789);
     checkBool("toDouble", Str("3.5").toDouble() > 3.49 && Str("3.5").toDouble() < 3.51, true);
     checkBool("toBool", Str("yes").toBool(), true);

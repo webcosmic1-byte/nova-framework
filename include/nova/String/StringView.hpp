@@ -25,7 +25,7 @@ private:
 public:
     StringView() = default;
     StringView(std::string_view v) : view(v) {}
-    StringView(const std::string& s) : view(s) {}
+    explicit StringView(const std::string& s) : view(s) {}   // explicit: no temporary string
     StringView(const char* s) : view(s ? s : "") {}
 
     std::string_view get() const { return view; }

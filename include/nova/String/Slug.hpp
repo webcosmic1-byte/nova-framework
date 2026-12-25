@@ -11,6 +11,9 @@ namespace nova {
 //
 //  Rules: lower-case, every non-alphanumeric run becomes one
 //  separator, leading/trailing separators are removed.
+//
+//  Note: only ASCII letters/digits are kept, so "café" -> "caf".
+//  Non-English text needs its own transliteration step first.
 // ============================================================
 class Slug {
 private:

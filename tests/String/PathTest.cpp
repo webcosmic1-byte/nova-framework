@@ -80,6 +80,10 @@ int main()
     checkStr("normalize/dot", Path("a/./b").normalize().get(), "a/b");
     checkStr("normalize/absolute", Path("/a/../b").normalize().get(), "/b");
     checkStr("normalize/slashes", Path("a\\b\\c").normalize().get(), "a/b/c");
+    checkStr("normalize/drive root", Path("C:/").normalize().get(), "C:/");
+    checkBool("normalize/drive root stays absolute", Path("C:/").normalize().isAbsolute(), true);
+    checkStr("normalize/drive path", Path("C:/a/../b").normalize().get(), "C:/b");
+    checkStr("normalize/drive relative", Path("C:main.cpp").normalize().get(), "C:main.cpp");
 
     checkStr("normalizeSlashes", Path("a\\b\\c").normalizeSlashes().get(), "a/b/c");
 

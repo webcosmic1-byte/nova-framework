@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstdint>
 #include <numeric>
 #include <random>
@@ -35,8 +36,10 @@ double roundToPlaces(double x, int places, RoundMode mode) {
 }
 
 // F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2). Negative n -> 0.
+// F(1475) is the last one that fits in a double; F(1476) is already inf.
 double fibonacciValue(long long n) {
     if (n < 0) return 0.0;
+    if (n > 1475) return std::numeric_limits<double>::infinity();
     double a = 0.0, b = 1.0;
     for (long long i = 0; i < n; ++i) {
         const double t = a + b;
@@ -46,12 +49,65 @@ double fibonacciValue(long long n) {
     return a;
 }
 
+// (a * b) % m without overflow, for m < 2^63 (no __int128, so MSVC works too).
+unsigned long long mulMod(unsigned long long a, unsigned long long b, unsigned long long m) {
+    unsigned long long res = 0;
+    a %= m;
+    while (b > 0) {
+        if (b & 1ULL) res = (res + a) % m;
+        a = (a + a) % m;
+        b >>= 1;
+    }
+    return res;
+}
+
+unsigned long long powMod(unsigned long long a, unsigned long long e, unsigned long long m) {
+    unsigned long long res = 1ULL % m;
+    a %= m;
+    while (e > 0) {
+        if (e & 1ULL) res = mulMod(res, a, m);
+        a = mulMod(a, a, m);
+        e >>= 1;
+    }
+    return res;
+}
+
+// Deterministic Miller-Rabin: exact for every 64-bit integer, and fast even
+// for values like 1e18 where trial division would never finish.
 bool isPrimeValue(long long n) {
     if (n < 2) return false;
-    if (n % 2 == 0) return n == 2;
-    if (n % 3 == 0) return n == 3;
-    for (long long i = 5; i <= n / i; i += 6) {
-        if (n % i == 0 || n % (i + 2) == 0) return false;
+
+    static const unsigned long long smallPrimes[] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+    for (unsigned long long p : smallPrimes) {
+        if (static_cast<unsigned long long>(n) == p) return true;
+        if (n % static_cast<long long>(p) == 0) return false;
+    }
+
+    const unsigned long long un = static_cast<unsigned long long>(n);
+    unsigned long long d = un - 1;
+    int s = 0;
+    while ((d & 1ULL) == 0) {
+        d >>= 1;
+        ++s;
+    }
+
+    static const unsigned long long bases[] = {2, 325, 9375, 28178, 450775, 9780504, 1795265022};
+    for (unsigned long long a : bases) {
+        const unsigned long long base = a % un;
+        if (base == 0) continue;
+
+        unsigned long long x = powMod(base, d, un);
+        if (x == 1ULL || x == un - 1) continue;
+
+        bool composite = true;
+        for (int r = 1; r < s; ++r) {
+            x = mulMod(x, x, un);
+            if (x == un - 1) {
+                composite = false;
+                break;
+            }
+        }
+        if (composite) return false;
     }
     return true;
 }
@@ -59,12 +115,10 @@ bool isPrimeValue(long long n) {
 // Smallest prime strictly greater than n.
 double nextPrimeValue(long long n) {
     if (n < 2) return 2.0;
+    if (n > LLONG_MAX - 1000000) return 0.0;   // no room left to search safely
     long long p = n + 1;
     if (p > 2 && p % 2 == 0) ++p;
-    while (!isPrimeValue(p)) {
-        p += 2;
-        if (p > 2 && p % 2 == 0) ++p;
-    }
+    while (!isPrimeValue(p)) p += 2;
     return static_cast<double>(p);
 }
 
@@ -108,7 +162,7 @@ double perlinNoise(double x) {
     }();
 
     const double xf = x - std::floor(x);
-    const int xi = static_cast<int>(std::floor(x)) & 255;
+    const int xi = static_cast<int>(std::fmod(std::floor(x), 256.0)) & 255;
     const double n0 = gradient1(perm[xi], xf);
     const double n1 = gradient1(perm[(xi + 1) & 255], xf - 1.0);
     const double u = fadeCurve(xf);
@@ -141,6 +195,25 @@ double backOut(double t) {
     const double c3 = c1 + 1.0;
     const double u = t - 1.0;
     return 1.0 + c3 * u * u * u + c1 * u * u;
+}
+
+// double -> long long, without undefined behaviour.
+// Out-of-range values are clamped; NaN becomes 0.
+// LLONG_MIN is never returned, so std::gcd/std::lcm stay safe.
+long long toLongLongSafe(double x) {
+    if (std::isnan(x)) return 0;
+    const double two63 = 9223372036854775808.0;   // 2^63, exactly representable
+    if (x >= two63) return LLONG_MAX;
+    if (x <= -two63) return -LLONG_MAX;
+    return static_cast<long long>(x);
+}
+
+// double -> int, without undefined behaviour (out-of-range values clamped).
+int toIntSafe(double x) {
+    if (std::isnan(x)) return 0;
+    if (x >= 2147483647.0) return 2147483647;
+    if (x <= -2147483647.0) return -2147483647;
+    return static_cast<int>(x);
 }
 
 } // namespace
@@ -531,8 +604,13 @@ Math& Math::rad2deg() {
 Math& Math::factorial() {
     if (value < 0.0 || std::floor(value) != value)
         throw std::domain_error("nova::Math::factorial: requires a non-negative integer");
+    if (value > 170.0) {                       // 171! no longer fits in a double
+        value = std::numeric_limits<double>::infinity();
+        return *this;
+    }
+    const int n = static_cast<int>(value);
     double r = 1.0;
-    for (int i = 2; i <= static_cast<int>(value); ++i) r *= static_cast<double>(i);
+    for (int i = 2; i <= n; ++i) r *= static_cast<double>(i);
     value = r;
     return *this;
 }
@@ -647,15 +725,25 @@ Math& Math::antilog(double base) {
 }
 
 Math& Math::gcd(double v) {
-    const long long a = std::llround(value);
-    const long long b = std::llround(v);
+    const long long a = toLongLongSafe(std::round(value));
+    const long long b = toLongLongSafe(std::round(v));
     value = static_cast<double>(std::gcd(a, b));
     return *this;
 }
 
 Math& Math::lcm(double v) {
-    const long long a = std::llround(value);
-    const long long b = std::llround(v);
+    const long long a = toLongLongSafe(std::round(value));
+    const long long b = toLongLongSafe(std::round(v));
+    if (a == 0 || b == 0) {
+        value = 0.0;
+        return *this;
+    }
+    const long long g = std::gcd(a, b);
+    const long long absB = (b < 0) ? -b : b;
+    if (a / g > LLONG_MAX / absB) {            // would overflow: std::lcm would be UB
+        value = std::numeric_limits<double>::infinity();
+        return *this;
+    }
     value = static_cast<double>(std::lcm(a, b));
     return *this;
 }
@@ -905,7 +993,7 @@ Math& Math::fma(double y, double z) {
 }
 
 Math& Math::scalb(double n) {
-    value = std::scalbn(value, static_cast<int>(n));
+    value = std::scalbn(value, toIntSafe(n));
     return *this;
 }
 
@@ -1070,7 +1158,7 @@ Math& Math::combine(double n, double r) {
 }
 
 Math& Math::fib() {
-    value = fibonacciValue(std::llround(value));
+    value = fibonacciValue(toLongLongSafe(std::round(value)));
     return *this;
 }
 
@@ -1080,22 +1168,22 @@ Math& Math::fibonacci(int n) {
 }
 
 Math& Math::primeCheck() {
-    value = isPrimeValue(std::llround(value)) ? 1.0 : 0.0;
+    value = isPrimeValue(toLongLongSafe(std::round(value))) ? 1.0 : 0.0;
     return *this;
 }
 
 Math& Math::isPrime() {
-    value = isPrimeValue(std::llround(value)) ? 1.0 : 0.0;
+    value = isPrimeValue(toLongLongSafe(std::round(value))) ? 1.0 : 0.0;
     return *this;
 }
 
 Math& Math::nextPrime() {
-    value = nextPrimeValue(std::llround(value));
+    value = nextPrimeValue(toLongLongSafe(std::round(value)));
     return *this;
 }
 
 Math& Math::prevPrime() {
-    value = prevPrimeValue(std::llround(value));
+    value = prevPrimeValue(toLongLongSafe(std::round(value)));
     return *this;
 }
 
@@ -1197,7 +1285,7 @@ Math& Math::fractionalPart() {
 }
 
 Math& Math::toInt() {
-    value = static_cast<double>(static_cast<long long>(std::trunc(value)));
+    value = static_cast<double>(toLongLongSafe(std::trunc(value)));
     return *this;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -188,7 +189,9 @@ public:
     std::vector<char> chars() const;
 
     // ---- Conversions ----
-    int toInt() const;                                   // 0 on invalid input
+    // The whole string must be a number, else 0.
+    // ("42" -> 42, " 42" -> 42, "12abc" -> 0)
+    int toInt() const;
     long long toLong() const;
     double toDouble() const;
     bool toBool() const;                                 // "true"/"1"/"yes"/"on"

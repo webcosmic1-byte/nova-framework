@@ -340,6 +340,16 @@ int main()
     checkThrows("logBase(0)",    [] { Math(1).logBase(0); });
     checkThrows("reciprocal/0",  [] { Math(0).reciprocal(); });
     checkThrows("factorial/-1",  [] { Math(-1).factorial(); });
+
+    std::printf("\n--- big values (must not crash / UB) ---\n");
+    checkTrue("toInt/huge finite", std::isfinite(Math(1e300).toInt().get()), Math(1e300).toInt().get());
+    checkTrue("factorial/200 is inf", std::isinf(Math(200).factorial().get()), Math(200).factorial().get());
+    check("gcd/huge", Math(1e300).gcd(2).get(), 1.0);
+    checkTrue("lcm/overflow is inf", std::isinf(Math(1e300).lcm(2).get()), Math(1e300).lcm(2).get());
+    checkTrue("fib/huge is inf", std::isinf(Math(1e300).fib().get()), Math(1e300).fib().get());
+    checkTrue("isPrime/huge", Math(1e300).isPrime().get() == 0.0 || Math(1e300).isPrime().get() == 1.0, Math(1e300).isPrime().get());
+    checkTrue("scalb/huge exp", std::isfinite(Math(1).scalb(1e300).get()) || std::isinf(Math(1).scalb(1e300).get()), Math(1).scalb(1e300).get());
+    checkTrue("perlin/huge x", std::isfinite(Math(0).perlin(1e300).get()), Math(0).perlin(1e300).get());
     checkThrows("root(0)",       [] { Math(4).root(0); });
     checkThrows("chainDiv/0",    [] { Math(1).chainDiv(0); });
 

@@ -79,10 +79,28 @@ Path& Path::normalize()
 {
     normalizeSlashes();
 
-    const bool absolute = !value.empty() && value.front() == '/';
+    // Prefix is "/" for a unix root, "C:/" for an absolute drive path and
+    // "C:" for a drive-relative path (C:main.cpp). The prefix is kept as it is,
+    // so "C:/" stays absolute after normalizing.
+    std::string prefix;
+    std::size_t i = 0;
+
+    if (!value.empty() && value.front() == '/') {
+        prefix = "/";
+        i = 1;
+    } else if (value.size() >= 2 && value[1] == ':') {
+        if (value.size() >= 3 && value[2] == '/') {
+            prefix = value.substr(0, 3);   // "C:/"
+            i = 3;
+        } else {
+            prefix = value.substr(0, 2);   // "C:" (drive-relative)
+            i = 2;
+        }
+    }
+
+    const bool absolute = !prefix.empty() && prefix.back() == '/';
     std::vector<std::string> parts;
 
-    std::size_t i = 0;
     while (i <= value.size()) {
         std::size_t j = value.find('/', i);
         if (j == std::string::npos) j = value.size();
@@ -101,13 +119,12 @@ Path& Path::normalize()
         i = j + 1;
     }
 
-    std::string out;
-    if (absolute) out = "/";
+    std::string out = prefix;
     for (std::size_t k = 0; k < parts.size(); ++k) {
         if (k > 0) out += '/';
         out += parts[k];
     }
-    if (out.empty() && !absolute && !value.empty()) out = ".";
+    if (out.empty() && !value.empty()) out = ".";
     value = out;
     return *this;
 }
