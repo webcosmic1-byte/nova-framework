@@ -59,6 +59,13 @@ if (NOVA_BUILD_TESTS)
     endforeach ()
 endif ()
 
+if(MINGW)
+    target_link_options(nova INTERFACE
+        -static-libgcc
+        -static-libstdc++
+    )
+endif()
+
 # ---- Install: dusre ke computer par Nova bithana ----
 install(TARGETS nova
         EXPORT NovaTargets
