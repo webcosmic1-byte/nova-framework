@@ -19,6 +19,12 @@ add_library(nova
         src/String/StringBuilder.cpp
         src/String/StringView.cpp
         src/String/Wildcard.cpp
+        src/Json/Json.cpp
+        src/Json/JsonPointer.cpp
+        src/Json/JsonPatch.cpp
+        src/Json/JsonFile.cpp
+        src/Json/JsonBuilder.cpp
+        src/Json/JsonSchema.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

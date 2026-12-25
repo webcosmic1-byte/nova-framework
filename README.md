@@ -66,3 +66,10 @@ int main() {
 | `<nova/String/Path.hpp>` | `nova::Path` | path join / normalize / fileName / extension |
 | `<nova/String/Wildcard.hpp>` | `nova::Wildcard` | glob match with `*` and `?` |
 | `<nova/String/Slug.hpp>` | `nova::Slug` | URL slug: `"Hello, World!"` -> `"hello-world"` |
+| `<nova/Json/Json.hpp>` | `nova::Json` | JSON value: parse, dump, access, patch, diff (nlohmann ke upar layer) |
+| `<nova/Json/JsonPointer.hpp>` | `nova::JsonPointer` | RFC 6901 pointer: `/users/0/name`, back, pushBack |
+| `<nova/Json/JsonPatch.hpp>` | `nova::JsonPatch` | RFC 6902 patch + RFC 7396 merge patch (diff / apply / mergePatch) |
+| `<nova/Json/JsonFile.hpp>` | `nova::JsonFile` | read / write a JSON file |
+| `<nova/Json/JsonBuilder.hpp>` | `nova::JsonBuilder` | fluent builder: `JsonBuilder::object().set("a", 1).build()` |
+| `<nova/Json/JsonSchema.hpp>` | `nova::JsonSchema` | JSON Schema check: `validate()`, `errors()`, `check(value, schema)` |
+| `<nova/Json/JsonError.hpp>` | `nova::JsonError` | error family: JsonParseError, JsonTypeError, JsonRangeError, ... |
