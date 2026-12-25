@@ -1,25 +1,51 @@
 # nova-framework
 
-Nova is a C++17 framework for building web apps, APIs and desktop apps.
-Everything lives in the `nova` namespace.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Folder layout
+**Nova is a C++17 utility framework — the boring parts of a C++ project in one small library.**
+
+Math, strings, JSON, files, logging, dates, UUIDs and semantic versions: one CMake library,
+one namespace (`nova`), one include style (`#include <nova/...>`). No installer, no setup
+script — add it to your build and start using it.
+
+```cpp
+#include <nova/Json/Json.hpp>
+#include <nova/String/Str.hpp>
+#include <nova/Uuid.hpp>
+#include <nova/Version.hpp>
+
+#include <iostream>
+
+int main() {
+    // JSON: parse, read, dump
+    nova::Json cfg = nova::Json::parse(R"({"name": "nova", "port": 8080})");
+    std::cout << cfg["name"].asString() << " listens on " << cfg["port"].toInt() << "\n";
+
+    // Strings: fluent and chainable
+    std::string text = nova::Str("  Hello, World!  ").trim().toLower().get();
+
+    // UUIDs: v3 (MD5), v4 (random), v5 (SHA-1)
+    nova::Uuid id = nova::Uuid::v5(nova::Uuid::dns(), "www.example.com");
+
+    // Semantic versions: parse, compare, bump
+    nova::Version v("1.2.3-beta.1");
+    std::cout << text << " | " << id << " | " << v.bumpPatch() << "\n";
+    return 0;
+}
+```
+
+Output:
 
 ```
-include/nova/          public headers   ->  #include <nova/Math.hpp>
-    Math.hpp
-    String/
-        Str.hpp
-        StringBuilder.hpp
-        StringView.hpp
-        Path.hpp
-        Wildcard.hpp
-        Slug.hpp
-src/                   implementations (built into the `nova` library)
-tests/                 self-check programs (one executable per file, run by CTest)
+nova listens on 8080
+hello, world! | 2ed6657d-e927-568b-95e1-2665a8aea6a2 | 1.2.4
 ```
 
 ## Build and test
+
+Needs a C++17 compiler and CMake 3.16+. The first configure downloads
+[nlohmann/json](https://github.com/nlohmann/json) v3.11.3 (it is private to the library —
+your own code never includes it).
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -35,16 +61,27 @@ cmake --install build --config Release --prefix ./install-test
 
 ## Use Nova in your own project
 
-`skeleton` ke `CMakeLists.txt` me ye dalna zaruri hai:
+**CMake FetchContent** — no install needed:
 
 ```cmake
-find_package(Nova REQUIRED)                       # install ke baad (prefix CMAKE_PREFIX_PATH me do)
+include(FetchContent)
+FetchContent_Declare(nova
+        GIT_REPOSITORY https://github.com/webcosmic1-byte/nova-framework.git
+        GIT_TAG        v0.2.0)
+FetchContent_MakeAvailable(nova)
 
-add_executable(animeverse src/main.cpp)
-target_link_libraries(animeverse PRIVATE Nova::nova)
+add_executable(myapp src/main.cpp)
+target_link_libraries(myapp PRIVATE Nova::nova)
 ```
 
-Phir code me sirf:
+**Installed package** — after `cmake --install`, point CMake at the prefix:
+
+```cmake
+find_package(Nova REQUIRED)          # prefix ko CMAKE_PREFIX_PATH me do
+target_link_libraries(myapp PRIVATE Nova::nova)
+```
+
+Then in code:
 
 ```cpp
 #include <nova/Math.hpp>
@@ -68,12 +105,13 @@ int main() {
 | `<nova/String/Path.hpp>` | `nova::Path` | path join / normalize / fileName / extension |
 | `<nova/String/Wildcard.hpp>` | `nova::Wildcard` | glob match with `*` and `?` |
 | `<nova/String/Slug.hpp>` | `nova::Slug` | URL slug: `"Hello, World!"` -> `"hello-world"` |
-| `<nova/Json/Json.hpp>` | `nova::Json` | JSON value: parse, dump, access, patch, diff (nlohmann ke upar layer) |
+| `<nova/Json/Json.hpp>` | `nova::Json` | JSON value: parse, dump, access, patch, diff (layer over nlohmann) |
 | `<nova/Json/JsonPointer.hpp>` | `nova::JsonPointer` | RFC 6901 pointer: `/users/0/name`, back, pushBack |
 | `<nova/Json/JsonPatch.hpp>` | `nova::JsonPatch` | RFC 6902 patch + RFC 7396 merge patch (diff / apply / mergePatch) |
 | `<nova/Json/JsonFile.hpp>` | `nova::JsonFile` | read / write a JSON file |
 | `<nova/Json/JsonBuilder.hpp>` | `nova::JsonBuilder` | fluent builder: `JsonBuilder::object().set("a", 1).build()` |
 | `<nova/Json/JsonSchema.hpp>` | `nova::JsonSchema` | JSON Schema check: `validate()`, `errors()`, `check(value, schema)` |
+| `<nova/Json/JsonError.hpp>` | `nova::JsonError` | error family: JsonParseError, JsonTypeError, JsonRangeError, ... |
 | `<nova/File/File.hpp>` | `nova::File` | file handle: open/read/write/seek/truncate (fstream ka poora use) |
 | `<nova/File/FileSystem.hpp>` | `nova::FileSystem` | static helpers: exists, size, copy, rename, list, space, paths (std::filesystem) |
 | `<nova/File/Directory.hpp>` | `nova::Directory` | one folder: entries, files, subdirectories, create/remove |
@@ -87,4 +125,22 @@ int main() {
 | `<nova/Date.hpp>` | `nova::Date` | date + time: components, weekday, format/parse, addDays/addMonths, start/end of day/month/year, diff |
 | `<nova/Uuid.hpp>` | `nova::Uuid` | UUID: v3 (MD5) / v4 (random) / v5 (SHA-1), parse/format, version/variant, nil |
 | `<nova/Version.hpp>` | `nova::Version` | semantic version: parse/compare/bump (semver 2.0.0) + library version constants |
-| `<nova/Json/JsonError.hpp>` | `nova::JsonError` | error family: JsonParseError, JsonTypeError, JsonRangeError, ... |
+
+## Folder layout
+
+```
+include/nova/          public headers   ->  #include <nova/Math.hpp>
+src/                   implementations (built into the `nova` library)
+tests/                 self-check programs (one executable per file, run by CTest)
+cmake/                 CMake package config (NovaConfig.cmake.in)
+```
+
+## Requirements
+
+- C++17 compiler (GCC 9+, Clang 10+, MSVC 2019+)
+- CMake 3.16+
+- Network on the first configure only, to fetch nlohmann/json v3.11.3
+
+## License
+
+MIT — see [LICENSE](LICENSE).

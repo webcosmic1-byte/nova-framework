@@ -268,13 +268,13 @@ int main()
     // ---- library version constants ----
     {
         const Version lib = Version::library();
-        checkStr("library() string", lib.toString(), "0.1.0");
-        checkStr("libraryString()", Version::libraryString(), "0.1.0");
-        checkStr("NOVA_VERSION_STRING", NOVA_VERSION_STRING, "0.1.0");
+        checkStr("library() string", lib.toString(), "0.2.0");
+        checkStr("libraryString()", Version::libraryString(), "0.2.0");
+        checkStr("NOVA_VERSION_STRING", NOVA_VERSION_STRING, "0.2.0");
         checkInt("NOVA_VERSION_MAJOR", NOVA_VERSION_MAJOR, 0);
-        checkInt("NOVA_VERSION_MINOR", NOVA_VERSION_MINOR, 1);
+        checkInt("NOVA_VERSION_MINOR", NOVA_VERSION_MINOR, 2);
         checkInt("NOVA_VERSION_PATCH", NOVA_VERSION_PATCH, 0);
-        checkBool("library() == parsed", lib == Version("0.1.0"), true);
+        checkBool("library() == parsed", lib == Version("0.2.0"), true);
         checkBool("library() stable", lib.isStable(), true);
         checkBool("library() not zero", lib.isZero(), false);
     }
