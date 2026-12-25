@@ -49,6 +49,7 @@ add_library(nova
         src/File/DirectoryIterator.cpp
         src/File/FileSystem.cpp
         src/File/TempFile.cpp
+        src/Log.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
