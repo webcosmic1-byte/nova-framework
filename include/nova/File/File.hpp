@@ -81,7 +81,7 @@ public:
     void seek(std::int64_t offset, SeekFrom from = SeekFrom::Begin);
     void rewind();                                      // seek(0, Begin)
     void seekEnd();                                     // seek(0, End)
-    std::uint64_t size();                               // size of the file on disk
+    std::uint64_t size() const;                         // size of the file on disk
     void truncate(std::uint64_t newSize);               // cut / grow the file
     void flush();
 };

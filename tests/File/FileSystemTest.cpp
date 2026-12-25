@@ -213,6 +213,8 @@ int main()
 
     // ---- errors ----
     checkThrows<FileNotFoundError>("size missing", [] { FileSystem::size("no_such_file_xyz.txt"); });
+    checkThrows<FileTypeError>("readAll(dir)", [&] { FileSystem::readAll(kDir); });
+    checkThrows<FileTypeError>("readLines(dir)", [&] { FileSystem::readLines(kDir); });
 
     FileSystem::removeAll(kDir);
 

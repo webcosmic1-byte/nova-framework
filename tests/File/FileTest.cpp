@@ -204,6 +204,15 @@ int main()
         checkBool("move: old closed", a.isOpen(), false);
     }
 
+    // ---- regression: read(0) after a read must be empty, a directory is not a file ----
+    {
+        File f(kPath);
+        f.read(3);
+        checkStr("read(0) after read", f.read(0), "");
+        checkInt("readBytes(0) after read", static_cast<long long>(f.readBytes(0).size()), 0);
+    }
+    checkThrows<FileTypeError>("File on directory", [&] { File f(kDir); });
+
     // ---- errors ----
     checkThrows<FileNotFoundError>("missing file", [] { File f("no_such_file_xyz.txt"); });
     checkThrows<FileNotFoundError>("readAll missing", [] { FileSystem::readAll("no_such_file_xyz.txt"); });

@@ -15,7 +15,7 @@ bool Directory::exists() const
 
 bool Directory::isEmpty() const
 {
-    return count() == 0;
+    return FileSystem::isEmpty(path_);     // stops at the first entry
 }
 
 std::size_t Directory::count() const

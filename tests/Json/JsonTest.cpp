@@ -414,6 +414,14 @@ int main()
         checkStr("emplaceBack array", arr.dump(), "[7,8]");
     }
 
+    // ---- regression: get<unsigned long long>() handles the full unsigned range ----
+    checkBool("get<unsigned long long> max",
+              Json(18446744073709551615ULL).get<unsigned long long>() == 18446744073709551615ULL, true);
+    checkBool("toULongLong max",
+              Json(18446744073709551615ULL).toULongLong() == 18446744073709551615ULL, true);
+    checkThrowsAs<nova::JsonRangeError>("toULongLong negative", [] { Json(-1).toULongLong(); });
+    checkThrowsAs<nova::JsonRangeError>("get<unsigned> out of range", [] { Json(5000000000LL).get<unsigned>(); });
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

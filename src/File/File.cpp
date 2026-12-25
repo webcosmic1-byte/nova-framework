@@ -67,6 +67,11 @@ File& File::operator=(File&& other) noexcept
 
 bool File::open(const std::string& path, OpenMode mode)
 {
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+        throw FileTypeError("nova::File: path is a directory, not a file: " + path);
+    }
+
     close();
     path_ = path;
     mode_ = mode;
@@ -110,8 +115,10 @@ std::string File::readAll()
 
 std::string File::read(std::size_t n)
 {
+    if (n == 0) return std::string();       // nothing asked: no read, no gcount()
+
     std::string out(n, '\0');
-    if (n > 0) stream_.read(&out[0], static_cast<std::streamsize>(n));
+    stream_.read(&out[0], static_cast<std::streamsize>(n));
     out.resize(static_cast<std::size_t>(stream_.gcount()));
     if (stream_.eof() || stream_.fail()) stream_.clear();
     return out;
@@ -152,8 +159,10 @@ std::size_t File::forEachLine(const std::function<void(const std::string&)>& fn)
 
 std::vector<std::uint8_t> File::readBytes(std::size_t n)
 {
+    if (n == 0) return std::vector<std::uint8_t>();
+
     std::vector<std::uint8_t> out(n);
-    if (n > 0) stream_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(n));
+    stream_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(n));
     out.resize(static_cast<std::size_t>(stream_.gcount()));
     if (stream_.eof() || stream_.fail()) stream_.clear();
     return out;
@@ -251,7 +260,7 @@ void File::seek(std::int64_t offset, SeekFrom from)
 void File::rewind() { seek(0, SeekFrom::Begin); }
 void File::seekEnd() { seek(0, SeekFrom::End); }
 
-std::uint64_t File::size()
+std::uint64_t File::size() const
 {
     std::error_code ec;
     const auto s = std::filesystem::file_size(path_, ec);

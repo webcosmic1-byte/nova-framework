@@ -174,10 +174,15 @@ bool FileSystem::isExecutable(const std::string& path)
 bool FileSystem::isEmpty(const std::string& path)
 {
     std::error_code ec;
-    if (fs::is_directory(path, ec)) return entryCount(path) == 0;
-    std::error_code e2;
-    const auto s = fs::file_size(path, e2);
-    if (e2) return false;
+    if (fs::is_directory(path, ec)) {
+        std::error_code e2;
+        fs::directory_iterator it(path, e2);
+        if (e2) fail("isEmpty", e2, path);
+        return it == fs::directory_iterator();     // stop at the first entry
+    }
+    std::error_code e3;
+    const auto s = fs::file_size(path, e3);
+    if (e3) return false;
     return s == 0;
 }
 
@@ -251,6 +256,7 @@ bool FileSystem::equivalent(const std::string& a, const std::string& b)
 
 std::string FileSystem::readAll(const std::string& path)
 {
+    if (isDirectory(path)) throw FileTypeError("nova::FileSystem::readAll: path is a directory: " + path);
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         if (!exists(path)) throw FileNotFoundError("nova::FileSystem::readAll: file not found: " + path);
@@ -263,6 +269,7 @@ std::string FileSystem::readAll(const std::string& path)
 
 std::vector<std::string> FileSystem::readLines(const std::string& path)
 {
+    if (isDirectory(path)) throw FileTypeError("nova::FileSystem::readLines: path is a directory: " + path);
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         if (!exists(path)) throw FileNotFoundError("nova::FileSystem::readLines: file not found: " + path);
@@ -276,6 +283,7 @@ std::vector<std::string> FileSystem::readLines(const std::string& path)
 
 std::string FileSystem::readFirstLine(const std::string& path)
 {
+    if (isDirectory(path)) throw FileTypeError("nova::FileSystem::readFirstLine: path is a directory: " + path);
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         if (!exists(path)) throw FileNotFoundError("nova::FileSystem::readFirstLine: file not found: " + path);

@@ -61,8 +61,8 @@ public:
     static void touch(const std::string& path);             // create if missing, else update time
     static void createDirectory(const std::string& path);   // one folder, parent must exist
     static void createDirectories(const std::string& path); // every missing parent too
-    static void remove(const std::string& path);            // file or empty folder
-    static void removeAll(const std::string& path);         // everything inside too
+    static void remove(const std::string& path);            // file or empty folder; no-op when missing
+    static void removeAll(const std::string& path);         // everything inside too; no-op when missing
 
     // ---- copy / move ----
     static void copy(const std::string& from, const std::string& to, CopyOption opt = CopyOption::None);

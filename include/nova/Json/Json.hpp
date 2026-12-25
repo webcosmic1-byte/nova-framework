@@ -59,6 +59,7 @@ private:
     explicit Json(std::unique_ptr<Impl> p);   // defined in src/Json/Json.cpp
 
     friend class JsonRef;
+    friend class JsonSchema;      // reads impl->j directly (no copies while validating)
     friend class JsonIterator;
     friend class JsonConstIterator;
 
@@ -212,6 +213,7 @@ public:
     // ---- typed access (throws std::runtime_error on the wrong type) ----
     int toInt() const;
     long long toLong() const;
+    unsigned long long toULongLong() const;
     double toDouble() const;
     bool toBool() const;
     std::string asString() const;
@@ -227,17 +229,17 @@ public:
         else if constexpr (std::is_same_v<T, std::map<std::string, Json>>) return getObject();
         else if constexpr (std::is_same_v<T, double>) return toDouble();
         else if constexpr (std::is_same_v<T, float>) return static_cast<float>(toDouble());
+        else if constexpr (std::is_unsigned_v<T>) {
+            const unsigned long long v = toULongLong();   // full unsigned range
+            if (v > static_cast<unsigned long long>(std::numeric_limits<T>::max()))
+                throw JsonRangeError("nova::Json::get<T>: value out of range");
+            return static_cast<T>(v);
+        }
         else if constexpr (std::is_integral_v<T>) {
-            const long long v = toLong();     // throws if not a number / out of long long range
-            if constexpr (std::is_unsigned_v<T>) {
-                if (v < 0 || static_cast<unsigned long long>(v) >
-                                 static_cast<unsigned long long>(std::numeric_limits<T>::max()))
-                    throw JsonRangeError("nova::Json::get<T>: value out of range");
-            } else {
-                if (v < static_cast<long long>(std::numeric_limits<T>::min()) ||
-                    v > static_cast<long long>(std::numeric_limits<T>::max()))
-                    throw JsonRangeError("nova::Json::get<T>: value out of range");
-            }
+            const long long v = toLong();                 // signed: throws outside long long
+            if (v < static_cast<long long>(std::numeric_limits<T>::min()) ||
+                v > static_cast<long long>(std::numeric_limits<T>::max()))
+                throw JsonRangeError("nova::Json::get<T>: value out of range");
             return static_cast<T>(v);
         }
         else static_assert(sizeof(T) == 0, "nova::Json::get<T>: unsupported type");
@@ -338,6 +340,7 @@ public:
 
     int toInt() const;
     long long toLong() const;
+    unsigned long long toULongLong() const;
     double toDouble() const;
     bool toBool() const;
     std::string asString() const;

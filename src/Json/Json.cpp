@@ -8,18 +8,9 @@
 #include <stdexcept>
 #include <utility>
 
+#include "JsonImpl.hpp"
+
 namespace nova {
-
-// ============================================================
-//  Json::Impl — the hidden engine.
-//  nlohmann::json lives here and nowhere in the public headers.
-// ============================================================
-struct Json::Impl {
-    nlohmann::json j;
-
-    Impl() = default;
-    explicit Impl(nlohmann::json v) : j(std::move(v)) {}
-};
 
 Json::Json(std::unique_ptr<Impl> p) : impl(std::move(p)) {}
 
@@ -561,6 +552,24 @@ long long Json::toLong() const
     return static_cast<long long>(d);
 }
 
+unsigned long long Json::toULongLong() const
+{
+    if (!impl->j.is_number()) throw JsonTypeError("nova::Json::toULongLong: value is not a number");
+
+    if (impl->j.is_number_unsigned()) return impl->j.get<unsigned long long>();
+    if (impl->j.is_number_integer()) {
+        const long long v = impl->j.get<long long>();
+        if (v < 0) throw JsonRangeError("nova::Json::toULongLong: negative value");
+        return static_cast<unsigned long long>(v);
+    }
+
+    const double d = impl->j.get<double>();
+    const double two64 = 18446744073709551616.0;       // 2^64
+    if (!(d >= 0.0 && d < two64))
+        throw JsonRangeError("nova::Json::toULongLong: value out of unsigned long long range");
+    return static_cast<unsigned long long>(d);
+}
+
 double Json::toDouble() const
 {
     if (!impl->j.is_number()) throw JsonTypeError("nova::Json::toDouble: value is not a number");
@@ -754,6 +763,7 @@ std::string JsonRef::toString() const { return dump(); }
 
 int JsonRef::toInt() const { return get().toInt(); }
 long long JsonRef::toLong() const { return get().toLong(); }
+unsigned long long JsonRef::toULongLong() const { return get().toULongLong(); }
 double JsonRef::toDouble() const { return get().toDouble(); }
 bool JsonRef::toBool() const { return get().toBool(); }
 std::string JsonRef::asString() const { return get().asString(); }

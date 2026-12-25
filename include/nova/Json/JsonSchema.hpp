@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,17 +25,18 @@ namespace nova {
 // ============================================================
 class JsonSchema {
 private:
-    Json schema_;
+    struct Impl;
+    std::shared_ptr<Impl> impl;     // the schema kept once, read without copying
 
 public:
-    JsonSchema() : schema_(Json::object()) {}          // empty schema: everything passes
-    explicit JsonSchema(const Json& schema) : schema_(schema) {}
+    JsonSchema();                                   // empty schema: everything passes
+    explicit JsonSchema(const Json& schema);
 
     bool validate(const Json& value) const;
     std::vector<std::string> errors(const Json& value) const;
     std::string firstError(const Json& value) const;
 
-    const Json& get() const { return schema_; }
+    const Json& get() const;
 
     // one-shot helper
     static bool check(const Json& value, const Json& schema);
