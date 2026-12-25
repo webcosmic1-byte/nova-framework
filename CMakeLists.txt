@@ -42,6 +42,13 @@ add_library(nova
         src/Json/JsonFile.cpp
         src/Json/JsonBuilder.cpp
         src/Json/JsonSchema.cpp
+        src/File/FileStatus.cpp
+        src/File/DirectoryEntry.cpp
+        src/File/File.cpp
+        src/File/Directory.cpp
+        src/File/DirectoryIterator.cpp
+        src/File/FileSystem.cpp
+        src/File/TempFile.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

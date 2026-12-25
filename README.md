@@ -74,4 +74,13 @@ int main() {
 | `<nova/Json/JsonFile.hpp>` | `nova::JsonFile` | read / write a JSON file |
 | `<nova/Json/JsonBuilder.hpp>` | `nova::JsonBuilder` | fluent builder: `JsonBuilder::object().set("a", 1).build()` |
 | `<nova/Json/JsonSchema.hpp>` | `nova::JsonSchema` | JSON Schema check: `validate()`, `errors()`, `check(value, schema)` |
+| `<nova/File/File.hpp>` | `nova::File` | file handle: open/read/write/seek/truncate (fstream ka poora use) |
+| `<nova/File/FileSystem.hpp>` | `nova::FileSystem` | static helpers: exists, size, copy, rename, list, space, paths (std::filesystem) |
+| `<nova/File/Directory.hpp>` | `nova::Directory` | one folder: entries, files, subdirectories, create/remove |
+| `<nova/File/DirectoryIterator.hpp>` | `nova::DirectoryIterator` | walk a folder (recursive too) |
+| `<nova/File/DirectoryEntry.hpp>` | `nova::DirectoryEntry` | one entry: name, stem, extension, size, status |
+| `<nova/File/FileStatus.hpp>` | `nova::FileStatus` | type, size, permissions, last write time |
+| `<nova/File/TempFile.hpp>` | `nova::TempFile` | temporary file that removes itself |
+| `<nova/File/FileMode.hpp>` | `OpenMode`, `SeekFrom`, `FileType`, `Perm`, `CopyOption` | the small enums / flags |
+| `<nova/File/FileError.hpp>` | `nova::FileError` | error family: FileNotFoundError, FileAccessError, ... |
 | `<nova/Json/JsonError.hpp>` | `nova::JsonError` | error family: JsonParseError, JsonTypeError, JsonRangeError, ... |
