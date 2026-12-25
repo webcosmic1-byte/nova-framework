@@ -59,6 +59,15 @@ bool contains(const std::string& text, const std::string& part)
     return text.find(part) != std::string::npos;
 }
 
+// FileSink rotates to path.1 .. path.N — remove the file and every rotated copy.
+void removeLogFiles(const std::string& path, int maxFiles = 3)
+{
+    std::remove(path.c_str());
+    for (int i = 1; i <= maxFiles; ++i) {
+        std::remove((path + "." + std::to_string(i)).c_str());
+    }
+}
+
 } // namespace
 
 int main()
@@ -137,8 +146,7 @@ int main()
     // ---- FileSink + rotation ----
     {
         const std::string path = "nova_log_test.tmp";
-        std::remove(path.c_str());
-        std::remove((path + ".1").c_str());
+        removeLogFiles(path, 3);
         {
             FileSink fs(path, 40, 3);       // rotate every 40 bytes
             Logger lg("filetest");
@@ -153,9 +161,7 @@ int main()
         const std::string content = FileSystem::readAll(path);
         checkBool("file content has line", contains(content, "line-"), true);
         checkBool("file content has no ansi", contains(content, "\033"), false);
-        std::remove(path.c_str());
-        std::remove((path + ".1").c_str());
-        std::remove((path + ".2").c_str());
+        removeLogFiles(path, 3);
     }
 
     // ---- Log facade ----
@@ -232,17 +238,14 @@ int main()
     }
     {
         const std::string path = "nova_log_rotate_test.tmp";
-        std::remove(path.c_str());
-        std::remove((path + ".1").c_str());
+        removeLogFiles(path, 2);
         FileSystem::writeAll(path, std::string(40, 'x'));      // 40 bytes already there
         {
             FileSink fs(path, 10, 2);                          // limit 10: must rotate at once
             fs.write(LogRecord{}, "line");
         }
         checkBool("existing file size counted", FileSystem::exists(path + ".1"), true);
-        std::remove(path.c_str());
-        std::remove((path + ".1").c_str());
-        std::remove((path + ".2").c_str());
+        removeLogFiles(path, 2);
     }
     {
         Logger::reset();
