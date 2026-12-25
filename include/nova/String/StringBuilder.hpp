@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <type_traits>
 
 namespace nova {
 
@@ -32,6 +33,15 @@ public:
     StringBuilder& append(char c);
     StringBuilder& append(int v);
     StringBuilder& append(long long v);
+
+    // any other integral type (size_t, long, unsigned, ...): same as long long
+    template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                                  !std::is_same<T, bool>::value &&
+                                                  !std::is_same<T, char>::value, int>::type = 0>
+    StringBuilder& append(T v) {
+        return append(static_cast<long long>(v));
+    }
+
     StringBuilder& append(double v, int precision = 6);
     StringBuilder& appendLine(const std::string& s = "");        // adds '\n'
     StringBuilder& appendRepeated(const std::string& s, int times);
@@ -54,6 +64,14 @@ public:
     StringBuilder& operator<<(char c);
     StringBuilder& operator<<(int v);
     StringBuilder& operator<<(long long v);
+
+    template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                                  !std::is_same<T, bool>::value &&
+                                                  !std::is_same<T, char>::value, int>::type = 0>
+    StringBuilder& operator<<(T v) {
+        return append(static_cast<long long>(v));
+    }
+
     StringBuilder& operator<<(double v);
 };
 

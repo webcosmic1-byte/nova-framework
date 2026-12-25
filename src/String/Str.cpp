@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <random>
 #include <regex>
@@ -10,6 +11,27 @@
 
 namespace nova {
 namespace {
+
+// Position of the extension dot; npos when there is none.
+// A leading dot (".gitignore") and dots-only names ("..") are not extensions.
+std::size_t extensionDot(const std::string& s)
+{
+    const std::size_t slash = s.rfind('/');
+    const std::size_t dot = s.rfind('.');
+    if (dot == std::string::npos) return std::string::npos;
+    if (slash != std::string::npos && dot < slash) return std::string::npos;
+    if (dot == 0) return std::string::npos;
+    if (slash != std::string::npos && dot == slash + 1) return std::string::npos;
+
+    bool onlyDots = true;
+    for (std::size_t i = (slash == std::string::npos ? 0 : slash + 1); i < s.size(); ++i) {
+        if (s[i] != '.') {
+            onlyDots = false;
+            break;
+        }
+    }
+    return onlyDots ? std::string::npos : dot;
+}
 
 bool isSpaceChar(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 bool isAlphaChar(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
@@ -122,8 +144,9 @@ Str& Str::appendRepeated(const std::string& s, int times)
 
 Str& Str::repeat(int times)
 {
+    if (times < 0) return *this;                  // negative -> unchanged
     std::string out;
-    if (times > 0) out.reserve(value.size() * static_cast<std::size_t>(times));
+    out.reserve(value.size() * static_cast<std::size_t>(times));
     for (int i = 0; i < times; ++i) out += value;
     value = out;
     return *this;
@@ -855,23 +878,16 @@ Str& Str::fileName()
 
 Str& Str::fileExtension()
 {
-    const std::size_t dot = value.rfind('.');
-    const std::size_t slash = value.rfind('/');
-    if (dot == std::string::npos || (slash != std::string::npos && slash > dot)) {
-        value.clear();
-    } else {
-        value = value.substr(dot + 1);
-    }
+    const std::size_t dot = extensionDot(value);
+    if (dot == std::string::npos) value.clear();
+    else value = value.substr(dot + 1);
     return *this;
 }
 
 Str& Str::stripExtension()
 {
-    const std::size_t dot = value.rfind('.');
-    const std::size_t slash = value.rfind('/');
-    if (dot != std::string::npos && (slash == std::string::npos || slash < dot)) {
-        value.resize(dot);
-    }
+    const std::size_t dot = extensionDot(value);
+    if (dot != std::string::npos) value.resize(dot);
     return *this;
 }
 
@@ -1083,6 +1099,7 @@ bool Str::matchesRegex(const std::string& pattern) const
 std::vector<std::string> Str::split(const std::string& delim) const
 {
     std::vector<std::string> out;
+    if (value.empty()) return out;                 // "" -> no pieces
     if (delim.empty()) {
         if (!value.empty()) out.push_back(value);
         return out;
@@ -1112,6 +1129,7 @@ std::vector<std::string> Str::splitWhitespace() const
 std::vector<std::string> Str::splitLines() const
 {
     std::vector<std::string> out;
+    if (value.empty()) return out;                 // "" -> no lines
     std::size_t start = 0;
     while (start <= value.size()) {
         std::size_t p = value.find('\n', start);

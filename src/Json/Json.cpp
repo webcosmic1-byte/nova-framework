@@ -1,5 +1,7 @@
 #include <nova/Json/Json.hpp>
 
+#include <nlohmann/json.hpp>   // fetched by CMake (FetchContent), private to the library
+
 #include <nova/Json/JsonPointer.hpp>
 
 #include <ostream>
@@ -7,20 +9,47 @@
 #include <utility>
 
 namespace nova {
+
+// ============================================================
+//  Json::Impl — the hidden engine.
+//  nlohmann::json lives here and nowhere in the public headers.
+// ============================================================
+struct Json::Impl {
+    nlohmann::json j;
+
+    Impl() = default;
+    explicit Impl(nlohmann::json v) : j(std::move(v)) {}
+};
+
+Json::Json(std::unique_ptr<Impl> p) : impl(std::move(p)) {}
+
 namespace {
 
-JsonType typeOf(const nlohmann::json& j)
+JsonType typeOf(const nlohmann::json& value)
 {
-    if (j.is_null()) return JsonType::Null;
-    if (j.is_boolean()) return JsonType::Boolean;
-    if (j.is_number_unsigned()) return JsonType::NumberUnsigned;
-    if (j.is_number_integer()) return JsonType::NumberInteger;
-    if (j.is_number_float()) return JsonType::NumberFloat;
-    if (j.is_string()) return JsonType::String;
-    if (j.is_binary()) return JsonType::Binary;
-    if (j.is_array()) return JsonType::Array;
+    if (value.is_null()) return JsonType::Null;
+    if (value.is_boolean()) return JsonType::Boolean;
+    if (value.is_number_unsigned()) return JsonType::NumberUnsigned;
+    if (value.is_number_integer()) return JsonType::NumberInteger;
+    if (value.is_number_float()) return JsonType::NumberFloat;
+    if (value.is_string()) return JsonType::String;
+    if (value.is_binary()) return JsonType::Binary;
+    if (value.is_array()) return JsonType::Array;
     return JsonType::Object;
 }
+
+// Builds a nlohmann json_pointer; bad pointer text -> JsonPointerError.
+nlohmann::json::json_pointer makePointer(const std::string& text)
+{
+    try {
+        return nlohmann::json::json_pointer(text);
+    } catch (const nlohmann::json::exception& e) {
+        throw JsonPointerError(e.what());
+    }
+}
+
+nlohmann::json* nodeOf(void* p) { return static_cast<nlohmann::json*>(p); }
+const nlohmann::json* nodeOf(const void* p) { return static_cast<const nlohmann::json*>(p); }
 
 // Runs fn and turns nlohmann's exceptions into nova::Json* errors,
 // so that no nlohmann type ever reaches the user.
@@ -46,65 +75,67 @@ auto guarded(Fn&& fn) -> decltype(fn())
 //  constructors
 // ============================================================
 
-Json::Json() : j() {}
-Json::Json(std::nullptr_t) : j(nullptr) {}
-Json::Json(bool v) : j(v) {}
-Json::Json(int v) : j(v) {}
-Json::Json(unsigned int v) : j(v) {}
-Json::Json(long long v) : j(v) {}
-Json::Json(unsigned long long v) : j(v) {}
-Json::Json(double v) : j(v) {}
-Json::Json(const char* v) : j(v ? nlohmann::json(v) : nlohmann::json(nullptr)) {}
-Json::Json(const std::string& v) : j(v) {}
-Json::Json(std::string_view v) : j(std::string(v)) {}
+Json::Json() : impl(std::make_unique<Impl>()) {}
+Json::Json(std::nullptr_t) : impl(std::make_unique<Impl>(nlohmann::json(nullptr))) {}
+Json::Json(bool v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(int v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(unsigned int v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(long v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(unsigned long v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(long long v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(unsigned long long v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(double v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(const char* v) : impl(std::make_unique<Impl>(v ? nlohmann::json(v) : nlohmann::json(nullptr))) {}
+Json::Json(const std::string& v) : impl(std::make_unique<Impl>(nlohmann::json(v))) {}
+Json::Json(std::string_view v) : impl(std::make_unique<Impl>(nlohmann::json(std::string(v)))) {}
 
 // nlohmann's rule: {{"a",1}} is an object, {1,2,3} is an array, {} is null.
-Json::Json(std::initializer_list<Json> init)
+Json::Json(std::initializer_list<Json> init) : impl(std::make_unique<Impl>())
 {
     if (init.size() == 0) {
-        j = nullptr;
+        impl->j = nullptr;
         return;
     }
 
     bool allPairs = true;
     for (const Json& v : init) {
-        if (!v.j.is_array() || v.j.size() != 2 || !v.j[0].is_string()) {
+        if (!v.impl->j.is_array() || v.impl->j.size() != 2 || !v.impl->j[0].is_string()) {
             allPairs = false;
             break;
         }
     }
 
     if (allPairs) {
-        j = nlohmann::json::object();
-        for (const Json& v : init) j[v.j[0].get<std::string>()] = v.j[1];
+        impl->j = nlohmann::json::object();
+        for (const Json& v : init) impl->j[v.impl->j[0].get<std::string>()] = v.impl->j[1];
     } else {
-        j = nlohmann::json::array();
-        for (const Json& v : init) j.push_back(v.j);
+        impl->j = nlohmann::json::array();
+        for (const Json& v : init) impl->j.push_back(v.impl->j);
     }
 }
 
-Json::Json(const std::vector<Json>& init)
+Json::Json(const std::vector<Json>& init) : impl(std::make_unique<Impl>())
 {
-    j = nlohmann::json::array();
-    for (const Json& v : init) j.push_back(v.j);
+    impl->j = nlohmann::json::array();
+    for (const Json& v : init) impl->j.push_back(v.impl->j);
 }
 
-Json::Json(const std::map<std::string, Json>& init)
+Json::Json(const std::map<std::string, Json>& init) : impl(std::make_unique<Impl>())
 {
-    j = nlohmann::json::object();
-    for (const auto& kv : init) j[kv.first] = kv.second.j;
+    impl->j = nlohmann::json::object();
+    for (const auto& kv : init) impl->j[kv.first] = kv.second.impl->j;
 }
 
-Json::Json(const Json& other) : j(other.j) {}
-Json::Json(Json&& other) noexcept : j(std::move(other.j)) {}
+Json::Json(const Json& other) : impl(std::make_unique<Impl>(other.impl->j)) {}
+Json::Json(Json&& other) noexcept : impl(std::make_unique<Impl>(std::move(other.impl->j))) {}
 Json& Json::operator=(const Json& other)
 {
-    j = other.j;
+    if (this != &other) impl->j = other.impl->j;
     return *this;
 }
 Json& Json::operator=(Json&& other) noexcept
 {
-    j = std::move(other.j);
+    if (this != &other) impl->j = std::move(other.impl->j);
     return *this;
 }
 Json::~Json() = default;
@@ -116,42 +147,42 @@ Json::~Json() = default;
 Json Json::array()
 {
     Json r;
-    r.j = nlohmann::json::array();
+    r.impl->j = nlohmann::json::array();
     return r;
 }
 
 Json Json::array(std::initializer_list<Json> init)
 {
     Json r;
-    r.j = nlohmann::json::array();
-    for (const Json& v : init) r.j.push_back(v.j);
+    r.impl->j = nlohmann::json::array();
+    for (const Json& v : init) r.impl->j.push_back(v.impl->j);
     return r;
 }
 
 Json Json::object()
 {
     Json r;
-    r.j = nlohmann::json::object();
+    r.impl->j = nlohmann::json::object();
     return r;
 }
 
 Json Json::object(std::initializer_list<std::pair<const std::string, Json>> init)
 {
     Json r;
-    r.j = nlohmann::json::object();
-    for (const auto& kv : init) r.j[kv.first] = kv.second.j;
+    r.impl->j = nlohmann::json::object();
+    for (const auto& kv : init) r.impl->j[kv.first] = kv.second.impl->j;
     return r;
 }
 
 Json Json::binary(const std::vector<std::uint8_t>& bytes)
 {
-    return Json(nlohmann::json::binary(bytes));
+    return Json(std::make_unique<Impl>(nlohmann::json::binary(bytes)));
 }
 
 Json Json::parse(const std::string& text)
 {
     try {
-        return Json(nlohmann::json::parse(text));
+        return Json(std::make_unique<Impl>(nlohmann::json::parse(text)));
     } catch (const nlohmann::json::exception& e) {
         throw JsonParseError(e.what());
     }
@@ -160,7 +191,7 @@ Json Json::parse(const std::string& text)
 bool Json::tryParse(const std::string& text, Json& out)
 {
     try {
-        out = Json(nlohmann::json::parse(text));
+        out = Json(std::make_unique<Impl>(nlohmann::json::parse(text)));
         return true;
     } catch (...) {
         return false;
@@ -176,29 +207,29 @@ bool Json::isValid(const std::string& text)
 //  type
 // ============================================================
 
-JsonType Json::type() const { return typeOf(j); }
-const char* Json::typeName() const { return j.type_name(); }
+JsonType Json::type() const { return typeOf(impl->j); }
+const char* Json::typeName() const { return impl->j.type_name(); }
 
-bool Json::isNull() const { return j.is_null(); }
-bool Json::isBoolean() const { return j.is_boolean(); }
-bool Json::isNumber() const { return j.is_number(); }
-bool Json::isNumberInteger() const { return j.is_number_integer(); }
-bool Json::isNumberUnsigned() const { return j.is_number_unsigned(); }
-bool Json::isNumberFloat() const { return j.is_number_float(); }
-bool Json::isString() const { return j.is_string(); }
-bool Json::isArray() const { return j.is_array(); }
-bool Json::isObject() const { return j.is_object(); }
-bool Json::isBinary() const { return j.is_binary(); }
-bool Json::isStructured() const { return j.is_structured(); }
-bool Json::isPrimitive() const { return j.is_primitive(); }
+bool Json::isNull() const { return impl->j.is_null(); }
+bool Json::isBoolean() const { return impl->j.is_boolean(); }
+bool Json::isNumber() const { return impl->j.is_number(); }
+bool Json::isNumberInteger() const { return impl->j.is_number_integer(); }
+bool Json::isNumberUnsigned() const { return impl->j.is_number_unsigned(); }
+bool Json::isNumberFloat() const { return impl->j.is_number_float(); }
+bool Json::isString() const { return impl->j.is_string(); }
+bool Json::isArray() const { return impl->j.is_array(); }
+bool Json::isObject() const { return impl->j.is_object(); }
+bool Json::isBinary() const { return impl->j.is_binary(); }
+bool Json::isStructured() const { return impl->j.is_structured(); }
+bool Json::isPrimitive() const { return impl->j.is_primitive(); }
 
 // ============================================================
 //  size
 // ============================================================
 
-std::size_t Json::size() const { return j.size(); }
-bool Json::empty() const { return j.empty(); }
-std::size_t Json::count(const std::string& key) const { return j.is_object() ? j.count(key) : 0; }
+std::size_t Json::size() const { return impl->j.size(); }
+bool Json::empty() const { return impl->j.empty(); }
+std::size_t Json::count(const std::string& key) const { return impl->j.is_object() ? impl->j.count(key) : 0; }
 
 // ============================================================
 //  element access
@@ -206,7 +237,7 @@ std::size_t Json::count(const std::string& key) const { return j.is_object() ? j
 
 JsonRef Json::operator[](const std::string& key)
 {
-    return guarded([&] { return JsonRef(&j[key]); });
+    return guarded([&] { return JsonRef(&impl->j[key]); });
 }
 
 JsonRef Json::operator[](const char* key)
@@ -216,19 +247,14 @@ JsonRef Json::operator[](const char* key)
 
 JsonRef Json::operator[](std::size_t index)
 {
-    return guarded([&] { return JsonRef(&j[index]); });
-}
-
-JsonRef Json::operator[](int index)
-{
-    return (*this)[static_cast<std::size_t>(index)];
+    return guarded([&] { return JsonRef(&impl->j[index]); });
 }
 
 Json Json::operator[](const std::string& key) const
 {
-    if (!j.is_object()) return Json();
-    const auto it = j.find(key);
-    return it == j.end() ? Json() : Json(*it);
+    if (!impl->j.is_object()) return Json();
+    const auto it = impl->j.find(key);
+    return it == impl->j.end() ? Json() : Json(std::make_unique<Impl>(*it));
 }
 
 Json Json::operator[](const char* key) const
@@ -238,52 +264,46 @@ Json Json::operator[](const char* key) const
 
 Json Json::operator[](std::size_t index) const
 {
-    if (!j.is_array() || index >= j.size()) return Json();
-    return Json(j[index]);
-}
-
-Json Json::operator[](int index) const
-{
-    return (*this)[static_cast<std::size_t>(index)];
+    if (!impl->j.is_array() || index >= impl->j.size()) return Json();
+    return Json(std::make_unique<Impl>(impl->j[index]));
 }
 
 JsonRef Json::at(const std::string& key)
 {
-    return guarded([&] { return JsonRef(&j.at(key)); });
+    return guarded([&] { return JsonRef(&impl->j.at(key)); });
 }
 
 JsonRef Json::at(std::size_t index)
 {
-    return guarded([&] { return JsonRef(&j.at(index)); });
+    return guarded([&] { return JsonRef(&impl->j.at(index)); });
 }
 
 Json Json::at(const std::string& key) const
 {
-    return guarded([&] { return Json(j.at(key)); });
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.at(key))); });
 }
 
 Json Json::at(std::size_t index) const
 {
-    return guarded([&] { return Json(j.at(index)); });
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.at(index))); });
 }
 
 JsonRef Json::atPointer(const std::string& pointer)
 {
-    return guarded([&] {
-        return JsonRef(&j[nlohmann::json::json_pointer(pointer)]);
-    });
+    const auto ptr = makePointer(pointer);
+    return guarded([&] { return JsonRef(&impl->j.at(ptr)); });   // at() throws, it does not create
 }
 
 Json Json::atPointer(const std::string& pointer) const
 {
-    return guarded([&] {
-        return Json(j.at(nlohmann::json::json_pointer(pointer)));
-    });
+    const auto ptr = makePointer(pointer);
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.at(ptr))); });
 }
 
 bool Json::containsPointer(const std::string& pointer) const
 {
-    return j.contains(nlohmann::json::json_pointer(pointer));
+    const auto ptr = makePointer(pointer);
+    return guarded([&] { return impl->j.contains(ptr); });
 }
 
 JsonRef Json::atPointer(const JsonPointer& pointer)
@@ -313,53 +333,53 @@ Json Json::operator[](const JsonPointer& pointer) const
 
 Json Json::value(const std::string& key, const Json& defaultValue) const
 {
-    if (!j.is_object()) return defaultValue;
-    const auto it = j.find(key);
-    return it == j.end() ? defaultValue : Json(*it);
+    if (!impl->j.is_object()) return defaultValue;
+    const auto it = impl->j.find(key);
+    return it == impl->j.end() ? defaultValue : Json(std::make_unique<Impl>(*it));
 }
 
 Json Json::value(std::size_t index, const Json& defaultValue) const
 {
-    if (!j.is_array() || index >= j.size()) return defaultValue;
-    return Json(j[index]);
+    if (!impl->j.is_array() || index >= impl->j.size()) return defaultValue;
+    return Json(std::make_unique<Impl>(impl->j[index]));
 }
 
 JsonRef Json::front()
 {
-    return guarded([&] { return JsonRef(&j.front()); });
+    return guarded([&] { return JsonRef(&impl->j.front()); });
 }
 
 JsonRef Json::back()
 {
-    return guarded([&] { return JsonRef(&j.back()); });
+    return guarded([&] { return JsonRef(&impl->j.back()); });
 }
 
 Json Json::front() const
 {
-    return guarded([&] { return Json(j.front()); });
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.front())); });
 }
 
 Json Json::back() const
 {
-    return guarded([&] { return Json(j.back()); });
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.back())); });
 }
 
 bool Json::contains(const std::string& key) const
 {
-    return j.contains(key);
+    return impl->j.contains(key);
 }
 
 bool Json::contains(std::size_t index) const
 {
-    return j.is_array() && index < j.size();
+    return impl->j.is_array() && index < impl->j.size();
 }
 
 std::optional<Json> Json::find(const std::string& key) const
 {
-    if (!j.is_object()) return std::nullopt;
-    const auto it = j.find(key);
-    if (it == j.end()) return std::nullopt;
-    return Json(*it);
+    if (!impl->j.is_object()) return std::nullopt;
+    const auto it = impl->j.find(key);
+    if (it == impl->j.end()) return std::nullopt;
+    return Json(std::make_unique<Impl>(*it));
 }
 
 // ============================================================
@@ -368,72 +388,74 @@ std::optional<Json> Json::find(const std::string& key) const
 
 void Json::pushBack(const Json& v)
 {
-    guarded([&] { j.push_back(v.j); });
+    guarded([&] { impl->j.push_back(v.impl->j); });
 }
 
 void Json::pushBack(Json&& v)
 {
-    guarded([&] { j.push_back(std::move(v.j)); });
+    guarded([&] { impl->j.push_back(std::move(v.impl->j)); });
 }
 
 void Json::popBack()
 {
     guarded([&] {
-        if (!j.is_array() || j.empty()) throw JsonRangeError("nova::Json::popBack: not a non-empty array");
-        j.erase(j.size() - 1);
+        if (!impl->j.is_array() || impl->j.empty()) throw JsonRangeError("nova::Json::popBack: not a non-empty array");
+        impl->j.erase(impl->j.size() - 1);
     });
 }
 
 void Json::insert(std::size_t index, const Json& v)
 {
     guarded([&] {
-        j.insert(j.begin() + static_cast<std::ptrdiff_t>(index), v.j);
+        if (!impl->j.is_array()) throw JsonTypeError("nova::Json::insert: value is not an array");
+        if (index > impl->j.size()) throw JsonRangeError("nova::Json::insert: index out of range");
+        impl->j.insert(impl->j.begin() + static_cast<std::ptrdiff_t>(index), v.impl->j);
     });
 }
 
 std::size_t Json::erase(const std::string& key)
 {
-    return guarded([&] { return j.erase(key); });
+    return guarded([&] { return impl->j.erase(key); });
 }
 
 void Json::erase(std::size_t index)
 {
-    guarded([&] { j.erase(index); });
+    guarded([&] { impl->j.erase(index); });
 }
 
-void Json::clear() { j.clear(); }
+void Json::clear() { impl->j.clear(); }
 
-void Json::swap(Json& other) { j.swap(other.j); }
+void Json::swap(Json& other) { impl->j.swap(other.impl->j); }
 
 void Json::update(const Json& other)
 {
-    guarded([&] { j.update(other.j); });
+    guarded([&] { impl->j.update(other.impl->j); });
 }
 
 void Json::mergePatch(const Json& patch)
 {
-    guarded([&] { j.merge_patch(patch.j); });
+    guarded([&] { impl->j.merge_patch(patch.impl->j); });
 }
 
 void Json::patch(const Json& patch)
 {
     // nlohmann's patch() is const: it returns the patched copy
-    guarded([&] { j = j.patch(patch.j); });
+    guarded([&] { impl->j = impl->j.patch(patch.impl->j); });
 }
 
 Json Json::diff(const Json& other) const
 {
-    return guarded([&] { return Json(nlohmann::json::diff(j, other.j)); });
+    return guarded([&] { return Json(std::make_unique<Impl>(nlohmann::json::diff(impl->j, other.impl->j))); });
 }
 
 Json Json::flatten() const
 {
-    return guarded([&] { return Json(j.flatten()); });
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.flatten())); });
 }
 
 Json Json::unflatten() const
 {
-    return guarded([&] { return Json(j.unflatten()); });
+    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.unflatten())); });
 }
 
 // ============================================================
@@ -443,12 +465,12 @@ Json Json::unflatten() const
 std::vector<std::string> Json::keys() const
 {
     std::vector<std::string> out;
-    if (j.is_object()) {
-        out.reserve(j.size());
-        for (auto it = j.begin(); it != j.end(); ++it) out.push_back(it.key());
-    } else if (j.is_array()) {
-        out.reserve(j.size());
-        for (std::size_t i = 0; i < j.size(); ++i) out.push_back(std::to_string(i));
+    if (impl->j.is_object()) {
+        out.reserve(impl->j.size());
+        for (auto it = impl->j.begin(); it != impl->j.end(); ++it) out.push_back(it.key());
+    } else if (impl->j.is_array()) {
+        out.reserve(impl->j.size());
+        for (std::size_t i = 0; i < impl->j.size(); ++i) out.push_back(std::to_string(i));
     }
     return out;
 }
@@ -456,12 +478,12 @@ std::vector<std::string> Json::keys() const
 std::vector<Json> Json::values() const
 {
     std::vector<Json> out;
-    if (j.is_array()) {
-        out.reserve(j.size());
-        for (const auto& v : j) out.push_back(Json(v));
-    } else if (j.is_object()) {
-        out.reserve(j.size());
-        for (auto it = j.begin(); it != j.end(); ++it) out.push_back(Json(it.value()));
+    if (impl->j.is_array()) {
+        out.reserve(impl->j.size());
+        for (const auto& v : impl->j) out.push_back(Json(std::make_unique<Impl>(v)));
+    } else if (impl->j.is_object()) {
+        out.reserve(impl->j.size());
+        for (auto it = impl->j.begin(); it != impl->j.end(); ++it) out.push_back(Json(std::make_unique<Impl>(it.value())));
     }
     return out;
 }
@@ -469,12 +491,12 @@ std::vector<Json> Json::values() const
 std::vector<std::pair<std::string, Json>> Json::items() const
 {
     std::vector<std::pair<std::string, Json>> out;
-    if (j.is_object()) {
-        out.reserve(j.size());
-        for (auto it = j.begin(); it != j.end(); ++it) out.emplace_back(it.key(), Json(it.value()));
-    } else if (j.is_array()) {
-        out.reserve(j.size());
-        for (std::size_t i = 0; i < j.size(); ++i) out.emplace_back(std::to_string(i), Json(j[i]));
+    if (impl->j.is_object()) {
+        out.reserve(impl->j.size());
+        for (auto it = impl->j.begin(); it != impl->j.end(); ++it) out.emplace_back(it.key(), Json(std::make_unique<Impl>(it.value())));
+    } else if (impl->j.is_array()) {
+        out.reserve(impl->j.size());
+        for (std::size_t i = 0; i < impl->j.size(); ++i) out.emplace_back(std::to_string(i), Json(std::make_unique<Impl>(impl->j[i])));
     }
     return out;
 }
@@ -485,7 +507,7 @@ std::vector<std::pair<std::string, Json>> Json::items() const
 
 std::string Json::dump(int indent, bool ensureAscii) const
 {
-    return j.dump(indent, ' ', ensureAscii);
+    return guarded([&] { return impl->j.dump(indent, ' ', ensureAscii); });
 }
 
 std::string Json::toString() const
@@ -499,67 +521,97 @@ std::string Json::toString() const
 
 int Json::toInt() const
 {
-    if (!j.is_number()) throw JsonTypeError("nova::Json::toInt: value is not a number");
-    return guarded([&] { return j.get<int>(); });
+    if (!impl->j.is_number()) throw JsonTypeError("nova::Json::toInt: value is not a number");
+
+    if (impl->j.is_number_unsigned()) {
+        const unsigned long long u = impl->j.get<unsigned long long>();
+        if (u > static_cast<unsigned long long>(std::numeric_limits<int>::max()))
+            throw JsonRangeError("nova::Json::toInt: value out of int range");
+        return static_cast<int>(u);
+    }
+    if (impl->j.is_number_integer()) {
+        const long long v = impl->j.get<long long>();
+        if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max())
+            throw JsonRangeError("nova::Json::toInt: value out of int range");
+        return static_cast<int>(v);
+    }
+
+    const double d = impl->j.get<double>();
+    if (!(d > -2147483649.0 && d < 2147483648.0))      // truncation must stay representable
+        throw JsonRangeError("nova::Json::toInt: value out of int range");
+    return static_cast<int>(d);
 }
 
 long long Json::toLong() const
 {
-    if (!j.is_number()) throw JsonTypeError("nova::Json::toLong: value is not a number");
-    return guarded([&] { return j.get<long long>(); });
+    if (!impl->j.is_number()) throw JsonTypeError("nova::Json::toLong: value is not a number");
+
+    if (impl->j.is_number_unsigned()) {
+        const unsigned long long u = impl->j.get<unsigned long long>();
+        if (u > static_cast<unsigned long long>(std::numeric_limits<long long>::max()))
+            throw JsonRangeError("nova::Json::toLong: value out of long long range");
+        return static_cast<long long>(u);
+    }
+    if (impl->j.is_number_integer()) return impl->j.get<long long>();
+
+    const double d = impl->j.get<double>();
+    const double two63 = 9223372036854775808.0;        // 2^63, exactly representable
+    if (!(d >= -two63 && d < two63))
+        throw JsonRangeError("nova::Json::toLong: value out of long long range");
+    return static_cast<long long>(d);
 }
 
 double Json::toDouble() const
 {
-    if (!j.is_number()) throw JsonTypeError("nova::Json::toDouble: value is not a number");
-    return guarded([&] { return j.get<double>(); });
+    if (!impl->j.is_number()) throw JsonTypeError("nova::Json::toDouble: value is not a number");
+    return guarded([&] { return impl->j.get<double>(); });
 }
 
 bool Json::toBool() const
 {
-    if (!j.is_boolean()) throw JsonTypeError("nova::Json::toBool: value is not a boolean");
-    return j.get<bool>();
+    if (!impl->j.is_boolean()) throw JsonTypeError("nova::Json::toBool: value is not a boolean");
+    return impl->j.get<bool>();
 }
 
 std::string Json::asString() const
 {
-    if (!j.is_string()) throw JsonTypeError("nova::Json::asString: value is not a string");
-    return j.get<std::string>();
+    if (!impl->j.is_string()) throw JsonTypeError("nova::Json::asString: value is not a string");
+    return impl->j.get<std::string>();
 }
 
 std::vector<Json> Json::getArray() const
 {
-    if (!j.is_array()) throw JsonTypeError("nova::Json::getArray: value is not an array");
+    if (!impl->j.is_array()) throw JsonTypeError("nova::Json::getArray: value is not an array");
     std::vector<Json> out;
-    out.reserve(j.size());
-    for (const auto& v : j) out.push_back(Json(v));
+    out.reserve(impl->j.size());
+    for (const auto& v : impl->j) out.push_back(Json(std::make_unique<Impl>(v)));
     return out;
 }
 
 std::map<std::string, Json> Json::getObject() const
 {
-    if (!j.is_object()) throw JsonTypeError("nova::Json::getObject: value is not an object");
+    if (!impl->j.is_object()) throw JsonTypeError("nova::Json::getObject: value is not an object");
     std::map<std::string, Json> out;
-    for (auto it = j.begin(); it != j.end(); ++it) out.emplace(it.key(), Json(it.value()));
+    for (auto it = impl->j.begin(); it != impl->j.end(); ++it) out.emplace(it.key(), Json(std::make_unique<Impl>(it.value())));
     return out;
 }
 
 std::vector<std::uint8_t> Json::getBinary() const
 {
-    if (!j.is_binary()) throw JsonTypeError("nova::Json::getBinary: value is not binary");
-    return j.get_binary();
+    if (!impl->j.is_binary()) throw JsonTypeError("nova::Json::getBinary: value is not binary");
+    return impl->j.get_binary();
 }
 
 // ============================================================
 //  compare
 // ============================================================
 
-bool operator==(const Json& a, const Json& b) { return a.j == b.j; }
-bool operator!=(const Json& a, const Json& b) { return a.j != b.j; }
-bool operator<(const Json& a, const Json& b) { return a.j < b.j; }
-bool operator<=(const Json& a, const Json& b) { return a.j <= b.j; }
-bool operator>(const Json& a, const Json& b) { return a.j > b.j; }
-bool operator>=(const Json& a, const Json& b) { return a.j >= b.j; }
+bool operator==(const Json& a, const Json& b) { return a.impl->j == b.impl->j; }
+bool operator!=(const Json& a, const Json& b) { return a.impl->j != b.impl->j; }
+bool operator<(const Json& a, const Json& b) { return a.impl->j < b.impl->j; }
+bool operator<=(const Json& a, const Json& b) { return a.impl->j <= b.impl->j; }
+bool operator>(const Json& a, const Json& b) { return a.impl->j > b.impl->j; }
+bool operator>=(const Json& a, const Json& b) { return a.impl->j >= b.impl->j; }
 
 std::ostream& operator<<(std::ostream& os, const Json& v)
 {
@@ -572,25 +624,25 @@ std::ostream& operator<<(std::ostream& os, const Json& v)
 
 JsonRef& JsonRef::operator=(const Json& v)
 {
-    *node = v.j;
+    *nodeOf(node) = v.impl->j;
     return *this;
 }
 
 JsonRef& JsonRef::operator=(const JsonRef& other)
 {
-    *node = *other.node;
+    *nodeOf(node) = *nodeOf(other.node);
     return *this;
 }
 
 JsonRef& JsonRef::operator=(std::nullptr_t)
 {
-    *node = nullptr;
+    *nodeOf(node) = nullptr;
     return *this;
 }
 
 JsonRef JsonRef::operator[](const std::string& key)
 {
-    return guarded([&] { return JsonRef(&(*node)[key]); });
+    return guarded([&] { return JsonRef(&(*nodeOf(node))[key]); });
 }
 
 JsonRef JsonRef::operator[](const char* key)
@@ -600,29 +652,23 @@ JsonRef JsonRef::operator[](const char* key)
 
 JsonRef JsonRef::operator[](std::size_t index)
 {
-    return guarded([&] { return JsonRef(&(*node)[index]); });
-}
-
-JsonRef JsonRef::operator[](int index)
-{
-    return (*this)[static_cast<std::size_t>(index)];
+    return guarded([&] { return JsonRef(&(*nodeOf(node))[index]); });
 }
 
 JsonRef JsonRef::at(const std::string& key)
 {
-    return guarded([&] { return JsonRef(&node->at(key)); });
+    return guarded([&] { return JsonRef(&nodeOf(node)->at(key)); });
 }
 
 JsonRef JsonRef::at(std::size_t index)
 {
-    return guarded([&] { return JsonRef(&node->at(index)); });
+    return guarded([&] { return JsonRef(&nodeOf(node)->at(index)); });
 }
 
 JsonRef JsonRef::atPointer(const std::string& pointer)
 {
-    return guarded([&] {
-        return JsonRef(&(*node)[nlohmann::json::json_pointer(pointer)]);
-    });
+    const auto ptr = makePointer(pointer);
+    return guarded([&] { return JsonRef(&nodeOf(node)->at(ptr)); });   // at() throws, it does not create
 }
 
 JsonRef JsonRef::atPointer(const JsonPointer& pointer)
@@ -642,41 +688,42 @@ bool JsonRef::containsPointer(const JsonPointer& pointer) const
 
 JsonRef JsonRef::front()
 {
-    return guarded([&] { return JsonRef(&node->front()); });
+    return guarded([&] { return JsonRef(&nodeOf(node)->front()); });
 }
 
 JsonRef JsonRef::back()
 {
-    return guarded([&] { return JsonRef(&node->back()); });
+    return guarded([&] { return JsonRef(&nodeOf(node)->back()); });
 }
 
-Json JsonRef::get() const { return Json(*node); }
-JsonRef::operator Json() const { return Json(*node); }
+Json JsonRef::get() const { return Json(std::make_unique<Json::Impl>(*nodeOf(node))); }
+JsonRef::operator Json() const { return Json(std::make_unique<Json::Impl>(*nodeOf(node))); }
 
 JsonType JsonRef::type() const { return get().type(); }
-const char* JsonRef::typeName() const { return node->type_name(); }
+const char* JsonRef::typeName() const { return nodeOf(node)->type_name(); }
 
-bool JsonRef::isNull() const { return node->is_null(); }
-bool JsonRef::isBoolean() const { return node->is_boolean(); }
-bool JsonRef::isNumber() const { return node->is_number(); }
-bool JsonRef::isNumberInteger() const { return node->is_number_integer(); }
-bool JsonRef::isNumberUnsigned() const { return node->is_number_unsigned(); }
-bool JsonRef::isNumberFloat() const { return node->is_number_float(); }
-bool JsonRef::isString() const { return node->is_string(); }
-bool JsonRef::isArray() const { return node->is_array(); }
-bool JsonRef::isObject() const { return node->is_object(); }
-bool JsonRef::isBinary() const { return node->is_binary(); }
-bool JsonRef::isStructured() const { return node->is_structured(); }
-bool JsonRef::isPrimitive() const { return node->is_primitive(); }
+bool JsonRef::isNull() const { return nodeOf(node)->is_null(); }
+bool JsonRef::isBoolean() const { return nodeOf(node)->is_boolean(); }
+bool JsonRef::isNumber() const { return nodeOf(node)->is_number(); }
+bool JsonRef::isNumberInteger() const { return nodeOf(node)->is_number_integer(); }
+bool JsonRef::isNumberUnsigned() const { return nodeOf(node)->is_number_unsigned(); }
+bool JsonRef::isNumberFloat() const { return nodeOf(node)->is_number_float(); }
+bool JsonRef::isString() const { return nodeOf(node)->is_string(); }
+bool JsonRef::isArray() const { return nodeOf(node)->is_array(); }
+bool JsonRef::isObject() const { return nodeOf(node)->is_object(); }
+bool JsonRef::isBinary() const { return nodeOf(node)->is_binary(); }
+bool JsonRef::isStructured() const { return nodeOf(node)->is_structured(); }
+bool JsonRef::isPrimitive() const { return nodeOf(node)->is_primitive(); }
 
-std::size_t JsonRef::size() const { return node->size(); }
-bool JsonRef::empty() const { return node->empty(); }
+std::size_t JsonRef::size() const { return nodeOf(node)->size(); }
+bool JsonRef::empty() const { return nodeOf(node)->empty(); }
 std::size_t JsonRef::count(const std::string& key) const { return get().count(key); }
-bool JsonRef::contains(const std::string& key) const { return node->contains(key); }
+bool JsonRef::contains(const std::string& key) const { return nodeOf(node)->contains(key); }
 bool JsonRef::contains(std::size_t index) const { return get().contains(index); }
 bool JsonRef::containsPointer(const std::string& pointer) const
 {
-    return node->contains(nlohmann::json::json_pointer(pointer));
+    const auto ptr = makePointer(pointer);
+    return guarded([&] { return nodeOf(node)->contains(ptr); });
 }
 
 Json JsonRef::value(const std::string& key, const Json& defaultValue) const
@@ -700,7 +747,7 @@ std::vector<std::pair<std::string, Json>> JsonRef::items() const { return get().
 
 std::string JsonRef::dump(int indent, bool ensureAscii) const
 {
-    return node->dump(indent, ' ', ensureAscii);
+    return guarded([&] { return nodeOf(node)->dump(indent, ' ', ensureAscii); });
 }
 
 std::string JsonRef::toString() const { return dump(); }
@@ -720,15 +767,15 @@ Json JsonRef::unflatten() const { return get().unflatten(); }
 
 JsonRef& JsonRef::pushBack(const Json& v)
 {
-    guarded([&] { node->push_back(v.j); });
+    guarded([&] { nodeOf(node)->push_back(v.impl->j); });
     return *this;
 }
 
 JsonRef& JsonRef::popBack()
 {
     guarded([&] {
-        if (!node->is_array() || node->empty()) throw JsonRangeError("nova::Json::popBack: not a non-empty array");
-        node->erase(node->size() - 1);
+        if (!nodeOf(node)->is_array() || nodeOf(node)->empty()) throw JsonRangeError("nova::Json::popBack: not a non-empty array");
+        nodeOf(node)->erase(nodeOf(node)->size() - 1);
     });
     return *this;
 }
@@ -736,119 +783,161 @@ JsonRef& JsonRef::popBack()
 JsonRef& JsonRef::insert(std::size_t index, const Json& v)
 {
     guarded([&] {
-        node->insert(node->begin() + static_cast<std::ptrdiff_t>(index), v.j);
+        if (!nodeOf(node)->is_array()) throw JsonTypeError("nova::Json::insert: value is not an array");
+        if (index > nodeOf(node)->size()) throw JsonRangeError("nova::Json::insert: index out of range");
+        nodeOf(node)->insert(nodeOf(node)->begin() + static_cast<std::ptrdiff_t>(index), v.impl->j);
     });
     return *this;
 }
 
 JsonRef& JsonRef::erase(const std::string& key)
 {
-    guarded([&] { node->erase(key); });
+    guarded([&] { nodeOf(node)->erase(key); });
     return *this;
 }
 
 JsonRef& JsonRef::erase(std::size_t index)
 {
-    guarded([&] { node->erase(index); });
+    guarded([&] { nodeOf(node)->erase(index); });
     return *this;
 }
 
 JsonRef& JsonRef::clear()
 {
-    node->clear();
+    nodeOf(node)->clear();
     return *this;
 }
 
 JsonRef& JsonRef::update(const Json& other)
 {
-    guarded([&] { node->update(other.j); });
+    guarded([&] { nodeOf(node)->update(other.impl->j); });
     return *this;
 }
 
 JsonRef& JsonRef::mergePatch(const Json& patch)
 {
-    guarded([&] { node->merge_patch(patch.j); });
+    guarded([&] { nodeOf(node)->merge_patch(patch.impl->j); });
     return *this;
 }
 
 JsonRef& JsonRef::patch(const Json& patch)
 {
-    guarded([&] { *node = node->patch(patch.j); });
+    guarded([&] { *nodeOf(node) = nodeOf(node)->patch(patch.impl->j); });
     return *this;
 }
 
-bool JsonRef::operator==(const Json& other) const { return *node == other.j; }
-bool JsonRef::operator!=(const Json& other) const { return *node != other.j; }
+bool JsonRef::operator==(const Json& other) const { return *nodeOf(node) == other.impl->j; }
+bool JsonRef::operator!=(const Json& other) const { return *nodeOf(node) != other.impl->j; }
 
 // ============================================================
 //  iterators
 // ============================================================
 
-JsonIterator Json::begin() { return JsonIterator(j.begin()); }
-JsonIterator Json::end() { return JsonIterator(j.end()); }
-JsonConstIterator Json::begin() const { return JsonConstIterator(j.begin()); }
-JsonConstIterator Json::end() const { return JsonConstIterator(j.end()); }
+JsonIterator Json::begin() { return JsonIterator(&impl->j, 0); }
+JsonIterator Json::end() { return JsonIterator(&impl->j, impl->j.size()); }
+JsonConstIterator Json::begin() const { return JsonConstIterator(&impl->j, 0); }
+JsonConstIterator Json::end() const { return JsonConstIterator(&impl->j, impl->j.size()); }
 
-JsonIterator JsonRef::begin() { return JsonIterator(node->begin()); }
-JsonIterator JsonRef::end() { return JsonIterator(node->end()); }
-JsonConstIterator JsonRef::begin() const { return JsonConstIterator(node->begin()); }
-JsonConstIterator JsonRef::end() const { return JsonConstIterator(node->end()); }
+JsonIterator JsonRef::begin() { return JsonIterator(node, 0); }
+JsonIterator JsonRef::end() { return JsonIterator(node, nodeOf(node)->size()); }
+JsonConstIterator JsonRef::begin() const { return JsonConstIterator(node, 0); }
+JsonConstIterator JsonRef::end() const { return JsonConstIterator(node, nodeOf(node)->size()); }
 
-JsonRef JsonIterator::operator*() const { return JsonRef(&(*it)); }
+namespace {
+
+// the i-th element of a nlohmann array / object (objects are walked in key order)
+nlohmann::json& elementAt(nlohmann::json* c, std::size_t index)
+{
+    if (c->is_array()) return (*c)[index];
+    auto it = c->begin();
+    std::advance(it, static_cast<std::ptrdiff_t>(index));
+    return it.value();
+}
+
+const nlohmann::json& elementAt(const nlohmann::json* c, std::size_t index)
+{
+    if (c->is_array()) return (*c)[index];
+    auto it = c->begin();
+    std::advance(it, static_cast<std::ptrdiff_t>(index));
+    return it.value();
+}
+
+} // namespace
+
+JsonRef JsonIterator::operator*() const
+{
+    return JsonRef(&elementAt(nodeOf(container), index));
+}
 
 JsonIterator& JsonIterator::operator++()
 {
-    ++it;
+    ++index;
     return *this;
 }
 
 JsonIterator JsonIterator::operator++(int)
 {
     JsonIterator old = *this;
-    ++it;
+    ++index;
     return old;
 }
 
-bool JsonIterator::operator==(const JsonIterator& other) const { return it == other.it; }
-bool JsonIterator::operator!=(const JsonIterator& other) const { return it != other.it; }
+bool JsonIterator::operator==(const JsonIterator& other) const
+{
+    return container == other.container && index == other.index;
+}
+
+bool JsonIterator::operator!=(const JsonIterator& other) const
+{
+    return !(*this == other);
+}
 
 const std::string& JsonIterator::key() const
 {
-    // nlohmann throws for array iterators; here the key is just ""
-    try {
-        return it.key();
-    } catch (const nlohmann::json::exception&) {
-        static const std::string empty;
-        return empty;
-    }
+    static const std::string empty;
+    const nlohmann::json* c = nodeOf(container);
+    if (!c->is_object() || index >= c->size()) return empty;
+    auto it = c->begin();
+    std::advance(it, static_cast<std::ptrdiff_t>(index));
+    return it.key();
 }
 
-Json JsonConstIterator::operator*() const { return Json(*it); }
+Json JsonConstIterator::operator*() const
+{
+    return Json(std::make_unique<Json::Impl>(elementAt(nodeOf(container), index)));
+}
 
 JsonConstIterator& JsonConstIterator::operator++()
 {
-    ++it;
+    ++index;
     return *this;
 }
 
 JsonConstIterator JsonConstIterator::operator++(int)
 {
     JsonConstIterator old = *this;
-    ++it;
+    ++index;
     return old;
 }
 
-bool JsonConstIterator::operator==(const JsonConstIterator& other) const { return it == other.it; }
-bool JsonConstIterator::operator!=(const JsonConstIterator& other) const { return it != other.it; }
+bool JsonConstIterator::operator==(const JsonConstIterator& other) const
+{
+    return container == other.container && index == other.index;
+}
+
+bool JsonConstIterator::operator!=(const JsonConstIterator& other) const
+{
+    return !(*this == other);
+}
 
 const std::string& JsonConstIterator::key() const
 {
-    try {
-        return it.key();
-    } catch (const nlohmann::json::exception&) {
-        static const std::string empty;
-        return empty;
-    }
+    static const std::string empty;
+    const nlohmann::json* c = nodeOf(container);
+    if (!c->is_object() || index >= c->size()) return empty;
+    auto it = c->begin();
+    std::advance(it, static_cast<std::ptrdiff_t>(index));
+    return it.key();
 }
 
 } // namespace nova

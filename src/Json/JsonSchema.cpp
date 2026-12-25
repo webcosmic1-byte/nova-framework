@@ -27,7 +27,24 @@ bool typeMatches(const Json& value, const std::string& type)
 
 std::string childPath(const std::string& path, const std::string& token)
 {
-    return path + "/" + token;
+    std::string esc;
+    esc.reserve(token.size());
+    for (char c : token) {
+        if (c == '~') esc += "~0";
+        else if (c == '/') esc += "~1";
+        else esc += c;
+    }
+    return path + "/" + esc;
+}
+
+// number of UTF-8 code points (JSON Schema counts characters, not bytes)
+std::size_t utf8Length(const std::string& s)
+{
+    std::size_t n = 0;
+    for (unsigned char c : s) {
+        if ((c & 0xC0) != 0x80) ++n;      // skip continuation bytes
+    }
+    return n;
 }
 
 void validateNode(const Json& value, const Json& schema, const std::string& path,
@@ -101,12 +118,12 @@ void validateNode(const Json& value, const Json& schema, const std::string& path
         const std::string s = value.asString();
         if (schema.contains("minLength")) {
             const Json m = schema["minLength"];
-            if (m.isNumber() && static_cast<long long>(s.size()) < m.toLong())
+            if (m.isNumber() && static_cast<long long>(utf8Length(s)) < m.toLong())
                 errs.push_back(where + ": shorter than minLength " + m.dump());
         }
         if (schema.contains("maxLength")) {
             const Json m = schema["maxLength"];
-            if (m.isNumber() && static_cast<long long>(s.size()) > m.toLong())
+            if (m.isNumber() && static_cast<long long>(utf8Length(s)) > m.toLong())
                 errs.push_back(where + ": longer than maxLength " + m.dump());
         }
         if (schema.contains("pattern")) {

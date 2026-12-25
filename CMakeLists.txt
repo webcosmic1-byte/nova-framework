@@ -8,6 +8,23 @@ project(nova-framework
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+# ---- Third-party: nlohmann json ----
+# Repo me nahi rakha jata; CMake configure karte waqt GitHub se aata hai.
+# PRIVATE hai: sirf Nova ke andar (src/Json/Json.cpp) use hota hai,
+# user ko include path nahi milta, isliye wo use access nahi kar sakta.
+include(FetchContent)
+
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+        nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG v3.11.3
+        GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
 # ---- Library ----
 # Asli framework me GLOB nahi, file ke naam haath se likhte hai.
 # Nayi class banao to yaha ek line badhao, bas.
@@ -29,6 +46,10 @@ add_library(nova
 add_library(Nova::nova ALIAS nova)
 
 target_compile_features(nova PUBLIC cxx_std_17)
+
+# nlohmann json: PRIVATE include dir -> only Nova's own sources see it,
+# the users do not get this path (and nlohmann_json stays out of the install export).
+target_include_directories(nova PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
 
 target_include_directories(nova PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

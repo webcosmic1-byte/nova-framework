@@ -4,15 +4,15 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iosfwd>
+#include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#include <nlohmann/json.hpp>   // the engine behind nova::Json (see src/Json/Json.cpp)
 
 #include <nova/Json/JsonError.hpp>
 
@@ -53,10 +53,10 @@ class JsonConstIterator;
 // ============================================================
 class Json {
 private:
-    nlohmann::json j;
+    struct Impl;                    // defined in src/Json/Json.cpp
+    std::unique_ptr<Impl> impl;     // never null
 
-    explicit Json(const nlohmann::json& raw) : j(raw) {}
-    explicit Json(nlohmann::json&& raw) : j(std::move(raw)) {}
+    explicit Json(std::unique_ptr<Impl> p);   // defined in src/Json/Json.cpp
 
     friend class JsonRef;
     friend class JsonIterator;
@@ -77,6 +77,8 @@ public:
     Json(bool v);
     Json(int v);
     Json(unsigned int v);
+    Json(long v);
+    Json(unsigned long v);
     Json(long long v);
     Json(unsigned long long v);
     Json(double v);
@@ -128,12 +130,20 @@ public:
     JsonRef operator[](const std::string& key);
     JsonRef operator[](const char* key);
     JsonRef operator[](std::size_t index);
-    JsonRef operator[](int index);
+
+    // any other integral type (int, long, unsigned, ...): same as size_t,
+    // but a negative value is rejected instead of wrapping around.
+    template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                                  !std::is_same<T, bool>::value, int>::type = 0>
+    JsonRef operator[](T index);
 
     Json operator[](const std::string& key) const;    // copy, null when missing
     Json operator[](const char* key) const;
     Json operator[](std::size_t index) const;
-    Json operator[](int index) const;
+
+    template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                                  !std::is_same<T, bool>::value, int>::type = 0>
+    Json operator[](T index) const;
 
     JsonRef at(const std::string& key);                // throws std::out_of_range
     JsonRef at(std::size_t index);
@@ -215,7 +225,21 @@ public:
         else if constexpr (std::is_same_v<T, std::string>) return asString();
         else if constexpr (std::is_same_v<T, std::vector<Json>>) return getArray();
         else if constexpr (std::is_same_v<T, std::map<std::string, Json>>) return getObject();
-        else if constexpr (std::is_arithmetic_v<T>) return static_cast<T>(toDouble());
+        else if constexpr (std::is_same_v<T, double>) return toDouble();
+        else if constexpr (std::is_same_v<T, float>) return static_cast<float>(toDouble());
+        else if constexpr (std::is_integral_v<T>) {
+            const long long v = toLong();     // throws if not a number / out of long long range
+            if constexpr (std::is_unsigned_v<T>) {
+                if (v < 0 || static_cast<unsigned long long>(v) >
+                                 static_cast<unsigned long long>(std::numeric_limits<T>::max()))
+                    throw JsonRangeError("nova::Json::get<T>: value out of range");
+            } else {
+                if (v < static_cast<long long>(std::numeric_limits<T>::min()) ||
+                    v > static_cast<long long>(std::numeric_limits<T>::max()))
+                    throw JsonRangeError("nova::Json::get<T>: value out of range");
+            }
+            return static_cast<T>(v);
+        }
         else static_assert(sizeof(T) == 0, "nova::Json::get<T>: unsupported type");
     }
 };
@@ -233,9 +257,9 @@ using JsonObject = std::map<std::string, Json>;
 // ============================================================
 class JsonRef {
 private:
-    nlohmann::json* node;
+    void* node;                     // the nlohmann::json inside a Json
 
-    explicit JsonRef(nlohmann::json* p) : node(p) {}
+    explicit JsonRef(void* p) : node(p) {}
     friend class Json;
     friend class JsonIterator;
     friend class JsonConstIterator;
@@ -252,7 +276,16 @@ public:
     JsonRef operator[](const std::string& key);
     JsonRef operator[](const char* key);
     JsonRef operator[](std::size_t index);
-    JsonRef operator[](int index);
+
+    template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                                  !std::is_same<T, bool>::value, int>::type = 0>
+    JsonRef operator[](T index) {
+        if constexpr (std::is_signed<T>::value) {
+            if (index < 0) throw JsonRangeError("nova::Json::operator[]: negative index");
+        }
+        return (*this)[static_cast<std::size_t>(index)];
+    }
+
     JsonRef at(const std::string& key);
     JsonRef at(std::size_t index);
     JsonRef atPointer(const std::string& pointer);
@@ -322,9 +355,9 @@ public:
     // ---- write (chained on the referenced value) ----
     JsonRef& pushBack(const Json& v);
     template <typename... Args>
-    JsonRef& emplaceBack(Args&&... args) {
+    JsonRef emplaceBack(Args&&... args) {
         pushBack(Json(std::forward<Args>(args)...));
-        return *this;
+        return back();     // the new element, same as Json::emplaceBack
     }
     JsonRef& popBack();
     JsonRef& insert(std::size_t index, const Json& v);
@@ -362,9 +395,10 @@ std::ostream& operator<<(std::ostream& os, const Json& v);
 // ============================================================
 class JsonIterator {
 private:
-    nlohmann::json::iterator it;
+    void* container;        // the array / object being walked
+    std::size_t index;
 
-    explicit JsonIterator(nlohmann::json::iterator i) : it(i) {}
+    JsonIterator(void* c, std::size_t i) : container(c), index(i) {}
     friend class Json;
     friend class JsonRef;
 
@@ -379,9 +413,10 @@ public:
 
 class JsonConstIterator {
 private:
-    nlohmann::json::const_iterator it;
+    const void* container;
+    std::size_t index;
 
-    explicit JsonConstIterator(nlohmann::json::const_iterator i) : it(i) {}
+    JsonConstIterator(const void* c, std::size_t i) : container(c), index(i) {}
     friend class Json;
     friend class JsonRef;
 
@@ -400,6 +435,26 @@ JsonRef Json::emplaceBack(Args&&... args)
 {
     pushBack(Json(std::forward<Args>(args)...));
     return back();
+}
+
+template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                              !std::is_same<T, bool>::value, int>::type>
+JsonRef Json::operator[](T index)
+{
+    if constexpr (std::is_signed<T>::value) {
+        if (index < 0) throw JsonRangeError("nova::Json::operator[]: negative index");
+    }
+    return (*this)[static_cast<std::size_t>(index)];
+}
+
+template <typename T, typename std::enable_if<std::is_integral<T>::value &&
+                                              !std::is_same<T, bool>::value, int>::type>
+Json Json::operator[](T index) const
+{
+    if constexpr (std::is_signed<T>::value) {
+        if (index < 0) return Json();
+    }
+    return (*this)[static_cast<std::size_t>(index)];
 }
 
 } // namespace nova

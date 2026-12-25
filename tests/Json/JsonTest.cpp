@@ -375,6 +375,45 @@ int main()
         checkBool("containsPointer(JsonPointer)", j.containsPointer(JsonPointer("/a")), true);
     }
 
+    // ---- regression: negative index / insert bounds / toInt overflow ----
+    checkThrowsAs<nova::JsonRangeError>("neg index", [] { nova::Json j = nova::Json{1}; j[-1]; });
+    checkThrowsAs<nova::JsonRangeError>("insert out of range", [] { nova::Json{1, 2}.insert(99, 7); });
+    checkThrowsAs<nova::JsonTypeError>("insert on object", [] { nova::Json::object().insert(0, 1); });
+    checkThrowsAs<nova::JsonRangeError>("toInt overflow", [] { Json(123456789012LL).toInt(); });
+    checkThrowsAs<nova::JsonRangeError>("toLong overflow", [] { Json(1e300).toLong(); });
+    checkThrowsAs<nova::JsonRangeError>("get<int> overflow", [] { Json(1e300).get<int>(); });
+    checkInt("get<int> ok", Json(42).get<int>(), 42);
+
+    // ---- regression: pointer errors are nova errors, and atPointer does not create ----
+    checkThrowsAs<nova::JsonPointerError>("containsPointer bad text", [] { Json{{"a", 1}}.containsPointer("bad"); });
+    checkThrowsAs<nova::JsonPointerError>("atPointer bad text", [] { Json{{"a", 1}}.atPointer("bad"); });
+    checkThrowsAs<nova::JsonRangeError>("atPointer missing", [] { Json::object().atPointer("/missing"); });
+    {
+        Json j = Json::object();
+        try { j.atPointer("/missing"); } catch (const std::exception&) {}
+        checkStr("atPointer did not create", j.dump(), "{}");
+    }
+
+    // ---- regression: dump() wraps the nlohmann error ----
+    checkThrowsAs<nova::JsonTypeError>("dump invalid utf8", [] { Json(std::string("\xff", 1)).dump(); });
+
+    // ---- regression: index with unsigned / long works (was ambiguous) ----
+    {
+        Json arr{10, 20, 30};
+        unsigned u = 1;
+        long n = 2;
+        checkInt("operator[](unsigned)", arr[u].toInt(), 20);
+        checkInt("operator[](long)", arr[n].toInt(), 30);
+    }
+
+    // ---- regression: emplaceBack returns the new element (Json and JsonRef alike) ----
+    {
+        Json arr = Json::array();
+        checkInt("emplaceBack returns new", arr.emplaceBack(7).toInt(), 7);
+        checkInt("JsonRef::emplaceBack returns new", arr.emplaceBack(8).toInt(), 8);
+        checkStr("emplaceBack array", arr.dump(), "[7,8]");
+    }
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

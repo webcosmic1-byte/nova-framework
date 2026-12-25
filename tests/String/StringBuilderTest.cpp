@@ -108,6 +108,19 @@ int main()
     checkStr("operator<< / double", (StringBuilder() << 1.25).str(), "1.250000");
     checkStr("chain", StringBuilder().append("a").append('b').append(1).append("c").str(), "ab1c");
 
+    // ---- regression: size_t no longer ambiguous, big double is not cut at 64 chars ----
+    {
+        const std::size_t n = 12345;
+        checkStr("operator<< / size_t", (StringBuilder() << n).str(), "12345");
+        checkStr("append / size_t", StringBuilder().append(n).str(), "12345");
+        checkStr("operator<< / unsigned", (StringBuilder() << 7u).str(), "7");
+    }
+    {
+        const std::string big = StringBuilder().append(1e300).str();
+        checkBool("append(double) 1e300 not cut", big.size() > 300, true);
+        checkBool("append(double) 1e300 starts with 1", !big.empty() && big[0] == '1', true);
+    }
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

@@ -281,6 +281,16 @@ int main()
         checkStr("swap", a.get() + "|" + b.get(), "two|one");
     }
 
+    // ---- regression: dot-files, repeat(-1), empty split ----
+    checkStr("stripExtension/dotfile", Str(".gitignore").stripExtension().get(), ".gitignore");
+    checkStr("fileExtension/dotfile", Str(".gitignore").fileExtension().get(), "");
+    checkStr("stripExtension/normal", Str("main.cpp").stripExtension().get(), "main");
+    checkStr("fileExtension/normal", Str("main.cpp").fileExtension().get(), "cpp");
+    checkStr("repeat/negative", Str("abc").repeat(-1).get(), "abc");
+    checkStr("repeat/zero", Str("abc").repeat(0).get(), "");
+    checkBool("split/empty string", Str("").split(",").empty(), true);
+    checkBool("splitLines/empty string", Str("").splitLines().empty(), true);
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

@@ -38,8 +38,14 @@ StringBuilder& StringBuilder::append(double v, int precision)
 {
     if (precision < 0) precision = 0;
     if (precision > 17) precision = 17;
-    char tmp[64];
-    std::snprintf(tmp, sizeof(tmp), "%.*f", precision, v);
+
+    // size the buffer first: 1e300 needs 300+ characters, a fixed 64 was too small
+    const int need = std::snprintf(nullptr, 0, "%.*f", precision, v);
+    if (need <= 0) return *this;
+
+    std::string tmp(static_cast<std::size_t>(need) + 1, '\0');
+    std::snprintf(&tmp[0], tmp.size(), "%.*f", precision, v);
+    tmp.pop_back();                    // drop the trailing '\0'
     buffer += tmp;
     return *this;
 }

@@ -38,6 +38,8 @@ cmake --install build --config Release --prefix ./install-test
 `skeleton` ke `CMakeLists.txt` me ye dalna zaruri hai:
 
 ```cmake
+find_package(Nova REQUIRED)                       # install ke baad (prefix CMAKE_PREFIX_PATH me do)
+
 add_executable(animeverse src/main.cpp)
 target_link_libraries(animeverse PRIVATE Nova::nova)
 ```
@@ -59,8 +61,8 @@ int main() {
 
 | Header | Class | What it does |
 |---|---|---|
-| `<nova/Math.hpp>` | `nova::Math` | 200 fluent math methods (arithmetic, trig, stats, easing, primes, random) |
-| `<nova/String/Str.hpp>` | `nova::Str` | 122 string methods (trim, case, replace, slice, encode, split, checks) |
+| `<nova/Math.hpp>` | `nova::Math` | 203 math methods: 200 fluent + `get`/`set`/`reset` (arithmetic, trig, stats, easing, primes, random) |
+| `<nova/String/Str.hpp>` | `nova::Str` | 126 string methods (trim, case, replace, slice, encode, split, checks) |
 | `<nova/String/StringBuilder.hpp>` | `nova::StringBuilder` | fast appending into one buffer |
 | `<nova/String/StringView.hpp>` | `nova::StringView` | non-owning view (no copy) over a string |
 | `<nova/String/Path.hpp>` | `nova::Path` | path join / normalize / fileName / extension |

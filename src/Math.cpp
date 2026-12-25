@@ -143,8 +143,11 @@ std::mt19937& randomEngine() {
 
 // Deterministic hash-style noise in [0, 1) derived from x.
 double valueNoise(double x) {
-    const double s = std::sin(x * 12.9898) * 43758.5453;
-    return s - std::floor(s);
+    if (!std::isfinite(x)) return 0.0;
+    const double reduced = std::fmod(x, 256.0);        // keeps x*12.9898 finite for huge x
+    const double s = std::sin(reduced * 12.9898) * 43758.5453;
+    const double f = s - std::floor(s);
+    return (f >= 0.0 && f < 1.0) ? f : 0.0;            // always in [0, 1)
 }
 
 // 1-D gradient (Perlin) noise, roughly in [-1, 1].
@@ -567,12 +570,14 @@ Math& Math::isZero() {
 }
 
 Math& Math::isEven() {
-    value = (std::fmod(value, 2.0) == 0.0) ? 1.0 : 0.0;
+    const bool whole = std::isfinite(value) && std::floor(value) == value;
+    value = (whole && std::fmod(value, 2.0) == 0.0) ? 1.0 : 0.0;
     return *this;
 }
 
 Math& Math::isOdd() {
-    value = (std::fmod(value, 2.0) != 0.0) ? 1.0 : 0.0;
+    const bool whole = std::isfinite(value) && std::floor(value) == value;
+    value = (whole && std::fmod(value, 2.0) != 0.0) ? 1.0 : 0.0;
     return *this;
 }
 
@@ -740,7 +745,9 @@ Math& Math::lcm(double v) {
     }
     const long long g = std::gcd(a, b);
     const long long absB = (b < 0) ? -b : b;
-    if (a / g > LLONG_MAX / absB) {            // would overflow: std::lcm would be UB
+    const long long q = a / g;
+    const long long absQ = (q < 0) ? -q : q;   // a negative a must not skip the guard
+    if (absQ > LLONG_MAX / absB) {             // would overflow: std::lcm would be UB
         value = std::numeric_limits<double>::infinity();
         return *this;
     }

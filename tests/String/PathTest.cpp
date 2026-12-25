@@ -144,6 +144,14 @@ int main()
     checkStr("join", Path::join("src", "main.cpp").get(), "src/main.cpp");
     checkStr("join/nested", Path::join("src", "/main.cpp").get(), "src/main.cpp");
 
+    // ---- regression: drive root and double slashes in parent(), ".." stem ----
+    checkStr("parent/drive root", Path("C:/a").parent().get(), "C:/");
+    checkBool("parent/drive root absolute", Path("C:/a").parent().isAbsolute(), true);
+    checkStr("parent/double slash", Path("a//b").parent().get(), "a");
+    checkStr("stem/dotdot", Path("..").stem(), "..");
+    checkStr("extension/dotdot", Path("..").extension(), "");
+    checkStr("stem/dotfile", Path(".gitignore").stem(), ".gitignore");
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

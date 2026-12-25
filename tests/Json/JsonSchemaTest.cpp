@@ -159,6 +159,18 @@ int main()
         checkStr("nested error path", s.firstError(value).substr(0, 11), "/user/age: ");
     }
 
+    // ---- regression: lengths count code points, error paths are escaped ----
+    checkBool("minLength/utf8 1 char", JsonSchema::check(Json("\xC3\xA9"), Json{{"minLength", 1}}), true);
+    checkBool("minLength/utf8 2 bytes is 1 char", JsonSchema::check(Json("\xC3\xA9"), Json{{"minLength", 2}}), false);
+    checkBool("maxLength/utf8", JsonSchema::check(Json("\xC3\xA9"), Json{{"maxLength", 1}}), true);
+    {
+        const Json schema = Json::parse(R"({"type":"object","properties":{"a/b":{"type":"number"},"a~b":{"type":"number"}}})");
+        const Json bad = Json{{"a/b", "x"}, {"a~b", "x"}};
+        const auto errs = JsonSchema(schema).errors(bad);
+        checkBool("escaped path a/b", !errs.empty() && errs[0].rfind("/a~1b: ", 0) == 0, true);
+        checkBool("escaped path a~b", errs.size() > 1 && errs[1].rfind("/a~0b: ", 0) == 0, true);
+    }
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

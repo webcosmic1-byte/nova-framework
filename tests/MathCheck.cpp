@@ -353,6 +353,16 @@ int main()
     checkThrows("root(0)",       [] { Math(4).root(0); });
     checkThrows("chainDiv/0",    [] { Math(1).chainDiv(0); });
 
+    std::printf("\n--- regression: lcm sign, isEven/isOdd, noise ---\n");
+    checkTrue("lcm/negative overflow is inf", std::isinf(Math(-4e18).lcm(3e18).get()), Math(-4e18).lcm(3e18).get());
+    checkTrue("lcm/negative ok", std::fabs(Math(-4).lcm(6).get() - 12.0) < 1e-9, Math(-4).lcm(6).get());
+    check("isOdd/non-integer", Math(2.5).isOdd().get(), 0.0);
+    check("isEven/non-integer", Math(2.5).isEven().get(), 0.0);
+    check("isEven/even", Math(4).isEven().get(), 1.0);
+    check("isOdd/odd", Math(3).isOdd().get(), 1.0);
+    checkTrue("noise/huge finite", std::isfinite(Math(1e308).noise().get()), Math(1e308).noise().get());
+    checkTrue("noise/huge in [0,1)", Math(1e308).noise().get() >= 0.0 && Math(1e308).noise().get() < 1.0, Math(1e308).noise().get());
+
     std::printf("\n=====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     if (gFail == 0) {

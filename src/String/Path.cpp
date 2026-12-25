@@ -33,6 +33,17 @@ std::size_t extensionDot(const std::string& p)
     if (slash != std::string::npos && dot < slash) return std::string::npos;
     if (dot == 0) return std::string::npos;
     if (slash != std::string::npos && dot == slash + 1) return std::string::npos;
+
+    // "." and ".." are folder names, not extensions
+    bool onlyDots = true;
+    for (std::size_t i = (slash == std::string::npos ? 0 : slash + 1); i < p.size(); ++i) {
+        if (p[i] != '.') {
+            onlyDots = false;
+            break;
+        }
+    }
+    if (onlyDots) return std::string::npos;
+
     return dot;
 }
 
@@ -155,8 +166,12 @@ std::string Path::fileName() const
 std::string Path::stem() const
 {
     std::string name = namePart(value);
-    const std::size_t dot = name.rfind('.');
-    if (dot != std::string::npos && dot != 0) name.resize(dot);
+    const std::size_t dot = extensionDot(value);
+    if (dot != std::string::npos) {
+        const std::size_t slash = value.rfind('/');
+        const std::size_t nameStart = (slash == std::string::npos) ? 0 : slash + 1;
+        name.resize(dot - nameStart);
+    }
     return name;
 }
 
@@ -174,7 +189,11 @@ Path Path::parent() const
     const std::size_t p = s.rfind('/');
     if (p == std::string::npos) return Path();
     if (p == 0) return Path("/");
-    return Path(s.substr(0, p));
+
+    std::string dir = s.substr(0, p);
+    if (dir.size() == 2 && dir[1] == ':') return Path(dir + "/");   // "C:/a" -> "C:/"
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();     // "a//b" -> "a"
+    return Path(dir);
 }
 
 bool Path::isAbsolute() const
