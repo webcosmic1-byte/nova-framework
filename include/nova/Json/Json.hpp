@@ -270,10 +270,12 @@ public:
     JsonRef(const JsonRef&) = default;
 
     // ---- write ----
+    // Sirf ye do overload: int/string/bool/null sab Json ke constructor se aate hain.
+    // Alag `operator=(bool)` ya `operator=(std::nullptr_t)` mat add karo - wo
+    // `j["x"] = 2` / `j["x"] = "s"` ko bhi bool me badal deta hai (int -> bool
+    // standard conversion, Json tak user-defined conversion se behtar).
     JsonRef& operator=(const Json& v);
     JsonRef& operator=(const JsonRef& other);
-    JsonRef& operator=(std::nullptr_t);
-    JsonRef& operator=(bool v);          // MSVC: false -> nullptr_t wala overload pakad leta tha
 
     // ---- nested access ----
     JsonRef operator[](const std::string& key);
