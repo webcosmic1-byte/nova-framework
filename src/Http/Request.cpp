@@ -374,14 +374,13 @@ Request& Request::setQueryString(const std::string& text)
     return *this;
 }
 
-const std::string& Request::uri() const
+std::string Request::uri() const
 {
-    // uri() const hai — cache ke bina: ek static-free string return karna hai.
-    // Isliye queryString_ ko path ke saath jod kar ek thread_local me rakhte hain.
-    static thread_local std::string cache;
-    cache = path_;
-    if (!queryString_.empty()) cache += "?" + queryString_;
-    return cache;
+    // Pehle thread_local reference return hota tha — doosri request usi thread par
+    // aane se purana reference badal jata tha. Ab value return hoti hai.
+    std::string out = path_;
+    if (!queryString_.empty()) out += "?" + queryString_;
+    return out;
 }
 
 std::string Request::scheme() const

@@ -311,8 +311,9 @@ Router::Match Router::match(const std::string& method, const std::string& path) 
 
         const bool methodOk = (r.method == "*" || r.method == wanted);
         if (!methodOk) {
-            if (std::find(result.allowedMethods.begin(), result.allowedMethods.end(), r.method)
-                == result.allowedMethods.end()) {
+            if (r.method != "*" &&
+                std::find(result.allowedMethods.begin(), result.allowedMethods.end(), r.method)
+                    == result.allowedMethods.end()) {
                 result.allowedMethods.push_back(r.method);
             }
             continue;

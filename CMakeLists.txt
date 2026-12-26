@@ -61,6 +61,12 @@ add_library(nova
         src/Http/Server.cpp
         src/View/Template.cpp
         src/View/View.cpp
+        src/View/CppTemplate.cpp
+        src/Array.cpp
+        src/Map.cpp
+        src/Config.cpp
+        src/Regex.cpp
+        src/Test.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
@@ -100,6 +106,12 @@ else ()
 endif ()
 
 option(NOVA_BUILD_TESTS "Build the nova test programs" ${NOVA_IS_TOP_LEVEL})
+
+# ---- nova-tpl: HTML (@cpp blocks) -> .cpp compiler ----
+if (NOVA_IS_TOP_LEVEL)
+    add_executable(nova-tpl tools/nova-tpl/main.cpp)
+    target_link_libraries(nova-tpl PRIVATE Nova::nova)
+endif ()
 
 if (NOVA_BUILD_TESTS)
     enable_testing()

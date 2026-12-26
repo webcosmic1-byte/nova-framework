@@ -238,6 +238,7 @@ bool Server::start()
 bool Server::startAsync()
 {
     if (running_.load() || thread_.joinable()) return false;
+    boundPort_.store(0);                 // pichhle run ka port galti se na mile
     thread_ = std::thread([this] { start(); });
 
     // listen shuru hone tak thoda ruk jao (max 2 second)
@@ -328,12 +329,12 @@ void Server::acceptLoop()
             continue;
         }
         connectionCount_.fetch_add(1);
-        handleClient(static_cast<int>(client));
+        handleClient(static_cast<std::intptr_t>(client));
         closeSocket(client);
     }
 }
 
-void Server::handleClient(int clientFd)
+void Server::handleClient(std::intptr_t clientFd)
 {
     const socket_t fd = static_cast<socket_t>(clientFd);
 

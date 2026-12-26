@@ -70,6 +70,28 @@ std::size_t valueSize(const Json& v)
     return 0;
 }
 
+// ---------- C++ helpers registry ----------
+
+std::map<std::string, Template::Helper>& helperRegistry()
+{
+    static std::map<std::string, Template::Helper> registry;
+    return registry;
+}
+
+// @include recursion se bachne ke liye (thread-safe depth)
+thread_local int gIncludeDepth = 0;
+
+struct IncludeDepthGuard {
+    IncludeDepthGuard()
+    {
+        if (++gIncludeDepth > 32) {
+            --gIncludeDepth;
+            throw TemplateError("Template: @include bahut gehra ho gaya (recursion?)");
+        }
+    }
+    ~IncludeDepthGuard() { --gIncludeDepth; }
+};
+
 // ---------- expression parser ----------
 //
 //  Grammar:
@@ -327,6 +349,12 @@ private:
         if (name == "int") {
             return Json(static_cast<long long>(valueToNumber(first)));
         }
+        // user ke C++ helpers (Template::helper se register kiye hue)
+        const auto& registry = helperRegistry();
+        const auto it = registry.find(name);
+        if (it != registry.end() && it->second) {
+            return it->second(args);
+        }
         throw TemplateError("Template: aisa function nahi hai: " + name + "()");
     }
 
@@ -424,7 +452,7 @@ private:
     }
 };
 
-Json evaluate(const std::string& expression, const Json& context)
+Json evaluateExpression(const std::string& expression, const Json& context)
 {
     ExpressionParser parser(expression, context);
     return parser.parse();
@@ -456,7 +484,7 @@ void execStatement(const std::string& statement, Json& ctx)
         return;
     }
     if (pos + 1 < stmt.size() && stmt[pos] == '+' && stmt[pos + 1] == '=') {
-        const Json right = evaluate(stmt.substr(pos + 2), ctx);
+        const Json right = evaluateExpression(stmt.substr(pos + 2), ctx);
         const Json left = ctx[name];
         if (left.isNumberInteger() && right.isNumberInteger()) {
             ctx[name] = Json(static_cast<long long>(left.toLong() + right.toLong()));
@@ -466,7 +494,7 @@ void execStatement(const std::string& statement, Json& ctx)
         return;
     }
     if (pos + 1 < stmt.size() && stmt[pos] == '-' && stmt[pos + 1] == '=') {
-        const Json right = evaluate(stmt.substr(pos + 2), ctx);
+        const Json right = evaluateExpression(stmt.substr(pos + 2), ctx);
         const Json left = ctx[name];
         if (left.isNumberInteger() && right.isNumberInteger()) {
             ctx[name] = Json(static_cast<long long>(left.toLong() - right.toLong()));
@@ -476,7 +504,7 @@ void execStatement(const std::string& statement, Json& ctx)
         return;
     }
     if (pos < stmt.size() && stmt[pos] == '=') {
-        ctx[name] = evaluate(stmt.substr(pos + 1), ctx);
+        ctx[name] = evaluateExpression(stmt.substr(pos + 1), ctx);
         return;
     }
     throw TemplateError("Template: statement samajh nahi aaya: \"" + stmt + "\"");
@@ -800,19 +828,19 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 out += node.text;
                 break;
             case Node::Kind::Echo: {
-                const std::string text = valueToString(evaluate(node.text, ctx));
+                const std::string text = valueToString(evaluateExpression(node.text, ctx));
                 out += tpl.escapeEnabled() ? escapeHtml(text) : text;
                 break;
             }
             case Node::Kind::RawEcho:
-                out += valueToString(evaluate(node.text, ctx));
+                out += valueToString(evaluateExpression(node.text, ctx));
                 break;
             case Node::Kind::JsonEcho:
-                out += evaluate(node.text, ctx).dump();
+                out += evaluateExpression(node.text, ctx).dump();
                 break;
             case Node::Kind::If: {
                 for (std::size_t i = 0; i < node.conditions.size() && i < node.bodies.size(); ++i) {
-                    if (node.conditions[i].empty() || truthy(evaluate(node.conditions[i], ctx))) {
+                    if (node.conditions[i].empty() || truthy(evaluateExpression(node.conditions[i], ctx))) {
                         renderBody(node.bodies[i], ctx, out, tpl, depth);
                         break;
                     }
@@ -820,7 +848,7 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 break;
             }
             case Node::Kind::ForEach: {
-                const Json collection = evaluate(node.text, ctx);
+                const Json collection = evaluateExpression(node.text, ctx);
                 const bool hadVar = ctx.contains(node.varName);
                 const Json oldVar = hadVar ? ctx[node.varName] : Json();
                 const bool hadKey = !node.keyName.empty() && ctx.contains(node.keyName);
@@ -873,7 +901,7 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
             case Node::Kind::For: {
                 execStatement(node.init, ctx);
                 int guard = 0;
-                while (truthy(evaluate(node.cond, ctx))) {
+                while (truthy(evaluateExpression(node.cond, ctx))) {
                     if (++guard > 100000) throw TemplateError("Template: @for bahut lamba chal raha hai (infinite loop?)");
                     renderBody(node.bodies[0], ctx, out, tpl, depth);
                     execStatement(node.step, ctx);
@@ -882,7 +910,7 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
             }
             case Node::Kind::While: {
                 int guard = 0;
-                while (truthy(evaluate(node.cond, ctx))) {
+                while (truthy(evaluateExpression(node.cond, ctx))) {
                     if (++guard > 100000) throw TemplateError("Template: @while bahut lamba chal raha hai (infinite loop?)");
                     renderBody(node.bodies[0], ctx, out, tpl, depth);
                 }
@@ -892,8 +920,7 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 execStatement(node.text, ctx);
                 break;
             case Node::Kind::Include: {
-                if (depth > 32) throw TemplateError("Template: @include bahut gehra ho gaya (recursion?)");
-                const std::string name = valueToString(evaluate(node.text, ctx));
+                const std::string name = valueToString(evaluateExpression(node.text, ctx));
                 out += tpl.renderNamed(name, ctx);
                 break;
             }
@@ -981,7 +1008,44 @@ std::string Template::renderFile(const std::string& file, const Json& data) cons
 
 std::string Template::renderNamed(const std::string& name, const Json& data) const
 {
+    IncludeDepthGuard guard;
     return renderFile(filePath(name), data);
+}
+
+// ============================================================
+//  C++ helpers / expression API
+// ============================================================
+
+void Template::helper(const std::string& name, Helper fn)
+{
+    helperRegistry()[name] = std::move(fn);
+}
+
+bool Template::hasHelper(const std::string& name)
+{
+    return helperRegistry().find(name) != helperRegistry().end();
+}
+
+void Template::clearHelpers()
+{
+    helperRegistry().clear();
+}
+
+Json Template::evaluate(const std::string& expression, const Json& data)
+{
+    const Json ctx = data.isObject() ? data : Json::object();
+    return evaluateExpression(expression, ctx);
+}
+
+std::string Template::evaluateText(const std::string& expression, const Json& data, bool escape)
+{
+    const std::string text = valueToString(evaluateExpression(expression, data));
+    return escape ? escapeHtml(text) : text;
+}
+
+std::string Template::text(const Json& value)
+{
+    return valueToString(value);
 }
 
 // ============================================================

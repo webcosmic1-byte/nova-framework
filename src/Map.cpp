@@ -1,0 +1,347 @@
+// ============================================================
+//  nova::Map — implementation
+// ============================================================
+
+#include <nova/Map.hpp>
+
+#include <algorithm>
+
+namespace nova {
+
+// ============================================================
+//  construction
+// ============================================================
+
+Map::Map() = default;
+
+Map::Map(std::initializer_list<Entry> init) : items_(init.begin(), init.end()) {}
+
+Map::Map(std::map<std::string, Json> items) : items_(std::move(items)) {}
+
+Map Map::fromJson(const Json& json)
+{
+    Map out;
+    if (json.isObject()) {
+        for (const auto& item : json.items()) out.items_[item.first] = item.second;
+    }
+    return out;
+}
+
+Map Map::of(std::initializer_list<Entry> init)
+{
+    return Map(init);
+}
+
+Json Map::toJson() const
+{
+    Json out = Json::object();
+    for (const auto& item : items_) out[item.first] = item.second;
+    return out;
+}
+
+std::map<std::string, Json> Map::toStdMap() const
+{
+    return items_;
+}
+
+// ============================================================
+//  size
+// ============================================================
+
+std::size_t Map::size() const
+{
+    return items_.size();
+}
+
+std::size_t Map::count() const
+{
+    return items_.size();
+}
+
+bool Map::isEmpty() const
+{
+    return items_.empty();
+}
+
+bool Map::isNotEmpty() const
+{
+    return !items_.empty();
+}
+
+// ============================================================
+//  access
+// ============================================================
+
+bool Map::has(const std::string& key) const
+{
+    return items_.find(key) != items_.end();
+}
+
+bool Map::contains(const std::string& key) const
+{
+    return has(key);
+}
+
+Json Map::get(const std::string& key, const Json& defaultValue) const
+{
+    const auto it = items_.find(key);
+    return it == items_.end() ? defaultValue : it->second;
+}
+
+std::string Map::getString(const std::string& key, const std::string& defaultValue) const
+{
+    const auto it = items_.find(key);
+    if (it == items_.end()) return defaultValue;
+    if (it->second.isString()) return it->second.asString();
+    if (it->second.isNull()) return defaultValue;
+    return it->second.dump();
+}
+
+int Map::getInt(const std::string& key, int defaultValue) const
+{
+    const auto it = items_.find(key);
+    if (it == items_.end()) return defaultValue;
+    if (it->second.isNumber()) return it->second.toInt();
+    if (it->second.isString()) {
+        try {
+            return std::stoi(it->second.asString());
+        } catch (...) {
+            return defaultValue;
+        }
+    }
+    return defaultValue;
+}
+
+double Map::getDouble(const std::string& key, double defaultValue) const
+{
+    const auto it = items_.find(key);
+    if (it == items_.end()) return defaultValue;
+    if (it->second.isNumber()) return it->second.toDouble();
+    if (it->second.isString()) {
+        try {
+            return std::stod(it->second.asString());
+        } catch (...) {
+            return defaultValue;
+        }
+    }
+    return defaultValue;
+}
+
+bool Map::getBool(const std::string& key, bool defaultValue) const
+{
+    const auto it = items_.find(key);
+    if (it == items_.end()) return defaultValue;
+    if (it->second.isBoolean()) return it->second.toBool();
+    if (it->second.isNumber()) return it->second.toDouble() != 0.0;
+    if (it->second.isString()) {
+        const std::string text = it->second.asString();
+        return text == "1" || text == "true" || text == "yes" || text == "on";
+    }
+    return defaultValue;
+}
+
+Json Map::first(const Json& defaultValue) const
+{
+    return items_.empty() ? defaultValue : items_.begin()->second;
+}
+
+Json Map::last(const Json& defaultValue) const
+{
+    return items_.empty() ? defaultValue : items_.rbegin()->second;
+}
+
+Json Map::firstKey(const std::string& defaultValue) const
+{
+    return items_.empty() ? Json(defaultValue) : Json(items_.begin()->first);
+}
+
+Json Map::lastKey(const std::string& defaultValue) const
+{
+    return items_.empty() ? Json(defaultValue) : Json(items_.rbegin()->first);
+}
+
+// ============================================================
+//  change
+// ============================================================
+
+Map& Map::set(const std::string& key, const Json& value)
+{
+    items_[key] = value;
+    return *this;
+}
+
+Map& Map::setMany(const std::initializer_list<Entry>& entries)
+{
+    for (const auto& entry : entries) items_[entry.first] = entry.second;
+    return *this;
+}
+
+Map& Map::setMany(const Map& other)
+{
+    for (const auto& item : other.items_) items_[item.first] = item.second;
+    return *this;
+}
+
+bool Map::remove(const std::string& key)
+{
+    return items_.erase(key) > 0;
+}
+
+Map& Map::clear()
+{
+    items_.clear();
+    return *this;
+}
+
+Map& Map::merge(const Map& other)
+{
+    for (const auto& item : other.items_) items_[item.first] = item.second;
+    return *this;
+}
+
+Map& Map::update(const Map& other)
+{
+    return merge(other);
+}
+
+Map& Map::setDefault(const std::string& key, const Json& value)
+{
+    if (!has(key)) items_[key] = value;
+    return *this;
+}
+
+// ============================================================
+//  views
+// ============================================================
+
+std::vector<std::string> Map::keys() const
+{
+    std::vector<std::string> out;
+    out.reserve(items_.size());
+    for (const auto& item : items_) out.push_back(item.first);
+    return out;
+}
+
+std::vector<Json> Map::values() const
+{
+    std::vector<Json> out;
+    out.reserve(items_.size());
+    for (const auto& item : items_) out.push_back(item.second);
+    return out;
+}
+
+std::vector<Map::Entry> Map::items() const
+{
+    std::vector<Entry> out;
+    out.reserve(items_.size());
+    for (const auto& item : items_) out.emplace_back(item.first, item.second);
+    return out;
+}
+
+std::vector<std::string> Map::keysSorted() const
+{
+    return keys();      // std::map pehle se sorted hai
+}
+
+// ============================================================
+//  transform
+// ============================================================
+
+Map Map::filter(const Predicate& pred) const
+{
+    Map out;
+    for (const auto& item : items_) {
+        if (pred(item.first, item.second)) out.items_[item.first] = item.second;
+    }
+    return out;
+}
+
+Map Map::reject(const Predicate& pred) const
+{
+    Map out;
+    for (const auto& item : items_) {
+        if (!pred(item.first, item.second)) out.items_[item.first] = item.second;
+    }
+    return out;
+}
+
+Map Map::map(const Callback& fn) const
+{
+    Map out;
+    for (const auto& item : items_) out.items_[item.first] = fn(item.first, item.second);
+    return out;
+}
+
+Map Map::only(const std::vector<std::string>& keys) const
+{
+    Map out;
+    for (const auto& key : keys) {
+        const auto it = items_.find(key);
+        if (it != items_.end()) out.items_[key] = it->second;
+    }
+    return out;
+}
+
+Map Map::except(const std::vector<std::string>& keys) const
+{
+    Map out = *this;
+    for (const auto& key : keys) out.items_.erase(key);
+    return out;
+}
+
+Map Map::flip() const
+{
+    Map out;
+    for (const auto& item : items_) {
+        if (item.second.isString()) out.items_[item.second.asString()] = Json(item.first);
+    }
+    return out;
+}
+
+Map Map::sortByKeys(bool ascending) const
+{
+    Map out;
+    if (ascending) {
+        out.items_ = items_;
+    } else {
+        for (auto it = items_.rbegin(); it != items_.rend(); ++it) out.items_[it->first] = it->second;
+    }
+    return out;
+}
+
+void Map::each(const Consumer& fn) const
+{
+    for (const auto& item : items_) fn(item.first, item.second);
+}
+
+bool Map::hasValue(const Json& value) const
+{
+    for (const auto& item : items_) {
+        if (item.second == value) return true;
+    }
+    return false;
+}
+
+std::string Map::keyOf(const Json& value) const
+{
+    for (const auto& item : items_) {
+        if (item.second == value) return item.first;
+    }
+    return "";
+}
+
+// ============================================================
+//  compare
+// ============================================================
+
+bool Map::operator==(const Map& other) const
+{
+    return items_ == other.items_;
+}
+
+bool Map::operator!=(const Map& other) const
+{
+    return items_ != other.items_;
+}
+
+} // namespace nova

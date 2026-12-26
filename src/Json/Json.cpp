@@ -420,7 +420,9 @@ void Json::swap(Json& other) { impl->j.swap(other.impl->j); }
 
 void Json::update(const Json& other)
 {
-    guarded([&] { impl->j.update(other.impl->j); });
+    // nlohmann ka update() default me non-recursive hai (object ko poora replace kar deta hai).
+    // Header ka wada "merge objects, recursively" hai, isliye merge_objects = true.
+    guarded([&] { impl->j.update(other.impl->j, true); });
 }
 
 void Json::mergePatch(const Json& patch)
@@ -820,7 +822,7 @@ JsonRef& JsonRef::clear()
 
 JsonRef& JsonRef::update(const Json& other)
 {
-    guarded([&] { nodeOf(node)->update(other.impl->j); });
+    guarded([&] { nodeOf(node)->update(other.impl->j, true); });
     return *this;
 }
 

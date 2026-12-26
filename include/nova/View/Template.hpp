@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,10 @@ public:
 };
 
 class Template {
+public:
+    // C++ helper: template se {{ price($amount) }} bulao
+    using Helper = std::function<Json(const std::vector<Json>&)>;
+
 private:
     std::string path_;
     std::string extension_ = ".html";
@@ -64,6 +69,17 @@ public:
     std::string renderNamed(const std::string& name, const Json& data = Json::object()) const;
     std::string filePath(const std::string& name) const;
     bool exists(const std::string& name) const;
+
+    // ---- C++ helpers (template ke andar se C++ function) ----
+    static void helper(const std::string& name, Helper fn);    // {{ price($x) }} -> aapka lambda
+    static bool hasHelper(const std::string& name);
+    static void clearHelpers();
+
+    // ---- expression ko bahar se chalao (compiled templates bhi isi ko use karte hain) ----
+    static Json evaluate(const std::string& expression, const Json& data = Json::object());
+    static std::string evaluateText(const std::string& expression, const Json& data = Json::object(),
+                                    bool escape = true);
+    static std::string text(const Json& value);                // Json -> display string
 
     // ---- static helpers ----
     static std::string escape(const std::string& text);        // & < > " '

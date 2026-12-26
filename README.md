@@ -133,6 +133,12 @@ int main() {
 | `<nova/Http/Server.hpp>` | `nova::Server` | HTTP/1.1 server: socket accept loop (POSIX + Winsock), `start()` / `startAsync()` / `stop()` |
 | `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates: `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
 | `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |
+| `<nova/View/CppTemplate.hpp>` | `nova::CppTemplate` | HTML ke andar `@cpp{ ... }` blocks -> C++ source (build ke waqt `nova-tpl` se) |
+| `<nova/Array.hpp>` | `nova::Array` | Laravel Collection jaisa list: map, filter, sort, groupBy, pluck, join, chunk, zip, ... |
+| `<nova/Map.hpp>` | `nova::Map` | key-value map: get/set/has/merge/filter/map/only/except/flip |
+| `<nova/Config.hpp>` | `nova::Config` | config JSON files (dot notation) + `.env` load/env helpers |
+| `<nova/Regex.hpp>` | `nova::Regex` | regex wrapper: matches, find, findAll, groups, replace, split |
+| `<nova/Test.hpp>` | `nova::Test` | chhote assert macros: `NOVA_CHECK`, `NOVA_CHECK_EQ`, `NOVA_CHECK_THROWS`, `NOVA_TEST_MAIN` |
 
 ## Folder layout
 

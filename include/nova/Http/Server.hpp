@@ -78,7 +78,7 @@ public:
 
 private:
     void acceptLoop();
-    void handleClient(int clientFd);
+    void handleClient(std::intptr_t clientFd);
     void setLastError(const std::string& text);
 
     std::string host_ = "127.0.0.1";

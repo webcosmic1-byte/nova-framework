@@ -92,7 +92,7 @@ public:
     const std::string& rawPath() const;
     const std::string& queryString() const;
     Request& setQueryString(const std::string& text);
-    const std::string& uri() const;                           // path + "?" + query
+    std::string uri() const;                                  // path + "?" + query
     std::string url() const;                                  // scheme://host + uri
     std::string scheme() const;                               // "http" / "https"
     std::string host() const;                                 // Host header (host:port)
