@@ -53,6 +53,14 @@ add_library(nova
         src/Date.cpp
         src/Uuid.cpp
         src/Version.cpp
+        src/Http/Cookie.cpp
+        src/Http/Request.cpp
+        src/Http/Response.cpp
+        src/Http/Session.cpp
+        src/Http/Router.cpp
+        src/Http/Server.cpp
+        src/View/Template.cpp
+        src/View/View.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

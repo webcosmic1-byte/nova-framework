@@ -1,0 +1,139 @@
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <nova/Http/Request.hpp>
+#include <nova/Http/Response.hpp>
+
+namespace nova {
+
+// Ek route ka handler: request padho, response bhar do.
+using RouteHandler = std::function<void(const Http::Request&, Http::Response&)>;
+
+// Middleware: true = aage badho, false = yahin rok do (response bhar chuka hai).
+using RouteMiddleware = std::function<bool(const Http::Request&, Http::Response&)>;
+
+// ============================================================
+//  nova::Route — ek registered route
+// ============================================================
+struct Route {
+    std::string method;                        // "GET", "POST", ... ya "*" (any)
+    std::string pattern;                       // "/user/{id}", "/files/{path*}", "/static/*"
+    std::string name;                          // "user.show" (url() ke liye)
+    RouteHandler handler;
+    std::vector<std::string> middleware;       // named middleware, is order me
+    std::map<std::string, std::string> where;  // param -> wildcard pattern ("{id}" -> "[0-9]*")
+};
+
+// ============================================================
+//  nova::Router — routes, params, middleware, groups
+//
+//  Usage:
+//      nova::Router router;
+//      router.get("/user/{id}", [](const nova::Http::Request& req, nova::Http::Response& res) {
+//                  res.setBody("user " + req.param("id"));
+//              }).name("user.show");
+//
+//      router.post("/users", handler).middleware("auth");
+//      router.group("/api", [](nova::Router& r) {
+//          r.get("/health", handler);            // -> /api/health
+//      });
+//      router.use("auth", myMiddleware);
+//
+//      nova::Http::Request req = nova::Http::Request::create("GET", "/user/42");
+//      nova::Http::Response res;
+//      router.handle(req, res);                  // 404/405 bhi khud likh deta hai
+//
+//  Pattern rules:
+//      /user/{id}        ek segment param
+//      /user/{id?}       optional segment (missing bhi chalega)
+//      /files/{path*}    baaki ka poora path (slash ke saath)
+//      /static/*         Wildcard glob (kisi bhi segment me * aur ?)
+// ============================================================
+class Router {
+public:
+    using Handler = RouteHandler;
+    using Middleware = RouteMiddleware;
+
+    // match() ka result
+    struct Match {
+        bool found = false;
+        int routeIndex = -1;
+        std::map<std::string, std::string> params;
+        std::vector<std::string> allowedMethods;   // 405 ke liye
+        std::string pattern;
+    };
+
+    Router();
+
+    // ---- routes add karo ----
+    Router& get(const std::string& pattern, Handler handler);
+    Router& post(const std::string& pattern, Handler handler);
+    Router& put(const std::string& pattern, Handler handler);
+    Router& patch(const std::string& pattern, Handler handler);
+    Router& del(const std::string& pattern, Handler handler);
+    Router& options(const std::string& pattern, Handler handler);
+    Router& head(const std::string& pattern, Handler handler);
+    Router& any(const std::string& pattern, Handler handler);          // har method
+    Router& add(const std::string& method, const std::string& pattern, Handler handler);
+    Router& matchMethods(const std::vector<std::string>& methods, const std::string& pattern, Handler handler);
+
+    // ---- last added route ki settings (chain me lagao) ----
+    Router& name(const std::string& routeName);
+    Router& middleware(const std::string& middlewareName);
+    Router& middleware(const std::vector<std::string>& names);
+    Router& where(const std::string& param, const std::string& wildcardPattern);
+
+    // ---- global middleware ----
+    Router& use(const std::string& middlewareName, Middleware fn);
+    Router& use(Middleware fn);                                        // har request par
+    bool hasMiddleware(const std::string& middlewareName) const;
+
+    // ---- groups ----
+    Router& group(const std::string& prefix, const std::function<void(Router&)>& callback);
+    Router& group(const std::string& prefix, const std::vector<std::string>& middlewareNames,
+                  const std::function<void(Router&)>& callback);
+
+    // ---- matching ----
+    Match match(const std::string& method, const std::string& path) const;
+    bool has(const std::string& method, const std::string& path) const;
+    static bool matchPattern(const std::string& pattern, const std::string& path,
+                             std::map<std::string, std::string>& params);
+    static bool isParamSegment(const std::string& segment);            // "{id}"
+
+    // ---- dispatch ----
+    bool dispatch(Http::Request& request, Http::Response& response) const;   // false = koi route nahi
+    void handle(Http::Request& request, Http::Response& response) const;     // 404/405 ke saath
+
+    // ---- names / url ----
+    std::string url(const std::string& routeName,
+                    const std::map<std::string, std::string>& params = {}) const;
+    bool hasRoute(const std::string& routeName) const;
+    const Route* route(const std::string& routeName) const;
+
+    // ---- fallbacks ----
+    Router& setNotFound(Handler handler);
+    Router& setMethodNotAllowed(Handler handler);
+
+    // ---- inspection ----
+    const std::vector<Route>& routes() const;
+    std::size_t routeCount() const;
+    std::vector<std::string> methods() const;
+    std::vector<std::string> routeNames() const;
+    void clear();
+
+private:
+    std::vector<Route> routes_;
+    std::vector<Middleware> globalMiddleware_;
+    std::map<std::string, Middleware> namedMiddleware_;
+    std::string prefix_;
+    std::vector<std::string> groupMiddleware_;
+    Handler notFoundHandler_;
+    Handler methodNotAllowedHandler_;
+};
+
+} // namespace nova

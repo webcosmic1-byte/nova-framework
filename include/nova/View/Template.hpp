@@ -1,0 +1,77 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include <nova/Json/Json.hpp>
+
+namespace nova {
+
+// ============================================================
+//  nova::Template — Blade-style template engine
+//
+//  Usage:
+//      nova::Template tpl("views");
+//      tpl.render("<h1>{{ $title }}</h1>", nova::Json::object({{"title", "Hi"}}));
+//      tpl.renderNamed("home", data);          // views/home.html
+//
+//  Syntax:
+//      {{ $name }}                 value, HTML-escaped
+//      {!! $html !!}               value, raw (no escaping)
+//      {{-- comment --}}           hata diya jata hai
+//      @if($n > 3) ... @elseif(...) ... @else ... @endif
+//      @foreach($items as $item) ... @endforeach
+//      @foreach($items as $key => $value) ... @endforeach
+//      @for($i = 0; $i < 5; $i++) ... @endfor
+//      @while($n > 0) ... @endwhile
+//      @set($x = 10)
+//      @include('partial')         views/partial.html ko isi data ke saath
+//      @json($obj)                 Json dump (escaped)
+//
+//  Expressions (data nova::Json object se aata hai):
+//      $name  $user.name  $items[0]  $loop.index  $loop.first  $loop.last
+//      ==  !=  <  <=  >  >=  &&  ||  !  +  -  *  /  %  ( )
+//      count($x)  length($x)  upper($x)  lower($x)  trim($x)  json($x)  empty($x)
+// ============================================================
+
+// Template ka syntax galat hai (band nahi hua @if, bad expression, ...).
+class TemplateError : public std::runtime_error {
+public:
+    explicit TemplateError(const std::string& what) : std::runtime_error(what) {}
+};
+
+class Template {
+private:
+    std::string path_;
+    std::string extension_ = ".html";
+    bool escape_ = true;
+
+public:
+    Template();
+    explicit Template(const std::string& directory);
+
+    // ---- config ----
+    Template& setPath(const std::string& directory);
+    const std::string& path() const;
+    Template& setExtension(const std::string& extension);   // default ".html"
+    const std::string& extension() const;
+    Template& setEscape(bool on);                           // default true
+    bool escapeEnabled() const;
+
+    // ---- render ----
+    std::string render(const std::string& source, const Json& data = Json::object()) const;
+    std::string renderFile(const std::string& file, const Json& data = Json::object()) const;
+    std::string renderNamed(const std::string& name, const Json& data = Json::object()) const;
+    std::string filePath(const std::string& name) const;
+    bool exists(const std::string& name) const;
+
+    // ---- static helpers ----
+    static std::string escape(const std::string& text);        // & < > " '
+    static std::string unescape(const std::string& text);
+    static bool validate(const std::string& source, std::string* error = nullptr);
+    static std::vector<std::string> variables(const std::string& source);   // $names used
+    static std::string stripComments(const std::string& source);
+    static bool hasDirective(const std::string& source, const std::string& directive);
+};
+
+} // namespace nova

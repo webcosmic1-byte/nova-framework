@@ -125,6 +125,14 @@ int main() {
 | `<nova/Date.hpp>` | `nova::Date` | date + time: components, weekday, format/parse, addDays/addMonths, start/end of day/month/year, diff |
 | `<nova/Uuid.hpp>` | `nova::Uuid` | UUID: v3 (MD5) / v4 (random) / v5 (SHA-1), parse/format, version/variant, nil |
 | `<nova/Version.hpp>` | `nova::Version` | semantic version: parse/compare/bump (semver 2.0.0) + library version constants |
+| `<nova/Http/Request.hpp>` | `nova::Http::Request` | HTTP request: method, path, query, headers, cookies, JSON/form body, route params, auth |
+| `<nova/Http/Response.hpp>` | `nova::Http::Response` | HTTP response: status, headers, cookies, body, `json()`/`html()`/`text()`/`redirect()` factories, `toRaw()` |
+| `<nova/Http/Cookie.hpp>` | `nova::Cookie` | cookie: parse/format, Path/Domain/Expires/Max-Age/Secure/HttpOnly/SameSite |
+| `<nova/Http/Session.hpp>` | `nova::Session`, `nova::SessionStore` | session data, flash, expiry, JSON serialise, in-memory store |
+| `<nova/Http/Router.hpp>` | `nova::Router` | routes, `{id}` params, optional/wildcard segments, middleware, groups, `url()` by name |
+| `<nova/Http/Server.hpp>` | `nova::Server` | HTTP/1.1 server: socket accept loop (POSIX + Winsock), `start()` / `startAsync()` / `stop()` |
+| `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates: `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
+| `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |
 
 ## Folder layout
 
