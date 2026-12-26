@@ -9,8 +9,24 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [websocket.md](websocket.md) | WebSocket server — handshake, frames, limits, protocol errors |
 | [api.md](api.md) | Laravel-jaisa API layer — JSON responses, Validator, resource routes, middleware |
 | [client.md](client.md) | `nova::Http::Client` — bahar ki API ko call karna |
+| [view.md](view.md) | `nova::Template` (Blade-style), `nova::View`, `nova::CppTemplate` |
+| [json.md](json.md) | `nova::Json` + JsonPointer, JsonPatch, JsonFile, JsonBuilder, JsonSchema, errors |
+| [files.md](files.md) | `nova::File`, FileSystem, Directory, DirectoryIterator, DirectoryEntry, FileStatus, TempFile |
+| [strings.md](strings.md) | `nova::Str`, `nova::StringBuilder`, `nova::StringView` |
+| [paths.md](paths.md) | `nova::Path`, `nova::Wildcard`, `nova::Slug` |
+| [math.md](math.md) | `nova::Math` — 200 fluent math methods |
+| [date.md](date.md) | `nova::Date` — date + time, format/parse, arithmetic, diff |
+| [uuid.md](uuid.md) | `nova::Uuid` — v3 / v4 / v5, parse, format |
+| [version.md](version.md) | `nova::Version` — semantic version (semver 2.0.0) |
+| [log.md](log.md) | `nova::Log`, `nova::Logger`, sinks, ProgressBar, Spinner, Stopwatch |
+| [array.md](array.md) | `nova::Array` — Laravel Collection jaisa list |
+| [map.md](map.md) | `nova::Map` — key-value map |
+| [config.md](config.md) | `nova::Config` — config JSON files + `.env`, dot notation |
+| [regex.md](regex.md) | `nova::Regex` — match, groups, find, replace, split |
+| [testing.md](testing.md) | `nova::Test` — `NOVA_CHECK*` macros aur `NOVA_TEST_MAIN` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 
-Examples: [`../examples/`](../examples) — chhote chalne wale programs (hello_server, api_server,
-websocket_echo, https_server, api_client).
+Examples: [`../examples/`](../examples) — har module ke chhote chalne wale programs
+(`math_example`, `json_example`, `file_example`, `view_example`, ... — poori list
+[examples/README.md](../examples/README.md) me hai).

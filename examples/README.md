@@ -10,8 +10,13 @@ cmake --build build
 Ya ek hi target:
 
 ```bash
-cmake --build build --target example_hello_server
+cmake --build build --target example_math_example
 ```
+
+Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
+`example_math_example`).
+
+## HTTP, API, WebSocket
 
 | File | Kya dikhata hai | Run |
 |---|---|---|
@@ -20,6 +25,63 @@ cmake --build build --target example_hello_server
 | `websocket_echo.cpp` | WebSocket echo server | `./build/example_websocket_echo` |
 | `https_server.cpp` | HTTPS (TLS) server | `./build/example_https_server cert.pem key.pem` |
 | `api_client.cpp` | `nova::Http::Client` se API call | `./build/example_api_client http://127.0.0.1:8080` |
+
+## JSON
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `json_example.cpp` | `nova::Json`: parse, read, change, iterate, dump, errors | `./build/example_json_example` |
+| `json_pointer_example.cpp` | `nova::JsonPointer` (RFC 6901): `/users/0/name`, tokens, back, pushBack | `./build/example_json_pointer_example` |
+| `json_patch_example.cpp` | `nova::JsonPatch`: diff, apply, mergePatch (RFC 6902 / 7396) | `./build/example_json_patch_example` |
+| `json_file_example.cpp` | `nova::JsonFile`: read, write, tryRead, tryWrite | `./build/example_json_file_example` |
+| `json_builder_example.cpp` | `nova::JsonBuilder`: object() / array() step by step | `./build/example_json_builder_example` |
+| `json_schema_example.cpp` | `nova::JsonSchema`: validate, errors, firstError | `./build/example_json_schema_example` |
+
+## Strings, paths
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `str_example.cpp` | `nova::Str`: trim, case, replace, slice, encode, split, checks | `./build/example_str_example` |
+| `string_builder_example.cpp` | `nova::StringBuilder`: `<<`, append, insert, take | `./build/example_string_builder_example` |
+| `string_view_example.cpp` | `nova::StringView`: bina copy view, trim, split, compare | `./build/example_string_view_example` |
+| `path_example.cpp` | `nova::Path`: join, normalize, fileName, extension, components | `./build/example_path_example` |
+| `wildcard_example.cpp` | `nova::Wildcard`: `*` / `?` glob match | `./build/example_wildcard_example` |
+| `slug_example.cpp` | `nova::Slug`: text -> URL slug | `./build/example_slug_example` |
+
+## Files, directories
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `file_example.cpp` | `nova::File`: open, write, read, lines, seek, append | `./build/example_file_example` |
+| `file_system_example.cpp` | `nova::FileSystem`: exists, read/write, copy, rename, list, paths | `./build/example_file_system_example` |
+| `directory_example.cpp` | `nova::Directory`: entries, files, subdirectories, create/remove | `./build/example_directory_example` |
+| `directory_iterator_example.cpp` | `nova::DirectoryIterator`: hasNext/next, recursive walk | `./build/example_directory_iterator_example` |
+| `directory_entry_example.cpp` | `nova::DirectoryEntry`: name, stem, extension, size, status | `./build/example_directory_entry_example` |
+| `file_status_example.cpp` | `nova::FileStatus`: type, size, permissions, last write time | `./build/example_file_status_example` |
+| `temp_file_example.cpp` | `nova::TempFile`: khud delete hone wali temp file | `./build/example_temp_file_example` |
+
+## Views, templates
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `template_example.cpp` | `nova::Template`: `{{ }}`, `@if`, `@foreach`, `@include`, helpers | `./build/example_template_example` |
+| `view_example.cpp` | `nova::View`: with, share, render, toResponse, `nova::view()` | `./build/example_view_example` |
+| `cpp_template_example.cpp` | `nova::CppTemplate`: HTML ke andar `@cpp{ ... }` -> C++ source | `./build/example_cpp_template_example` |
+
+## Baaki modules
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `math_example.cpp` | `nova::Math`: fluent chaining, rounding, clamp, lerp, stats | `./build/example_math_example` |
+| `array_example.cpp` | `nova::Array`: map, filter, sort, pluck, where, groupBy, chunk | `./build/example_array_example` |
+| `map_example.cpp` | `nova::Map`: get/set, has, only/except, filter, map, merge | `./build/example_map_example` |
+| `config_example.cpp` | `nova::Config`: config files (dot notation), save, `.env` | `./build/example_config_example` |
+| `regex_example.cpp` | `nova::Regex`: matches, find + groups, findAll, replace, split | `./build/example_regex_example` |
+| `log_example.cpp` | `nova::Log` / `Logger` / sinks, ProgressBar, Spinner, Stopwatch | `./build/example_log_example` |
+| `date_example.cpp` | `nova::Date`: components, format, parse, add*, diff | `./build/example_date_example` |
+| `uuid_example.cpp` | `nova::Uuid`: v3 / v4 / v5, parse, text forms, compare | `./build/example_uuid_example` |
+| `version_example.cpp` | `nova::Version`: parse, bump, compare, ranges | `./build/example_version_example` |
+| `test_example.cpp` | `nova::Test`: `NOVA_CHECK*` macros aur `NOVA_TEST_MAIN` | `./build/example_test_example` |
 
 ## Try karo
 
@@ -42,3 +104,5 @@ const ws = new WebSocket("ws://127.0.0.1:8080/ws");
 ws.onmessage = (e) => console.log(e.data);
 ws.send("hello");
 ```
+
+Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/README.md)).
