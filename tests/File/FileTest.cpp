@@ -90,9 +90,7 @@ int main()
 
     // ---- write ----
     {
-        // Binary: Windows text mode "
-" ko "
-" bana deta hai, phir 13 bytes ka hisaab bigadta hai
+        // Binary: Windows text mode "\n" ko "\r\n" bana deta hai, phir 13 bytes ka hisaab bigadta hai
         File f(kPath, OpenMode::Write | OpenMode::Binary);
         checkBool("isOpen", f.isOpen(), true);
         checkStr("path", f.path(), kPath);
