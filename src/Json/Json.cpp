@@ -651,6 +651,15 @@ JsonRef& JsonRef::operator=(std::nullptr_t)
     return *this;
 }
 
+JsonRef& JsonRef::operator=(bool v)
+{
+    // MSVC par `j["x"] = false;` Json(false) ki jagah operator=(nullptr_t) chun leta hai
+    // (false ko null pointer constant maan leta hai) aur value null ban jati hai.
+    // Ye exact-match overload us ambiguity ko hatata hai.
+    *nodeOf(node) = v;
+    return *this;
+}
+
 JsonRef JsonRef::operator[](const std::string& key)
 {
     return guarded([&] { return JsonRef(&(*nodeOf(node))[key]); });

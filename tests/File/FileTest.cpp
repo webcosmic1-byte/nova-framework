@@ -155,7 +155,8 @@ int main()
 
     // ---- seek / size / truncate ----
     {
-        File f(kPath);
+        // Binary: Windows text mode me seekg(1, cur) theek se aage nahi badhta
+        File f(kPath, OpenMode::Read | OpenMode::Binary);
         f.seek(6);
         checkStr("seek begin", f.read(5), "world");
         f.seek(1, SeekFrom::Current);

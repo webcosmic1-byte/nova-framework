@@ -273,6 +273,7 @@ public:
     JsonRef& operator=(const Json& v);
     JsonRef& operator=(const JsonRef& other);
     JsonRef& operator=(std::nullptr_t);
+    JsonRef& operator=(bool v);          // MSVC: false -> nullptr_t wala overload pakad leta tha
 
     // ---- nested access ----
     JsonRef operator[](const std::string& key);
