@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(nova-framework
-        VERSION 0.2.0
+        VERSION 0.2.1
         DESCRIPTION "Nova - C++ web framework"
         LANGUAGES CXX)
 
