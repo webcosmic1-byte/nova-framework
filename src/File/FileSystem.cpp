@@ -12,6 +12,7 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -85,6 +86,7 @@ FileStatus makeStatus(const std::string& path, bool followSymlinks)
     const FileType type = toFileType(st.type());
     std::uintmax_t size = 0;
     std::int64_t mtime = 0;
+    std::int64_t atime = 0;
 
     if (type == FileType::Regular) {
         std::error_code e2;
@@ -92,11 +94,26 @@ FileStatus makeStatus(const std::string& path, bool followSymlinks)
         if (e2) size = 0;
     }
 
-    std::error_code e3;
-    const fs::file_time_type wt = fs::last_write_time(path, e3);
-    if (!e3) mtime = toEpoch(wt);
+    // atime bhi chahiye, aur symlink ke liye link ka apna mtime chahiye
+    // (fs::last_write_time() link ko follow karta hai -> target ka time deta tha).
+#if !defined(_WIN32)
+    {
+        struct stat sb{};
+        const int rc = followSymlinks ? ::stat(path.c_str(), &sb) : ::lstat(path.c_str(), &sb);
+        if (rc == 0) {
+            mtime = static_cast<std::int64_t>(sb.st_mtime);
+            atime = static_cast<std::int64_t>(sb.st_atime);
+        }
+    }
+#else
+    {
+        std::error_code e3;
+        const fs::file_time_type wt = fs::last_write_time(path, e3);
+        if (!e3) mtime = toEpoch(wt);
+    }
+#endif
 
-    return FileStatus(type, size, toPerm(st.permissions()), mtime, 0);
+    return FileStatus(type, size, toPerm(st.permissions()), mtime, atime);
 }
 
 std::string formatEpoch(std::int64_t t)

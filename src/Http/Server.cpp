@@ -36,6 +36,35 @@ namespace nova {
 
 namespace {
 
+// RFC 6455: WebSocket text frames (aur close reason) valid UTF-8 hone chahiye
+bool isValidUtf8(const std::string& s)
+{
+    std::size_t i = 0;
+    const std::size_t n = s.size();
+    while (i < n) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) { ++i; continue; }
+        std::size_t need = 0;
+        unsigned int cp = 0;
+        if ((c & 0xE0) == 0xC0) { need = 1; cp = c & 0x1Fu; }
+        else if ((c & 0xF0) == 0xE0) { need = 2; cp = c & 0x0Fu; }
+        else if ((c & 0xF8) == 0xF0) { need = 3; cp = c & 0x07u; }
+        else return false;
+        if (i + need >= n) return false;
+        for (std::size_t k = 1; k <= need; ++k) {
+            const unsigned char cc = static_cast<unsigned char>(s[i + k]);
+            if ((cc & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (cc & 0x3Fu);
+        }
+        // overlong / surrogate / out of range
+        if (need == 1 && cp < 0x80) return false;
+        if (need == 2 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) return false;
+        if (need == 3 && (cp < 0x10000 || cp > 0x10FFFF)) return false;
+        i += need + 1;
+    }
+    return true;
+}
+
 #if defined(_WIN32)
 using socket_t = SOCKET;
 const socket_t kInvalidSocket = INVALID_SOCKET;
@@ -115,8 +144,8 @@ HeadInfo parseHeadInfo(const std::string& head)
         const std::size_t colon = line.find(':');
         if (colon == std::string::npos) { info.ok = false; return info; }
         std::string name = lowerCopy(line.substr(0, colon));
-        // header name me whitespace allowed nahi
-        while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
+        // header name me whitespace allowed nahi — trim se pehle hi check karo
+        // (pehle trailing space hata di jati thi -> "Content-Length : 5" pass ho jata tha)
         for (char c : name) {
             if (c == ' ' || c == '\t') { info.ok = false; return info; }
         }
@@ -250,11 +279,16 @@ struct Server::Conn {
     std::shared_ptr<WebSocketConnection::Impl> wsImpl;
     std::shared_ptr<WebSocketConnection> wsConn;
     bool wsCloseNotified = false;
+    bool wsPingSent = false;          // idle par ek ping bheja ja chuka hai
 
     tls::Conn* ssl = nullptr;
     bool tls = false;
     bool handshaking = false;
     bool tlsWantWrite = false;
+    // TLS write: SSL_write retry rule ke liye pending buffer wahi rehta hai
+    std::string tlsOut;
+    std::size_t tlsOutSent = 0;
+    bool tlsWantRead = false;
 
     std::chrono::steady_clock::time_point lastActive;
     std::string remoteAddress;
@@ -532,7 +566,11 @@ bool Server::start()
 
 bool Server::startAsync()
 {
-    if (running_.load() || thread_.joinable()) return false;
+    if (running_.load()) return false;
+    // stop() ke baad bina wait() ke dobara start: purana loop thread abhi
+    // khatam ho raha ho sakta hai -> pehle join karo (warna thread_ assignment
+    // joinable thread par std::terminate karta hai aur loop_ par race hoti hai)
+    if (thread_.joinable()) thread_.join();
     boundPort_.store(0);                 // pichhle run ka port galti se na mile
     thread_ = std::thread([this] { start(); });
 
@@ -621,6 +659,8 @@ bool Server::wantWrite(const Conn& c) const
     // warna poll har baar turant return karta rahega (100% CPU busy loop).
     if (c.tlsWantWrite) return true;
     if (c.handshaking) return false;
+    // SSL_write ne WANT_READ kaha hai -> readable hone ka wait, POLLOUT nahi
+    if (c.tlsWantRead) return false;
     std::lock_guard<std::mutex> lock(c.outMutex);
     return !c.out.empty();
 }
@@ -639,14 +679,19 @@ void Server::closeConn(const std::shared_ptr<Conn>& c)
         c->wsImpl->open.store(false);
         notifyWsClose(c, 1006, "");
     }
-    if (c->ssl != nullptr) {
-        tls::connShutdown(c->ssl);
-        tls::connDestroy(c->ssl);
-        c->ssl = nullptr;
+    // fd ko outMutex ke andar band karo: WebSocket writer lambda kisi bhi thread
+    // se isi lock ke andar fd padhta hai -> data race nahi
+    {
+        std::lock_guard<std::mutex> lock(c->outMutex);
+        if (c->ssl != nullptr) {
+            tls::connShutdown(c->ssl);
+            tls::connDestroy(c->ssl);
+            c->ssl = nullptr;
+        }
+        shutdownSocket(c->fd);
+        closeSocket(c->fd);
+        c->fd = kInvalidSocket;
     }
-    shutdownSocket(c->fd);
-    closeSocket(c->fd);
-    c->fd = kInvalidSocket;
     if (loop_) {
         if (loop_->conns.erase(c->id) > 0) activeConnections_.fetch_sub(1);
     }
@@ -671,9 +716,10 @@ void Server::notifyWsClose(const std::shared_ptr<Conn>& c, int code, const std::
 {
     if (!c->wsConn || c->wsCloseNotified) return;
     c->wsCloseNotified = true;
-    if (c->wsConn->onClose) {
+    const auto fn = c->wsConn->closeCallback();   // mutex ke andar copy
+    if (fn) {
         try {
-            c->wsConn->onClose(code, reason);
+            fn(code, reason);
         } catch (...) {
         }
     }
@@ -681,9 +727,11 @@ void Server::notifyWsClose(const std::shared_ptr<Conn>& c, int code, const std::
 
 void Server::dispatchWsMessage(const std::shared_ptr<Conn>& c, const WebSocketMessage& msg)
 {
-    if (!c->wsConn || !c->wsConn->onMessage) return;
+    if (!c->wsConn) return;
+    const auto fn = c->wsConn->messageCallback();   // mutex ke andar copy
+    if (!fn) return;
     try {
-        c->wsConn->onMessage(msg);
+        fn(msg);
     } catch (...) {
     }
 }
@@ -777,9 +825,36 @@ void Server::checkTimeouts()
     const auto limit = std::chrono::seconds(timeout_ > 0 ? timeout_ : 1);
     std::vector<std::shared_ptr<Conn>> dead;
     for (auto& kv : loop_->conns) {
-        // WebSocket connection ko idle timeout se band nahi karte (ping/pong se zinda rehti hai)
-        if (kv.second->websocket) continue;
-        if (now - kv.second->lastActive > limit) dead.push_back(kv.second);
+        const std::shared_ptr<Conn>& c = kv.second;
+        if (c->websocket) {
+            // WebSocket: idle par ping bhejo; ek aur timeout tak kuch na aaye to band.
+            // (pehle WS connections kabhi time out nahi hote the -> dead sockets padhe rehte the)
+            if (now - c->lastActive <= limit) {
+                c->wsPingSent = false;      // koi activity aayi (frame/pong)
+                continue;
+            }
+            if (now - c->lastActive > limit * 2) {
+                dead.push_back(c);
+                continue;
+            }
+            if (!c->wsPingSent) {
+                c->wsPingSent = true;
+                if (c->wsConn && c->wsImpl && c->wsImpl->open.load() && c->wsImpl->ready.load()) {
+                    c->wsConn->sendPing();
+                }
+            }
+            continue;
+        }
+        // request in flight hai (handler chal raha hai) -> response abhi aayega,
+        // usko idle maan kar connection band nahi karna
+        if (c->inFlight.load()) continue;
+        // response out me pada hai (bhejna baaki hai) -> band karna response kho dega
+        {
+            std::lock_guard<std::mutex> lock(c->outMutex);
+            if (!c->out.empty()) continue;
+        }
+        if (c->closing.load()) continue;   // closing path ise khud band karega
+        if (now - c->lastActive > limit) dead.push_back(c);
     }
     for (auto& c : dead) closeConn(c);
 }
@@ -897,6 +972,12 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
     }
 
     processInput(c);
+
+    // SSL_write ne WANT_READ kaha tha -> ab socket readable hai, write retry karo
+    if (c->tlsWantRead && c->fd != kInvalidSocket) {
+        c->tlsWantRead = false;
+        onWritable(c);
+    }
 }
 
 void Server::onWritable(const std::shared_ptr<Conn>& c)
@@ -917,56 +998,107 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
         }
     }
 
+    // ---------- TLS path ----------
+    // OpenSSL rule: SSL_write WANT_WRITE/WANT_READ ke baad retry usi buffer
+    // aur usi length ke saath hona chahiye. Isliye TLS ka pending data ek
+    // alag persistent buffer (tlsOut) me rakha jata hai, c->out me nahi.
+    if (c->tls) {
+        bool closeNow = false;
+        bool wantRead = false;
+        if (c->tlsOut.empty()) {
+            std::lock_guard<std::mutex> lock(c->outMutex);
+            if (c->out.empty()) {
+                if (c->closing.load()) closeNow = true;
+                // TLS read ne WANT_WRITE kaha tha -> ab phir se read try karo
+                else if (c->tlsWantWrite) {
+                    c->tlsWantWrite = false;
+                    wantRead = true;
+                }
+            } else {
+                c->tlsOut.swap(c->out);
+                c->tlsOutSent = 0;
+            }
+        }
+        // outMutex chhod kar hi aage badho (onReadable -> queueOutput outMutex
+        // dobara lock karta hai -> deadlock)
+        if (closeNow) { closeConn(c); return; }
+        if (wantRead) { onReadable(c); return; }
+        if (c->tlsOut.empty()) return;
+
+        while (c->tlsOutSent < c->tlsOut.size()) {
+            const int n = tls::connWrite(c->ssl, c->tlsOut.data() + c->tlsOutSent,
+                                         static_cast<int>(c->tlsOut.size() - c->tlsOutSent));
+            if (n == -1) {
+                // SSL_ERROR_WANT_READ: readable hone par wahi buffer retry hoga
+                // (pehle POLLOUT armed rehta tha -> busy loop)
+                c->tlsWantRead = true;
+                return;
+            }
+            if (n == -2) {
+                c->tlsWantWrite = true;
+                return;
+            }
+            if (n <= 0) {
+                closeConn(c);
+                return;
+            }
+            c->tlsOutSent += static_cast<std::size_t>(n);
+            c->lastActive = std::chrono::steady_clock::now();
+        }
+        c->tlsOut.clear();
+        c->tlsOutSent = 0;
+        c->tlsWantRead = false;
+
+        bool empty = false;
+        {
+            std::lock_guard<std::mutex> lock(c->outMutex);
+            empty = c->out.empty();
+        }
+        if (empty && c->closing.load()) closeConn(c);
+        return;
+    }
+
+    // ---------- plain TCP path ----------
     std::string chunk;
+    bool closeNow = false;
+    bool wantRead = false;
     {
         std::lock_guard<std::mutex> lock(c->outMutex);
         if (c->out.empty()) {
-            if (c->closing.load()) { closeConn(c); return; }
+            if (c->closing.load()) closeNow = true;
             // TLS read ne WANT_WRITE kaha tha -> ab phir se read try karo
-            if (c->tlsWantWrite) {
+            else if (c->tlsWantWrite) {
                 c->tlsWantWrite = false;
-                onReadable(c);
+                wantRead = true;
             }
-            return;
+        } else {
+            chunk.swap(c->out);
         }
-        chunk.swap(c->out);
     }
+    // outMutex chhod kar hi aage badho: onReadable -> queueOutput dobara
+    // outMutex lock karta hai (std::mutex recursive nahi hai -> deadlock)
+    if (closeNow) { closeConn(c); return; }
+    if (wantRead) { onReadable(c); return; }
+    if (chunk.empty()) return;
 
     std::size_t sent = 0;
     while (sent < chunk.size()) {
         int n;
-        if (c->tls) {
-            n = tls::connWrite(c->ssl, chunk.data() + sent,
-                               static_cast<int>(chunk.size() - sent));
-            if (n == -1) {
-                c->tlsWantWrite = false;
-                break;
-            }
-            if (n == -2) {
-                c->tlsWantWrite = true;
-                break;
-            }
-            if (n <= 0) {
-                closeConn(c);
-                return;
-            }
-        } else {
 #if defined(MSG_NOSIGNAL)
-            const int flags = MSG_NOSIGNAL;
+        const int flags = MSG_NOSIGNAL;
 #else
-            const int flags = 0;
+        const int flags = 0;
 #endif
-            n = static_cast<int>(::send(c->fd, chunk.data() + sent,
-                                        static_cast<int>(chunk.size() - sent), flags));
-            if (n <= 0) {
+        n = static_cast<int>(::send(c->fd, chunk.data() + sent,
+                                    static_cast<int>(chunk.size() - sent), flags));
+        if (n <= 0) {
 #if defined(_WIN32)
-                if (::WSAGetLastError() == WSAEWOULDBLOCK) break;
+            if (::WSAGetLastError() == WSAEWOULDBLOCK) break;
 #else
-                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break;
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break;
 #endif
-                closeConn(c);
-                return;
-            }
+            closeConn(c);
+            return;
         }
         sent += static_cast<std::size_t>(n);
         c->lastActive = std::chrono::steady_clock::now();
@@ -1017,6 +1149,12 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
                 rejectRequest(c, 431, "Request Header Fields Too Large");
                 return;
             }
+            return;
+        }
+        // terminator mil bhi gaya ho to bhi header block ki limit lagu hai
+        // (warna 200 KB header block bhi 200 OK le jata hai)
+        if (pos > kMaxHeaderBytes) {
+            rejectRequest(c, 431, "Request Header Fields Too Large");
             return;
         }
         const HeadInfo head = parseHeadInfo(c->in.substr(0, pos));
@@ -1139,9 +1277,10 @@ void Server::handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& 
     std::weak_ptr<Conn> weak = c;
     impl->writer = [weak](const std::string& bytes) -> bool {
         auto conn = weak.lock();
-        if (!conn || conn->fd == kInvalidSocket) return false;
+        if (!conn) return false;
+        // fd check bhi outMutex ke andar (closeConn isi lock me fd band karta hai)
         std::lock_guard<std::mutex> lock(conn->outMutex);
-        if (conn->closing.load()) return false;
+        if (conn->fd == kInvalidSocket || conn->closing.load()) return false;
         conn->out += bytes;
         return true;
     };
@@ -1175,7 +1314,15 @@ void Server::handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& 
 
 void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
 {
-    if (!c->wsImpl || !c->wsImpl->ready.load()) return;
+    if (!c->wsImpl || !c->wsImpl->ready.load()) {
+        // handler ready hone se pehle ka buffer bhi bounded hona chahiye
+        // (pehle client ready hone tak kitna bhi data pump kar sakta tha)
+        if (c->wsBuffer.size() > maxBodySize_ + 14) {
+            c->wsBuffer.clear();
+            c->closing.store(true);
+        }
+        return;
+    }
 
     // protocol error -> close frame bhejo aur connection band karo
     auto protocolClose = [this, &c](int code, const std::string& reason) {
@@ -1186,7 +1333,10 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
     };
 
     for (;;) {
-        if (c->wsBuffer.size() > maxBodySize_) {
+        // raw buffer me frame header (max 14 bytes) bhi hota hai -> payload
+        // limit ke saath header slack do (pehle exact payload = maxBodySize_
+        // bhi 1009 se reject hota tha)
+        if (c->wsBuffer.size() > maxBodySize_ + 14) {
             protocolClose(1009, "message too big");
             return;
         }
@@ -1247,6 +1397,11 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
                     protocolClose(1009, "message too big");
                     return;
                 }
+                // RFC 6455: text frame valid UTF-8 hona chahiye -> 1007
+                if (frame.opcode == WebSocketOpcode::Text && !isValidUtf8(frame.payload)) {
+                    protocolClose(1007, "invalid utf-8");
+                    return;
+                }
                 if (frame.fin) {
                     WebSocketMessage msg;
                     msg.opcode = frame.opcode;
@@ -1270,6 +1425,13 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
                 }
                 c->wsImpl->fragmentData += frame.payload;
                 if (frame.fin) {
+                    if (c->wsImpl->fragmentOpcode == WebSocketOpcode::Text
+                        && !isValidUtf8(c->wsImpl->fragmentData)) {
+                        c->wsImpl->fragmented = false;
+                        c->wsImpl->fragmentData.clear();
+                        protocolClose(1007, "invalid utf-8");
+                        return;
+                    }
                     WebSocketMessage msg;
                     msg.opcode = c->wsImpl->fragmentOpcode;
                     msg.data = c->wsImpl->fragmentData;

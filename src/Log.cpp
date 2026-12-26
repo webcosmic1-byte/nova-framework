@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <thread>
+#include <vector>
 
 #if defined(_WIN32)
 #include <io.h>
@@ -104,6 +105,14 @@ std::map<std::string, std::unique_ptr<Logger>>& registry()
 {
     static std::map<std::string, std::unique_ptr<Logger>> r;
     return r;
+}
+
+// reset() ke baad purane Logger& references zinda rehne chahiye -> destroy karne
+// ke bajaye yahan rakh do (process exit par free honge).
+std::vector<std::unique_ptr<Logger>>& retiredLoggers()
+{
+    static std::vector<std::unique_ptr<Logger>> v;
+    return v;
 }
 
 } // namespace
@@ -252,6 +261,10 @@ FileSink::FileSink(const std::string& path, std::size_t maxBytes, int maxFiles)
     : path_(path), maxBytes_(maxBytes), maxFiles_(maxFiles)
 {
     stream_.open(path_, std::ios::out | std::ios::app);
+    if (!stream_.is_open()) {
+        // pehle chup-chaap sab lines gayab ho jati thin -> ek baar warn karo
+        std::cerr << "nova::FileSink: file open nahi ho saki: " << path_ << " (logs discard honge)\n";
+    }
 
     std::error_code ec;
     const auto existing = std::filesystem::file_size(path_, ec);
@@ -265,7 +278,7 @@ bool FileSink::isOpen() const
 
 void FileSink::write(const LogRecord&, const std::string& formatted)
 {
-    if (!stream_.is_open()) return;
+    if (!stream_.is_open()) return;   // constructor ne open fail par warn kar diya hai
 
     const std::string line = stripAnsi(formatted) + "\n";
     stream_ << line;                 // no flush per line: flush() / destructor does it
@@ -332,9 +345,36 @@ std::string MemorySink::join(const std::string& sep) const
 
 Logger::Logger(std::string name) : name_(std::move(name)) {}
 
+// pattern_ / sinks_ ko log() ke saath share karna hai -> ye sab mutex ke andar
+void Logger::setPattern(const std::string& pattern)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    pattern_ = pattern;
+}
+
+std::string Logger::pattern() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return pattern_;
+}
+
+void Logger::clearSinks()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    sinks_.clear();
+}
+
+std::size_t Logger::sinkCount() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return sinks_.size();
+}
+
 void Logger::addSink(std::shared_ptr<LogSink> sink)
 {
-    if (sink) sinks_.push_back(std::move(sink));
+    if (!sink) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    sinks_.push_back(std::move(sink));
 }
 
 void Logger::log(LogLevel level, const std::string& message, const char* file, int line)
@@ -374,6 +414,7 @@ void Logger::flush()
 
 bool Logger::hasFileSink(const std::string& path) const
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& sink : sinks_) {
         const auto* fs = dynamic_cast<const FileSink*>(sink.get());
         if (fs && fs->path() == path) return true;
@@ -404,6 +445,9 @@ Logger& Logger::defaultLogger()
 void Logger::reset()
 {
     std::lock_guard<std::mutex> lock(registryMutex());
+    // clear() se Logger::get() ke diye hue references dangling ho jate the ->
+    // objects ko retire kar do, destroy mat karo
+    for (auto& kv : registry()) retiredLoggers().push_back(std::move(kv.second));
     registry().clear();
 }
 

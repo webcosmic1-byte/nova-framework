@@ -27,7 +27,7 @@ struct Route {
     std::string name;                          // "user.show" (url() ke liye)
     RouteHandler handler;
     std::vector<std::string> middleware;       // named middleware, is order me
-    std::map<std::string, std::string> where;  // param -> wildcard pattern ("{id}" -> "[0-9]*")
+    std::map<std::string, std::string> where;  // param -> glob pattern (nova::Wildcard: "*", "?")
 };
 
 // ============================================================
@@ -90,7 +90,7 @@ public:
     Router& name(const std::string& routeName);
     Router& middleware(const std::string& middlewareName);
     Router& middleware(const std::vector<std::string>& names);
-    Router& where(const std::string& param, const std::string& wildcardPattern);
+    Router& where(const std::string& param, const std::string& wildcardPattern);   // glob: "*" koi bhi run, "?" ek char (regex nahi)
 
     // ---- global middleware ----
     Router& use(const std::string& middlewareName, Middleware fn);

@@ -103,8 +103,12 @@ int Map::getInt(const std::string& key, int defaultValue) const
     if (it == items_.end()) return defaultValue;
     if (it->second.isNumber()) return it->second.toInt();
     if (it->second.isString()) {
+        // strict: "42abc" -> default (Str::toInt jaisa)
         try {
-            return std::stoi(it->second.asString());
+            const std::string text = it->second.asString();
+            std::size_t used = 0;
+            const int v = std::stoi(text, &used);
+            return used == text.size() ? v : defaultValue;
         } catch (...) {
             return defaultValue;
         }
@@ -119,7 +123,10 @@ double Map::getDouble(const std::string& key, double defaultValue) const
     if (it->second.isNumber()) return it->second.toDouble();
     if (it->second.isString()) {
         try {
-            return std::stod(it->second.asString());
+            const std::string text = it->second.asString();
+            std::size_t used = 0;
+            const double v = std::stod(text, &used);
+            return used == text.size() ? v : defaultValue;   // "1.5MB" -> default
         } catch (...) {
             return defaultValue;
         }
@@ -300,12 +307,13 @@ Map Map::flip() const
 
 Map Map::sortByKeys(bool ascending) const
 {
+    // Map ka storage std::map hai -> keys hamesha ascending order me aati hain.
+    // Descending order is type me represent hi nahi hota, isliye pehle wala
+    // "reverse me insert karo" branch no-op tha (wapas ascending hi deta tha).
+    // Ab saaf baat: flag ignore hota hai, copy hi return hoti hai.
+    (void)ascending;
     Map out;
-    if (ascending) {
-        out.items_ = items_;
-    } else {
-        for (auto it = items_.rbegin(); it != items_.rend(); ++it) out.items_[it->first] = it->second;
-    }
+    out.items_ = items_;
     return out;
 }
 

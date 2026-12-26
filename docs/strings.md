@@ -43,7 +43,7 @@ s.trim().toLower().get();                  // "hello, world!"
 nova::Str("hello_world").toPascalCase().get();   // "HelloWorld"
 nova::Str("a,b,c").split(",").size();      // 3
 nova::Str("hello").reverse().get();        // "olleh"
-nova::Str("a b").urlEncode().get();        // "a+b"
+nova::Str("a b").urlEncode().get();        // "a%20b" (space -> %20, plus nahi)
 nova::Str("42").toInt();                   // 42
 nova::Str("Hello").padLeft(8, '.').get();  // "...Hello"
 ```

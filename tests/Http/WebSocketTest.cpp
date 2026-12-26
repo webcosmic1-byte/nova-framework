@@ -228,9 +228,9 @@ int main()
         Server server;
         server.setHost("127.0.0.1").setPort(0).setTimeout(5).setThreads(4);
         server.onWebSocket("/echo", [](WebSocketConnection& ws, const Http::Request& req) {
-            ws.onMessage = [&ws](const WebSocketMessage& msg) {
+            ws.setOnMessage([&ws](const WebSocketMessage& msg) {
                 ws.sendText("echo:" + msg.data);
-            };
+            });
             ws.sendText("welcome:" + req.path());
         });
 

@@ -216,7 +216,7 @@ void Validator::check() const
         const std::string& field = item.first;
         const std::vector<std::string> parts = splitBy(item.second, '|');
         const std::string label = fieldLabel(field);
-        const bool present = data_.contains(field) && !data_[field].isNull();
+        const bool present = data_.contains(field);
 
         bool required = false;
         bool nullable = false;
@@ -233,6 +233,12 @@ void Validator::check() const
         }
         const Json value = data_[field];
         if (nullable && value.isNull()) continue;
+        // null ek present value hai: required hai to missing jaisa hi fail,
+        // warna aage type rules (string/numeric/...) null par hi fail karte hain.
+        if (required && value.isNull()) {
+            errors_[field].push_back("The " + label + " field is required.");
+            continue;
+        }
 
         for (const auto& rawRule : parts) {
             if (rawRule.empty() || rawRule == "required" || rawRule == "nullable") continue;
@@ -265,11 +271,25 @@ void Validator::check() const
                 std::size_t limit = 0;
                 try { limit = static_cast<std::size_t>(std::stoul(arg)); } catch (...) { continue; }
 
+                // number ko double me compare karo: size_t me cast karne se
+                // negative pe UB hota tha aur 5.9 -> 5 truncate ho jata tha.
+                if (value.isNumber()) {
+                    const double actual = value.toDouble();
+                    const double lim = static_cast<double>(limit);
+                    if (ruleName == "min" && actual < lim) {
+                        fail("The " + label + " field must be at least " + std::to_string(limit) + ".");
+                    } else if (ruleName == "max" && actual > lim) {
+                        fail("The " + label + " field must not be greater than " + std::to_string(limit) + ".");
+                    } else if (ruleName == "size" && actual != lim) {
+                        fail("The " + label + " field must be " + std::to_string(limit) + ".");
+                    }
+                    continue;
+                }
+
                 std::size_t actual = 0;
                 bool comparable = true;
                 if (value.isString()) actual = value.asString().size();
                 else if (value.isArray()) actual = value.size();
-                else if (value.isNumber()) actual = static_cast<std::size_t>(value.toDouble());
                 else comparable = false;
                 if (!comparable) continue;
 
@@ -288,10 +308,20 @@ void Validator::check() const
                     low = static_cast<std::size_t>(std::stoul(arg.substr(0, comma)));
                     high = static_cast<std::size_t>(std::stoul(arg.substr(comma + 1)));
                 } catch (...) { continue; }
+                if (value.isNumber()) {
+                    const double actual = value.toDouble();
+                    if (actual < static_cast<double>(low) || actual > static_cast<double>(high)) {
+                        fail("The " + label + " field must be between " + std::to_string(low)
+                             + " and " + std::to_string(high) + ".");
+                    }
+                    continue;
+                }
                 std::size_t actual = 0;
+                bool comparable = true;
                 if (value.isString()) actual = value.asString().size();
                 else if (value.isArray()) actual = value.size();
-                else if (value.isNumber()) actual = static_cast<std::size_t>(value.toDouble());
+                else comparable = false;
+                if (!comparable) continue;
                 if (actual < low || actual > high) {
                     fail("The " + label + " field must be between " + std::to_string(low)
                          + " and " + std::to_string(high) + ".");

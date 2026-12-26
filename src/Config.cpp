@@ -196,8 +196,12 @@ int Config::getInt(const std::string& key, int defaultValue) const
     if (!lookup(data_, key, node)) return defaultValue;
     if (node.isNumber()) return node.toInt();
     if (node.isString()) {
+        // strict: "42abc" -> default (Str::toInt jaisa), std::stoi 42 de deta tha
         try {
-            return std::stoi(node.asString());
+            const std::string text = node.asString();
+            std::size_t used = 0;
+            const int v = std::stoi(text, &used);
+            return used == text.size() ? v : defaultValue;
         } catch (...) {
             return defaultValue;
         }
@@ -212,7 +216,10 @@ double Config::getDouble(const std::string& key, double defaultValue) const
     if (node.isNumber()) return node.toDouble();
     if (node.isString()) {
         try {
-            return std::stod(node.asString());
+            const std::string text = node.asString();
+            std::size_t used = 0;
+            const double v = std::stod(text, &used);
+            return used == text.size() ? v : defaultValue;   // "1.5MB" -> default
         } catch (...) {
             return defaultValue;
         }
@@ -302,10 +309,12 @@ std::map<std::string, std::string> Config::parseEnv(const std::string& text)
         std::string key = trimCopy(work.substr(0, eq));
         std::string value = trimCopy(work.substr(eq + 1));
         if (key.empty()) continue;
-        // quotes hatao
-        if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
-                                  (value.front() == '\'' && value.back() == '\''))) {
-            value = value.substr(1, value.size() - 2);
+        // quotes hatao; quoted value ke baad inline comment ho to bhi quote
+        // strip ho jaye (pehle quote aur comment mutually exclusive the)
+        if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'')) {
+            const char quote = value.front();
+            const std::size_t close = value.find(quote, 1);
+            value = (close == std::string::npos) ? value.substr(1) : value.substr(1, close - 1);
         } else {
             // inline comment: "value # comment"
             const std::size_t hash = value.find(" #");

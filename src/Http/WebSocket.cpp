@@ -185,6 +185,8 @@ bool WebSocket::isValidCloseCode(int code)
 {
     if (code < 1000 || code > 4999) return false;
     if (code == 1004 || code == 1005 || code == 1006 || code == 1015) return false;
+    // RFC 6455 §7.4.2: 1016-2999 reserved (application codes 3000 se shuru)
+    if (code >= 1016 && code <= 2999) return false;
     return true;
 }
 
@@ -200,12 +202,20 @@ std::string WebSocket::acceptKey(const std::string& key)
 std::string WebSocket::buildFrame(WebSocketOpcode opcode, const std::string& payload,
                                   bool fin, bool mask)
 {
+    // Control frames (close/ping/pong) ka payload 125 bytes se bada nahi ho sakta
+    // (RFC 6455 §5.5) -> truncate karo warna peer frame reject karega
+    const bool isControl = (opcode == WebSocketOpcode::Close || opcode == WebSocketOpcode::Ping
+                            || opcode == WebSocketOpcode::Pong);
+    const std::string_view body = isControl && payload.size() > 125
+                                      ? std::string_view(payload.data(), 125)
+                                      : std::string_view(payload);
+
     std::string out;
-    out.reserve(payload.size() + 14);
+    out.reserve(body.size() + 14);
 
     out.push_back(static_cast<char>((fin ? 0x80 : 0x00) | (static_cast<std::uint8_t>(opcode) & 0x0F)));
 
-    const std::size_t len = payload.size();
+    const std::size_t len = body.size();
     std::uint8_t lenByte = mask ? 0x80 : 0x00;
     if (len < 126) {
         out.push_back(static_cast<char>(lenByte | static_cast<std::uint8_t>(len)));
@@ -222,17 +232,16 @@ std::string WebSocket::buildFrame(WebSocketOpcode opcode, const std::string& pay
 
     if (mask) {
         // RFC 6455 section 5.3: mask key unpredictable (random) hona chahiye.
-        // Pehle fixed key (0x37,0xFA,0x21,0x3D) thi -> masking guess ho jati thi.
-        static thread_local std::mt19937 rng(std::random_device{}());
-        std::uniform_int_distribution<int> dist(0, 255);
+        // mt19937 predictable hai -> CSPRNG (random_device) se lo.
+        std::random_device rd;
         std::uint8_t maskKey[4];
-        for (int i = 0; i < 4; ++i) maskKey[i] = static_cast<std::uint8_t>(dist(rng));
+        for (int i = 0; i < 4; ++i) maskKey[i] = static_cast<std::uint8_t>(rd() & 0xFFu);
         out.append(reinterpret_cast<const char*>(maskKey), 4);
-        for (std::size_t i = 0; i < payload.size(); ++i) {
-            out.push_back(static_cast<char>(static_cast<std::uint8_t>(payload[i]) ^ maskKey[i % 4]));
+        for (std::size_t i = 0; i < body.size(); ++i) {
+            out.push_back(static_cast<char>(static_cast<std::uint8_t>(body[i]) ^ maskKey[i % 4]));
         }
     } else {
-        out += payload;
+        out += std::string(body);
     }
     return out;
 }
@@ -350,6 +359,36 @@ std::uint64_t WebSocketConnection::id() const
     return impl_ ? impl_->id : 0;
 }
 
+// ---- callbacks (thread-safe) ----
+
+void WebSocketConnection::setOnMessage(std::function<void(const WebSocketMessage&)> fn)
+{
+    if (!impl_) return;
+    std::lock_guard<std::mutex> lock(impl_->callbackMutex);
+    impl_->onMessage = std::move(fn);
+}
+
+void WebSocketConnection::setOnClose(std::function<void(int, const std::string&)> fn)
+{
+    if (!impl_) return;
+    std::lock_guard<std::mutex> lock(impl_->callbackMutex);
+    impl_->onClose = std::move(fn);
+}
+
+std::function<void(const WebSocketMessage&)> WebSocketConnection::messageCallback() const
+{
+    if (!impl_) return nullptr;
+    std::lock_guard<std::mutex> lock(impl_->callbackMutex);
+    return impl_->onMessage;
+}
+
+std::function<void(int, const std::string&)> WebSocketConnection::closeCallback() const
+{
+    if (!impl_) return nullptr;
+    std::lock_guard<std::mutex> lock(impl_->callbackMutex);
+    return impl_->onClose;
+}
+
 namespace {
 
 bool sendRaw(const std::shared_ptr<WebSocketConnection::Impl>& impl, const std::string& bytes)
@@ -385,10 +424,11 @@ bool WebSocketConnection::sendPong(const std::string& data)
 bool WebSocketConnection::close(int code, const std::string& reason)
 {
     if (!impl_ || !impl_->open.load()) return false;
+    if (code < 0 || code > 0xFFFF) return false;   // close code 2-byte field hai
     std::string payload;
     payload.push_back(static_cast<char>((code >> 8) & 0xFF));
     payload.push_back(static_cast<char>(code & 0xFF));
-    payload += reason;
+    payload += reason.substr(0, 123);   // 2 bytes code + 123 reason = 125 max
     const bool ok = sendRaw(impl_, WebSocket::buildFrame(WebSocketOpcode::Close, payload));
     impl_->open.store(false);
     if (impl_->closer) impl_->closer();

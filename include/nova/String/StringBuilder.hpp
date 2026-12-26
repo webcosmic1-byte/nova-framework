@@ -33,13 +33,20 @@ public:
     StringBuilder& append(char c);
     StringBuilder& append(int v);
     StringBuilder& append(long long v);
+    StringBuilder& append(unsigned long long v);
 
-    // any other integral type (size_t, long, unsigned, ...): same as long long
+    // any other integral type (size_t, long, unsigned, ...):
+    // signed -> long long, unsigned -> unsigned long long (pehle sab long long
+    // me jata tha -> uint64 ka bada value negative print hota tha)
     template <typename T, typename std::enable_if<std::is_integral<T>::value &&
                                                   !std::is_same<T, bool>::value &&
                                                   !std::is_same<T, char>::value, int>::type = 0>
     StringBuilder& append(T v) {
-        return append(static_cast<long long>(v));
+        if constexpr (std::is_signed<T>::value) {
+            return append(static_cast<long long>(v));
+        } else {
+            return append(static_cast<unsigned long long>(v));
+        }
     }
 
     StringBuilder& append(double v, int precision = 6);
@@ -69,7 +76,7 @@ public:
                                                   !std::is_same<T, bool>::value &&
                                                   !std::is_same<T, char>::value, int>::type = 0>
     StringBuilder& operator<<(T v) {
-        return append(static_cast<long long>(v));
+        return append(v);
     }
 
     StringBuilder& operator<<(double v);

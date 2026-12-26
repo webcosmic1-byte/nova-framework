@@ -376,7 +376,8 @@ Date Date::addMonths(std::int64_t n) const
     int y, mo, d, h, mi, s;
     splitSecs(secs_, y, mo, d, h, mi, s);
 
-    const std::int64_t total = static_cast<std::int64_t>(y) * 12 + (mo - 1) + n;
+    const std::int64_t base = static_cast<std::int64_t>(y) * 12 + (mo - 1);
+    const std::int64_t total = satAdd(base, n);   // LLONG_MAX par overflow (UB) nahi
     y = static_cast<int>(floorDiv(total, 12));
     mo = static_cast<int>(floorMod(total, 12)) + 1;
 
@@ -388,7 +389,9 @@ Date Date::addMonths(std::int64_t n) const
 
 Date Date::addYears(std::int64_t n) const
 {
-    return addMonths(n * 12);
+    // n * 12 unchecked tha -> LLONG_MAX par signed overflow (UB).
+    // Baaki Date arithmetic satMul/satAdd use karta hai.
+    return addMonths(satMul(n, 12));
 }
 
 Date Date::startOfDay() const

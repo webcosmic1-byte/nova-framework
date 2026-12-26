@@ -7,6 +7,15 @@
 #include <random>
 #include <system_error>
 
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #include <nova/File/FileSystem.hpp>
 
 namespace nova {
@@ -17,6 +26,25 @@ std::uint64_t randomNumber()
     static std::mt19937_64 engine(static_cast<std::uint64_t>(
         std::chrono::system_clock::now().time_since_epoch().count()));
     return engine();
+}
+
+// File ko O_EXCL ke saath banao: check-then-create (TOCTOU) nahi.
+// Pehle exists() dekh kar open(trunc) hota tha -> beech me symlink plant ho
+// sakta tha. Ab create khud atomic hai: file pehle se ho to fail.
+bool createExclusive(const std::string& path)
+{
+#if defined(_WIN32)
+    const int fd = ::_open(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+                           _S_IREAD | _S_IWRITE);
+    if (fd < 0) return false;
+    ::_close(fd);
+    return true;
+#else
+    const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600);
+    if (fd < 0) return false;
+    ::close(fd);
+    return true;
+#endif
 }
 
 } // namespace
@@ -34,9 +62,20 @@ std::string TempFile::uniquePath(const std::string& prefix)
 
 TempFile::TempFile() : TempFile("nova") {}
 
-TempFile::TempFile(const std::string& prefix) : path_(uniquePath(prefix))
+TempFile::TempFile(const std::string& prefix)
 {
-    std::ofstream out(path_, std::ios::binary | std::ios::trunc);
+    const std::string dir = FileSystem::tempPath();
+    for (int tries = 0; tries < 1000; ++tries) {
+        const std::string name = prefix + "-" + std::to_string(randomNumber()) + ".tmp";
+        const std::string candidate = dir.empty() ? name : FileSystem::join(dir, name);
+        if (createExclusive(candidate)) {
+            path_ = candidate;
+            return;
+        }
+    }
+    // 1000 tries ke baad bhi na mile: koi fallback naam (exclusive create phir bhi)
+    const std::string fallback = FileSystem::join(dir, prefix + "-" + std::to_string(randomNumber()) + "-fallback.tmp");
+    if (createExclusive(fallback)) path_ = fallback;
 }
 
 TempFile::~TempFile()

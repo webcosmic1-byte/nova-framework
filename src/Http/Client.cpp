@@ -61,6 +61,9 @@ void splitUrl(const std::string& url, std::string& origin, std::string& target)
     if (cut == std::string::npos) return;
     origin = url.substr(0, cut);
     target = url.substr(cut);
+    // fragment client-side hi rehta hai -> wire par nahi jana chahiye
+    const std::size_t hash = target.find('#');
+    if (hash != std::string::npos) target.erase(hash);
     if (target.empty()) target = "/";
     else if (target.front() == '?') target = "/" + target;
 }

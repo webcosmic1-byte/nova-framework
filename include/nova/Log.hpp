@@ -156,7 +156,7 @@ private:
     std::atomic<LogLevel> level_{LogLevel::Info};
     std::string pattern_ = "{time} [{level}] {msg}";
     std::vector<std::shared_ptr<LogSink>> sinks_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
 
 public:
     explicit Logger(std::string name = "default");
@@ -173,13 +173,13 @@ public:
         return level != LogLevel::Off && own != LogLevel::Off && level >= own;
     }
 
-    void setPattern(const std::string& pattern) { pattern_ = pattern; }
-    const std::string& pattern() const { return pattern_; }
+    void setPattern(const std::string& pattern);
+    std::string pattern() const;
 
     void addSink(std::shared_ptr<LogSink> sink);
     bool hasFileSink(const std::string& path) const;      // already logging to this file?
-    void clearSinks() { sinks_.clear(); }
-    std::size_t sinkCount() const { return sinks_.size(); }
+    void clearSinks();
+    std::size_t sinkCount() const;
 
     void log(LogLevel level, const std::string& message, const char* file = nullptr, int line = 0);
 

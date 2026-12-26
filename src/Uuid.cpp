@@ -11,6 +11,17 @@
 #include <random>
 #include <vector>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+#if defined(_MSC_VER)
+#pragma comment(lib, "bcrypt.lib")
+#endif
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 namespace nova {
 
 namespace {
@@ -254,14 +265,36 @@ void sha1(const std::uint8_t* data, std::size_t len, std::uint8_t out[20])
 
 // ---- random source ----
 
-std::mt19937_64& randomEngine()
+// CSPRNG se bytes bharo. Pehle mt19937_64 tha (predictable) — UUID v4
+// session id / CSRF token ke liye use hota hai, isliye OS ka CSPRNG chahiye.
+bool fillCryptoRandom(std::uint8_t* out, std::size_t n)
 {
-    static thread_local std::mt19937_64 engine = [] {
-        std::random_device rd;
-        std::seed_seq seed{rd(), rd(), rd(), rd(), rd(), rd(), rd(), rd()};
-        return std::mt19937_64(seed);
-    }();
-    return engine;
+#if defined(_WIN32)
+    if (BCRYPT_SUCCESS(BCryptGenRandom(nullptr, out, static_cast<ULONG>(n),
+                                      BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
+        return true;
+    }
+    return false;
+#else
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    std::size_t got = 0;
+    while (got < n) {
+        const ssize_t r = ::read(fd, out + got, n - got);
+        if (r <= 0) { ::close(fd); return false; }
+        got += static_cast<std::size_t>(r);
+    }
+    ::close(fd);
+    return true;
+#endif
+}
+
+void fillRandomBytes(std::uint8_t* out, std::size_t n)
+{
+    if (fillCryptoRandom(out, n)) return;
+    // last resort: std::random_device (MSVC / libstdc++ me bhi OS entropy)
+    std::random_device rd;
+    for (std::size_t i = 0; i < n; ++i) out[i] = static_cast<std::uint8_t>(rd() & 0xFFu);
 }
 
 } // namespace
@@ -320,13 +353,7 @@ Uuid Uuid::random()
 Uuid Uuid::v4()
 {
     std::array<std::uint8_t, 16> raw{};
-    std::mt19937_64& engine = randomEngine();
-    const std::uint64_t hi = engine();
-    const std::uint64_t lo = engine();
-    for (int i = 0; i < 8; ++i) {
-        raw[i] = static_cast<std::uint8_t>((hi >> (56 - 8 * i)) & 0xFFu);
-        raw[8 + i] = static_cast<std::uint8_t>((lo >> (56 - 8 * i)) & 0xFFu);
-    }
+    fillRandomBytes(raw.data(), raw.size());
     return fromVersionedBytes(raw, 4);
 }
 

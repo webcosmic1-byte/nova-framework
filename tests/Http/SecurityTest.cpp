@@ -193,7 +193,7 @@ int main()
     Server server(router);
     server.setHost("127.0.0.1").setPort(0).setTimeout(5).setThreads(2);
     server.onWebSocket("/ws", [](WebSocketConnection& ws, const Request&) {
-        ws.onMessage = [&ws](const WebSocketMessage& msg) { ws.sendText("echo:" + msg.data); };
+        ws.setOnMessage([&ws](const WebSocketMessage& msg) { ws.sendText("echo:" + msg.data); });
         ws.sendText("welcome");
     });
     checkBool("server start", server.startAsync(), true);

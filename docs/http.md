@@ -49,7 +49,12 @@ nova::Router router;
 
 router.get("/user/{id}", handler).name("user.show");
 router.post("/users", handler).middleware("auth");
-router.get("/item/{id}", handler).where("id", "[0-9]*");   // wildcard constraint
+router.get("/item/{id}", handler).where("id", "[0-9]*");   // glob constraint (* = koi bhi run, ? = ek char)
+// where() glob pattern leta hai (nova::Wildcard), regex nahi:
+//   "*"  -> koi bhi sequence      "?" -> exactly ek character
+//   "[0-9]*" literal "[0-9]" + kuch bhi hota hai (digit class nahi).
+//   Digits-only chahiye to: .where("id", "*") + handler me check, ya
+//   .where("id", "???") jaisa glob (3 char). Regex ke liye nova::Regex use karo.
 router.any("/any", handler);                                 // har method
 router.view("/about", "about", {{"title", "About"}});        // seedha view
 

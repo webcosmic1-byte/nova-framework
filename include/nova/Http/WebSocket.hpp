@@ -16,9 +16,9 @@ namespace nova {
 //  Server side upgrade:
 //      nova::Server server(router);
 //      server.onWebSocket("/chat", [](nova::WebSocketConnection& ws, const nova::Http::Request& req) {
-//          ws.onMessage = [&ws](const nova::WebSocketMessage& msg) {
+//          ws.setOnMessage([&ws](const nova::WebSocketMessage& msg) {
 //              ws.sendText("echo: " + msg.data);
-//          };
+//          });
 //          ws.sendText("welcome!");
 //      });
 //
@@ -78,9 +78,12 @@ public:
 
     // ---- callbacks (server event loop inhe bulata hai) ----
     // onMessage: client ka poora message (fragments jod kar)
-    std::function<void(const WebSocketMessage&)> onMessage;
     // onClose: connection band hone par (code/reason, 1006 = abnormal)
-    std::function<void(int, const std::string&)> onClose;
+    // Thread-safe: setter user thread se call hota hai, event loop thread padhta hai.
+    void setOnMessage(std::function<void(const WebSocketMessage&)> fn);
+    void setOnClose(std::function<void(int, const std::string&)> fn);
+    std::function<void(const WebSocketMessage&)> messageCallback() const;
+    std::function<void(int, const std::string&)> closeCallback() const;
 
     // opaque internal state (server banata hai; user ko isse matlab nahi)
     struct Impl;

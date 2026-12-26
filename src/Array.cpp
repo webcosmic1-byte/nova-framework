@@ -70,10 +70,11 @@ Array Array::range(int start, int end, int step)
 {
     Array out;
     if (step == 0) return out;
+    // long long counter: int i += step INT_MAX/INT_MIN par overflow (UB) tha
     if (step > 0) {
-        for (int i = start; i <= end; i += step) out.items_.emplace_back(i);
+        for (long long i = start; i <= end; i += step) out.items_.emplace_back(static_cast<int>(i));
     } else {
-        for (int i = start; i >= end; i += step) out.items_.emplace_back(i);
+        for (long long i = start; i >= end; i += step) out.items_.emplace_back(static_cast<int>(i));
     }
     return out;
 }
@@ -309,7 +310,8 @@ Array Array::splice(std::size_t index, std::size_t count)
 {
     Array removed;
     if (index >= items_.size()) return removed;
-    const std::size_t end = std::min(items_.size(), index + count);
+    // index + count wrap kar sakta tha (bada count) -> reversed erase range (UB)
+    const std::size_t end = (count > items_.size() - index) ? items_.size() : index + count;
     for (std::size_t i = index; i < end; ++i) removed.items_.push_back(items_[i]);
     items_.erase(items_.begin() + static_cast<std::ptrdiff_t>(index),
                  items_.begin() + static_cast<std::ptrdiff_t>(end));

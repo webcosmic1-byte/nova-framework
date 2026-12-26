@@ -207,13 +207,15 @@ Request Request::parse(const std::string& raw)
     if (raw.empty()) throw HttpError("Http::Request: empty text");
 
     // ---- request line ----
-    std::size_t lineEnd = raw.find("\r\n");
-    std::size_t nextStart = 0;
-    if (lineEnd == std::string::npos) {
-        lineEnd = raw.find('\n');
-        nextStart = lineEnd == std::string::npos ? raw.size() : lineEnd + 1;
-    } else {
-        nextStart = lineEnd + 2;
+    // pehla newline dhoondo, phir uske pehle ka '\r' (agar hai) hatao.
+    // Pehle CRLF dhoondhne se mixed endings (\n + CRLF) me pehli header
+    // request line me hi ghus jati thi.
+    std::size_t lineEnd = raw.size();
+    std::size_t nextStart = raw.size();
+    const std::size_t nl = raw.find('\n');
+    if (nl != std::string::npos) {
+        lineEnd = (nl > 0 && raw[nl - 1] == '\r') ? nl - 1 : nl;
+        nextStart = nl + 1;
     }
     const std::string requestLine = trimCopy(raw.substr(0, lineEnd == std::string::npos ? raw.size() : lineEnd));
 
@@ -994,7 +996,9 @@ std::size_t Request::segmentCount() const
 std::string Request::toRaw() const
 {
     std::string out;
-    out += method_ + " " + uri() + " " + protocol_ + "\r\n";
+    // path() percent-decoded hai -> wire par rawPath() hi jana chahiye
+    const std::string target = rawPath_ + (queryString_.empty() ? std::string() : "?" + queryString_);
+    out += method_ + " " + target + " " + protocol_ + "\r\n";
     for (const auto& h : headers_) {
         out += h.first + ": " + h.second + "\r\n";
     }

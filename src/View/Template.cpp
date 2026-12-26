@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <mutex>
 #include <set>
 #include <cctype>
 #include <cmath>
@@ -633,7 +634,7 @@ std::vector<std::string> splitArgs(const std::string& text)
     return out;
 }
 
-std::atomic<int> gOnceId{0};
+std::atomic<int> gOnceId{0};   // ab use nahi hota (@once id block content se aata hai)
 
 class TemplateParser {
 public:
@@ -1095,10 +1096,15 @@ private:
                 if (word == "once") {
                     Node node;
                     node.kind = Node::Kind::Once;
-                    node.id = ++gOnceId;
+                    // id block ke content se banao (parse counter se nahi): partial
+                    // @include par dobara parse hota hai, aur counter se naya id
+                    // milta tha -> @once har include par ek baar chal jata tha.
+                    const std::size_t bodyStart = pos_;
                     std::string stop;
                     node.bodies.push_back(parseBlock({"endonce"}, stop));
                     if (stop != "endonce") throw TemplateError("Template: @once band nahi hua (@endonce missing)");
+                    const std::string body = src_.substr(bodyStart, pos_ - bodyStart);
+                    node.id = static_cast<int>(std::hash<std::string>{}(body) & 0x7FFFFFFFu);
                     nodes.push_back(std::move(node));
                     continue;
                 }
@@ -1204,6 +1210,25 @@ std::string escapeHtml(const std::string& text)
             case '>': out += "&gt;"; break;
             case '"': out += "&quot;"; break;
             case '\'': out += "&#39;"; break;
+            default: out += c; break;
+        }
+    }
+    return out;
+}
+
+// JSON dump ko HTML-safe banao: quotes structural hain (unko chhedna nahi),
+// par <, >, &, ' ko \uXXXX escape me badal do taaki markup inject na ho.
+// (valid JSON bhi rehta hai, jaise Laravel ka @json / json_encode flags)
+std::string escapeJsonForHtml(const std::string& json)
+{
+    std::string out;
+    out.reserve(json.size());
+    for (char c : json) {
+        switch (c) {
+            case '<': out += "\\u003C"; break;
+            case '>': out += "\\u003E"; break;
+            case '&': out += "\\u0026"; break;
+            case '\'': out += "\\u0027"; break;
             default: out += c; break;
         }
     }
@@ -1333,7 +1358,8 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 out += valueToString(evaluateExpression(node.text, ctx));
                 break;
             case Node::Kind::JsonEcho:
-                out += evaluateExpression(node.text, ctx).dump();
+                // docs: "Json dump (escaped)" -> raw dump XSS tha
+                out += escapeJsonForHtml(evaluateExpression(node.text, ctx).dump());
                 break;
             case Node::Kind::If: {
                 for (std::size_t i = 0; i < node.conditions.size() && i < node.bodies.size(); ++i) {
@@ -1647,7 +1673,13 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 const Json items = evaluateExpression(args[1], ctx);
                 std::string itemVar = valueToString(evaluateExpression(args[2], ctx));
                 if (!itemVar.empty() && itemVar[0] == '$') itemVar = itemVar.substr(1);
-                const std::vector<Json> list = items.isArray() ? items.getArray() : std::vector<Json>{};
+                std::vector<Json> list;
+                if (items.isArray()) list = items.getArray();
+                else if (items.isObject()) {
+                    // object bhi chalega: uski values par iterate (pehle khali branch
+                    // me chala jata tha aur koi error bhi nahi aata tha)
+                    for (const auto& kv : items.getObject()) list.push_back(kv.second);
+                }
                 if (list.empty()) {
                     if (args.size() > 3) {
                         out += tpl.renderNamed(valueToString(evaluateExpression(args[3], ctx)), ctx);
@@ -1777,6 +1809,26 @@ bool Template::escapeEnabled() const
 
 std::string Template::filePath(const std::string& name) const
 {
+    // Template naam views directory se bahar nahi ja sakta:
+    // "../x" ya "/abs/x" -> path traversal (LFI). Pehle hi reject karo.
+    if (name.empty()) throw TemplateError("Template: khaali template naam");
+    if (name[0] == '/' || name[0] == '\\' || FileSystem::isAbsolutePath(name)) {
+        throw TemplateError("Template: absolute path allowed nahi: " + name);
+    }
+    {
+        std::size_t start = 0;
+        while (start <= name.size()) {
+            const std::size_t slash = name.find_first_of("/\\", start);
+            const std::string part = name.substr(
+                start, slash == std::string::npos ? std::string::npos : slash - start);
+            if (part == "..") {
+                throw TemplateError("Template: path traversal allowed nahi: " + name);
+            }
+            if (slash == std::string::npos) break;
+            start = slash + 1;
+        }
+    }
+
     const std::string prefix = path_.empty() ? std::string() : path_ + "/";
 
     // naam me pehle se koi extension hai? ("home.nova" / "home.tpl" / "home.html")
@@ -1860,15 +1912,24 @@ std::string& csrfTokenStorage()
     static std::string token;
     return token;
 }
+
+// do threads ek saath csrfToken() bula sakte hain -> lazy init ko lock karo
+std::mutex& csrfTokenMutex()
+{
+    static std::mutex m;
+    return m;
+}
 } // namespace
 
 void Template::setCsrfToken(const std::string& token)
 {
+    std::lock_guard<std::mutex> lock(csrfTokenMutex());
     csrfTokenStorage() = token;
 }
 
 std::string Template::csrfToken()
 {
+    std::lock_guard<std::mutex> lock(csrfTokenMutex());
     if (csrfTokenStorage().empty()) {
         csrfTokenStorage() = Uuid::v4().toString();
     }

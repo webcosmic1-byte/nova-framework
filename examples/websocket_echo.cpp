@@ -31,12 +31,12 @@ int main()
     server.onWebSocket("/ws", [](nova::WebSocketConnection& ws, const nova::Http::Request& req) {
         std::cout << "ws connected: id=" << ws.id() << " path=" << req.path() << "\n";
 
-        ws.onMessage = [&ws](const nova::WebSocketMessage& msg) {
+        ws.setOnMessage([&ws](const nova::WebSocketMessage& msg) {
             ws.sendText("echo: " + msg.data);
-        };
-        ws.onClose = [](int code, const std::string& reason) {
+        });
+        ws.setOnClose([](int code, const std::string& reason) {
             std::cout << "ws closed: code=" << code << " reason=" << reason << "\n";
-        };
+        });
         ws.sendText("welcome to nova websocket");
     });
 

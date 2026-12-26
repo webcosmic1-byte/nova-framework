@@ -1,11 +1,14 @@
 #include <nova/Math.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <numeric>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -22,17 +25,103 @@ constexpr double kRadToDeg = 180.0 / kPi;
 enum class RoundMode { Nearest, Up, Down, TowardZero };
 
 // Rounds `x` to `places` decimal places using the requested mode.
+//
+// Pehle `x * pow(10, places)` karke round karte the -> 1.005*100 binary me
+// 100.4999... banta hai (1.00), aur places > 308 pe pow() inf -> NaN.
+// Ab x ka shortest decimal text (to_chars) lete hain aur usko digits par
+// round karte hain, phir wapas double me.
 double roundToPlaces(double x, int places, RoundMode mode) {
-    const double scale = std::pow(10.0, places);
-    const double scaled = x * scale;
-    double r = 0.0;
-    switch (mode) {
-        case RoundMode::Nearest:    r = std::round(scaled);    break;
-        case RoundMode::Up:         r = std::ceil(scaled);     break;
-        case RoundMode::Down:       r = std::floor(scaled);    break;
-        case RoundMode::TowardZero: r = std::trunc(scaled);    break;
+    if (!std::isfinite(x) || x == 0.0) return x;
+    if (places > 308) return x;                                  // double ke liye no-op
+    if (places < -308) return std::copysign(0.0, x);             // step 10^308 se bada -> 0
+
+    // shortest round-trip decimal text: "1.005", "1e+20", ...
+    char buf[64];
+    const auto res = std::to_chars(buf, buf + sizeof(buf), x);
+    if (res.ec != std::errc()) return x;
+    const std::string text(buf, res.ptr);
+
+    std::size_t i = 0;
+    bool neg = false;
+    if (i < text.size() && (text[i] == '-' || text[i] == '+')) {
+        neg = (text[i] == '-');
+        ++i;
     }
-    return r / scale;
+    std::string digits;
+    int exp10 = 0;
+    bool seenDot = false;
+    for (; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (ch == '.') { seenDot = true; continue; }
+        if (ch == 'e' || ch == 'E') {
+            try { exp10 += std::stoi(text.substr(i + 1)); } catch (...) { return x; }
+            break;
+        }
+        digits.push_back(ch);
+        if (seenDot) --exp10;
+    }
+    if (digits.empty()) return x;
+
+    // value = digits * 10^exp10; `places` decimal tak round karna = digits ke
+    // aakhri (exp10 + places) digits hataana (agar ye negative ho).
+    const int drop = -(exp10 + places);
+    if (drop <= 0) return x;                                     // already exact
+
+    std::string kept = digits;
+    std::string dropped;
+    if (static_cast<std::size_t>(drop) >= kept.size()) {
+        dropped = kept;
+        kept.assign(kept.size(), '0');
+    } else {
+        dropped = kept.substr(kept.size() - static_cast<std::size_t>(drop));
+        kept.resize(kept.size() - static_cast<std::size_t>(drop));
+    }
+
+    bool roundUp = false;
+    bool anyDropped = false;
+    for (const char ch : dropped) {
+        if (ch != '0') { anyDropped = true; break; }
+    }
+    switch (mode) {
+        case RoundMode::Nearest: {
+            // half away from zero (std::round jaisa hi)
+            if (!dropped.empty()) {
+                const char first = dropped[0];
+                if (first > '5') roundUp = true;
+                else if (first == '5') {
+                    bool restNonZero = false;
+                    for (std::size_t k = 1; k < dropped.size(); ++k) {
+                        if (dropped[k] != '0') { restNonZero = true; break; }
+                    }
+                    roundUp = true;   // exactly half bhi away from zero jata hai
+                    (void)restNonZero;
+                }
+            }
+            break;
+        }
+        case RoundMode::Up:         roundUp = anyDropped && !neg; break;  // ceil
+        case RoundMode::Down:       roundUp = anyDropped && neg;  break;  // floor
+        case RoundMode::TowardZero: roundUp = false; break;
+    }
+
+    if (roundUp) {
+        // kept me 1 add karo (decimal string increment)
+        int carry = 1;
+        for (std::size_t k = kept.size(); k-- > 0 && carry; ) {
+            const int d = (kept[k] - '0') + carry;
+            kept[k] = static_cast<char>('0' + (d % 10));
+            carry = d / 10;
+        }
+        if (carry) kept.insert(kept.begin(), '1');
+    }
+
+    // kept * 10^(-places) -> wapas double
+    std::string out = kept;
+    out += 'e';
+    out += std::to_string(-places);
+    double result = 0.0;
+    try { result = std::stod(out); } catch (...) { return x; }
+    return neg ? -result : result;
 }
 
 // F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2). Negative n -> 0.
@@ -985,7 +1074,8 @@ Math& Math::hypot3(double y, double z) {
 }
 
 Math& Math::hypotN(double y, double z, double w) {
-    value = std::sqrt(value * value + y * y + z * z + w * w);
+    // square karne se 1e154 se bade values pe +inf aa jata tha; std::hypot chain karo
+    value = std::hypot(std::hypot(std::hypot(value, y), z), w);
     return *this;
 }
 
@@ -1144,23 +1234,24 @@ Math& Math::poisson(double lambda) {
 }
 
 Math& Math::binomial(double n, double k) {
+    // tgamma(n+1) n >= 171 pe +inf -> inf/inf = NaN. lgamma se log-space me karo.
     value = (n < 0.0 || k < 0.0 || k > n)
                 ? 0.0
-                : std::tgamma(n + 1.0) / (std::tgamma(k + 1.0) * std::tgamma(n - k + 1.0));
+                : std::exp(std::lgamma(n + 1.0) - std::lgamma(k + 1.0) - std::lgamma(n - k + 1.0));
     return *this;
 }
 
 Math& Math::permute(double n, double r) {
     value = (n < 0.0 || r < 0.0 || r > n)
                 ? 0.0
-                : std::tgamma(n + 1.0) / std::tgamma(n - r + 1.0);
+                : std::exp(std::lgamma(n + 1.0) - std::lgamma(n - r + 1.0));
     return *this;
 }
 
 Math& Math::combine(double n, double r) {
     value = (n < 0.0 || r < 0.0 || r > n)
                 ? 0.0
-                : std::tgamma(n + 1.0) / (std::tgamma(r + 1.0) * std::tgamma(n - r + 1.0));
+                : std::exp(std::lgamma(n + 1.0) - std::lgamma(r + 1.0) - std::lgamma(n - r + 1.0));
     return *this;
 }
 

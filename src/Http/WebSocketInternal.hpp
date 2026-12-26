@@ -33,6 +33,12 @@ struct WebSocketConnection::Impl {
     std::string fragmentData;
 
     std::mutex sendMutex;
+
+    // callbacks: user thread inhe set karta hai aur event-loop thread padhta hai
+    // -> ek mutex ke andar (pehle public std::function tha -> data race)
+    mutable std::mutex callbackMutex;
+    std::function<void(const WebSocketMessage&)> onMessage;
+    std::function<void(int, const std::string&)> onClose;
 };
 
 } // namespace nova

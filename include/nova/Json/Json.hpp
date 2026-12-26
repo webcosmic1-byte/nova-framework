@@ -91,7 +91,7 @@ public:
     Json(const std::map<std::string, Json>& init);   // object
 
     Json(const Json& other);
-    Json(Json&& other) noexcept;
+    Json(Json&& other);          // noexcept nahi: make_unique alloc kar sakta hai
     Json& operator=(const Json& other);
     Json& operator=(Json&& other) noexcept;
     ~Json();
@@ -146,7 +146,7 @@ public:
                                                   !std::is_same<T, bool>::value, int>::type = 0>
     Json operator[](T index) const;
 
-    JsonRef at(const std::string& key);                // throws std::out_of_range
+    JsonRef at(const std::string& key);                // throws nova::JsonRangeError (std::runtime_error se)
     JsonRef at(std::size_t index);
     Json at(const std::string& key) const;
     Json at(std::size_t index) const;

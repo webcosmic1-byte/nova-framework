@@ -8,12 +8,12 @@ RFC 6455 WebSocket server, HTTP server ke saath hi chalta hai (wahi port).
 
 nova::Server server(router);
 server.onWebSocket("/chat", [](nova::WebSocketConnection& ws, const nova::Http::Request& req) {
-    ws.onMessage = [&ws](const nova::WebSocketMessage& msg) {
+    ws.setOnMessage([&ws](const nova::WebSocketMessage& msg) {
         ws.sendText("echo: " + msg.data);
-    };
-    ws.onClose = [](int code, const std::string& reason) {
+    });
+    ws.setOnClose([](int code, const std::string& reason) {
         // connection band hua
-    };
+    });
     ws.sendText("welcome!");
 });
 ```

@@ -488,8 +488,10 @@ Session& SessionStore::create()
 
 Session& SessionStore::create(const std::string& id)
 {
-    // Session fixation se bachao: invalid id ho to naya random id banao
-    if (!Session::isValidId(id)) return create();
+    // Session fixation se bachao: invalid id ho to naya random id banao.
+    // Aur jo id pehle se store me hai usko kabhi wapas na do — uspe purana
+    // data (attacker ka set kiya hua) chipka hota hai; naya session banao.
+    if (!Session::isValidId(id) || sessions_.count(id) != 0) return create();
     Session s(id);
     s.setLifetime(lifetime_);
     auto result = sessions_.emplace(id, std::move(s));

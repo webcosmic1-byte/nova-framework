@@ -28,23 +28,22 @@ bool isIdentifierChar(char c)
 
 // A numeric identifier (sirf digits). Leading zero allowed only for "0"
 // and only when the caller allows it (build metadata me allowed hai).
-bool numericValue(const std::string& text, bool allowLeadingZero, long long& value)
+bool isNumericIdentifier(const std::string& text)
 {
     if (text.empty()) return false;
     for (char c : text) {
         if (!isDigitChar(c)) return false;
     }
-    if (!allowLeadingZero && text.size() > 1 && text[0] == '0') return false;
-    // value overflow se bachne ke liye: bahut lamba number numeric hi rehta hai
-    if (text.size() > 18) {
-        value = 1000000000000000000LL;
-        return true;
-    }
-    value = 0;
-    for (char c : text) {
-        value = value * 10 + (c - '0');
-    }
     return true;
+}
+
+// Do numeric identifiers ko value ke hisaab se compare karo (decimal string
+// se — pehle long long me daalte the to 18 digit se aage sab 1e18 ban jate the).
+int compareNumericIdentifiers(const std::string& a, const std::string& b)
+{
+    if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+    if (a == b) return 0;
+    return a < b ? -1 : 1;
 }
 
 // dot se alag kiye identifiers: koi khali nahi, har char valid.
@@ -98,14 +97,19 @@ bool parseCoreText(const std::string& text, int& major, int& minor, int& patch)
     int values[3] = {0, 0, 0};
     for (int i = 0; i < 3; ++i) {
         const std::string& part = parts[i];
-        if (part.empty() || part.size() > 9) return false;
+        if (part.empty()) return false;
         for (char c : part) {
             if (!isDigitChar(c)) return false;
         }
         if (part.size() > 1 && part[0] == '0') return false;   // "01" allowed nahi
-        int value = 0;
-        for (char c : part) value = value * 10 + (c - '0');
-        values[i] = value;
+        // SemVer me koi bhi size ka number chalega; int me fit hona chahiye
+        // (pehle 9 digit se aage reject hota tha -> "1000000000.0.0" invalid)
+        long long value = 0;
+        for (char c : part) {
+            value = value * 10 + (c - '0');
+            if (value > 2147483647LL) return false;
+        }
+        values[i] = static_cast<int>(value);
     }
     major = values[0];
     minor = values[1];
@@ -156,12 +160,11 @@ int comparePrerelease(const std::vector<std::string>& a, const std::vector<std::
 
     const std::size_t count = a.size() < b.size() ? a.size() : b.size();
     for (std::size_t i = 0; i < count; ++i) {
-        long long na = 0;
-        long long nb = 0;
-        const bool aNum = numericValue(a[i], false, na);
-        const bool bNum = numericValue(b[i], false, nb);
+        const bool aNum = isNumericIdentifier(a[i]);
+        const bool bNum = isNumericIdentifier(b[i]);
         if (aNum && bNum) {
-            if (na != nb) return na < nb ? -1 : 1;
+            const int cmp = compareNumericIdentifiers(a[i], b[i]);
+            if (cmp != 0) return cmp;
         } else if (aNum != bNum) {
             // numeric identifier hamesha alphanumeric se chhota
             return aNum ? -1 : 1;

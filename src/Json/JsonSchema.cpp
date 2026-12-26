@@ -60,9 +60,36 @@ std::size_t utf8Length(const std::string& s)
     return n;
 }
 
-void validateNode(const json& value, const json& schema, const std::string& path,
-                  std::vector<std::string>& errs)
+// Schema ke length/items/properties limit ko long long me safely padho.
+// Pehle get<long long>() tha: bada unsigned (> LLONG_MAX) -1 ban jata tha
+// aur out-of-range float pe UB hota tha.
+long long schemaLimit(const json& m)
 {
+    if (m.is_number_unsigned()) {
+        const unsigned long long u = m.get<unsigned long long>();
+        return u > static_cast<unsigned long long>(LLONG_MAX) ? LLONG_MAX : static_cast<long long>(u);
+    }
+    if (m.is_number_integer()) return m.get<long long>();
+    if (m.is_number_float()) {
+        const double d = m.get<double>();
+        if (d >= 9.2233720368547758e18) return LLONG_MAX;
+        if (d <= -9.2233720368547758e18) return LLONG_MIN;
+        return static_cast<long long>(d);
+    }
+    return 0;
+}
+
+// Bahut gehri schema/value se stack overflow se bachao
+constexpr int kMaxSchemaDepth = 512;
+
+void validateNode(const json& value, const json& schema, const std::string& path,
+                  std::vector<std::string>& errs, int depth = 0)
+{
+    if (depth > kMaxSchemaDepth) {
+        errs.push_back((path.empty() ? "/" : path) + ": schema/value bahut gehra (depth limit "
+                       + std::to_string(kMaxSchemaDepth) + ")");
+        return;
+    }
     if (schema.is_boolean()) {
         if (!schema.get<bool>())
             errs.push_back((path.empty() ? "/" : path) + ": schema is false, nothing is allowed");
@@ -108,22 +135,24 @@ void validateNode(const json& value, const json& schema, const std::string& path
 
     // ---- numbers ----
     if (value.is_number()) {
-        const double d = value.get<double>();
+        // double me convert karke compare karne se 2^53 se bade integers
+        // round ho jate the (9007199254740992 < 9007199254740993 galat)
+        // -> nlohmann ka exact number comparison use karo.
         if (schema.contains("minimum")) {
             const json& m = schema["minimum"];
-            if (m.is_number() && d < m.get<double>()) errs.push_back(where + ": less than minimum " + m.dump());
+            if (m.is_number() && value < m) errs.push_back(where + ": less than minimum " + m.dump());
         }
         if (schema.contains("maximum")) {
             const json& m = schema["maximum"];
-            if (m.is_number() && d > m.get<double>()) errs.push_back(where + ": greater than maximum " + m.dump());
+            if (m.is_number() && value > m) errs.push_back(where + ": greater than maximum " + m.dump());
         }
         if (schema.contains("exclusiveMinimum")) {
             const json& m = schema["exclusiveMinimum"];
-            if (m.is_number() && d <= m.get<double>()) errs.push_back(where + ": must be greater than " + m.dump());
+            if (m.is_number() && !(value > m)) errs.push_back(where + ": must be greater than " + m.dump());
         }
         if (schema.contains("exclusiveMaximum")) {
             const json& m = schema["exclusiveMaximum"];
-            if (m.is_number() && d >= m.get<double>()) errs.push_back(where + ": must be less than " + m.dump());
+            if (m.is_number() && !(value < m)) errs.push_back(where + ": must be less than " + m.dump());
         }
     }
 
@@ -132,12 +161,12 @@ void validateNode(const json& value, const json& schema, const std::string& path
         const std::string s = value.get<std::string>();
         if (schema.contains("minLength")) {
             const json& m = schema["minLength"];
-            if (m.is_number() && static_cast<long long>(utf8Length(s)) < m.get<long long>())
+            if (m.is_number() && static_cast<long long>(utf8Length(s)) < schemaLimit(m))
                 errs.push_back(where + ": shorter than minLength " + m.dump());
         }
         if (schema.contains("maxLength")) {
             const json& m = schema["maxLength"];
-            if (m.is_number() && static_cast<long long>(utf8Length(s)) > m.get<long long>())
+            if (m.is_number() && static_cast<long long>(utf8Length(s)) > schemaLimit(m))
                 errs.push_back(where + ": longer than maxLength " + m.dump());
         }
         if (schema.contains("pattern")) {
@@ -159,12 +188,12 @@ void validateNode(const json& value, const json& schema, const std::string& path
 
         if (schema.contains("minItems")) {
             const json& m = schema["minItems"];
-            if (m.is_number() && static_cast<long long>(n) < m.get<long long>())
+            if (m.is_number() && static_cast<long long>(n) < schemaLimit(m))
                 errs.push_back(where + ": fewer items than minItems " + m.dump());
         }
         if (schema.contains("maxItems")) {
             const json& m = schema["maxItems"];
-            if (m.is_number() && static_cast<long long>(n) > m.get<long long>())
+            if (m.is_number() && static_cast<long long>(n) > schemaLimit(m))
                 errs.push_back(where + ": more items than maxItems " + m.dump());
         }
         if (schema.contains("uniqueItems")) {
@@ -186,10 +215,10 @@ void validateNode(const json& value, const json& schema, const std::string& path
             const json& it = schema["items"];
             if (it.is_array()) {
                 for (std::size_t i = 0; i < n && i < it.size(); ++i)
-                    validateNode(value[i], it[i], childPath(path, std::to_string(i)), errs);
+                    validateNode(value[i], it[i], childPath(path, std::to_string(i)), errs, depth + 1);
             } else {
                 for (std::size_t i = 0; i < n; ++i)
-                    validateNode(value[i], it, childPath(path, std::to_string(i)), errs);
+                    validateNode(value[i], it, childPath(path, std::to_string(i)), errs, depth + 1);
             }
         }
     }
@@ -200,12 +229,12 @@ void validateNode(const json& value, const json& schema, const std::string& path
 
         if (schema.contains("minProperties")) {
             const json& m = schema["minProperties"];
-            if (m.is_number() && static_cast<long long>(n) < m.get<long long>())
+            if (m.is_number() && static_cast<long long>(n) < schemaLimit(m))
                 errs.push_back(where + ": fewer keys than minProperties " + m.dump());
         }
         if (schema.contains("maxProperties")) {
             const json& m = schema["maxProperties"];
-            if (m.is_number() && static_cast<long long>(n) > m.get<long long>())
+            if (m.is_number() && static_cast<long long>(n) > schemaLimit(m))
                 errs.push_back(where + ": more keys than maxProperties " + m.dump());
         }
         if (schema.contains("required")) {
@@ -222,7 +251,7 @@ void validateNode(const json& value, const json& schema, const std::string& path
             if (props.is_object()) {
                 for (auto it = value.begin(); it != value.end(); ++it) {
                     if (props.contains(it.key()))
-                        validateNode(it.value(), props[it.key()], childPath(path, it.key()), errs);
+                        validateNode(it.value(), props[it.key()], childPath(path, it.key()), errs, depth + 1);
                 }
             }
         }
@@ -237,7 +266,7 @@ void validateNode(const json& value, const json& schema, const std::string& path
                     if (!ap.get<bool>())
                         errs.push_back(where + ": additional property \"" + it.key() + "\" is not allowed");
                 } else {
-                    validateNode(it.value(), ap, childPath(path, it.key()), errs);
+                    validateNode(it.value(), ap, childPath(path, it.key()), errs, depth + 1);
                 }
             }
         }

@@ -39,8 +39,9 @@ m.toJson();                      // {"debug":true,"name":"Nova"}
 ## Transform (naya Map)
 
 `filter(pred)`, `reject(pred)`, `map(fn)`, `only(keys)`, `except(keys)`,
-`flip()` (string values hi), `sortByKeys(ascending)`, `each(fn)`,
-`hasValue(value)`, `keyOf(value)` ("" jab na mile).
+`flip()` (string values hi), `sortByKeys(ascending)` (Map ka storage `std::map` hai,
+isliye keys hamesha ascending rehti hain — `ascending` flag ignore hota hai),
+`each(fn)`, `hasValue(value)`, `keyOf(value)` ("" jab na mile).
 
 Compare: `==`, `!=`.
 

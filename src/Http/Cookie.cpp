@@ -70,6 +70,50 @@ std::int64_t epochFromUtc(std::tm& tm)
 #endif
 }
 
+// RFC 7231 IMF-fixdate -> epoch seconds. "Thu, 01 Jan 1970 00:00:00 GMT"
+// bhi ek valid date hai (0 seconds) -> isliye bool se "parse hua ya nahi" batao,
+// 0 ko failure mat maano.
+bool parseCookieDate(const std::string& text, std::int64_t& out)
+{
+    static const char* months[] = {"jan", "feb", "mar", "apr", "may", "jun",
+                                   "jul", "aug", "sep", "oct", "nov", "dec"};
+    const std::string t = trimCopy(text);
+    // weekday part hata do
+    std::string rest = t;
+    const std::size_t comma = rest.find(',');
+    if (comma != std::string::npos) rest = trimCopy(rest.substr(comma + 1));
+
+    int day = 0;
+    char month[16] = {0};
+    int year = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+    if (std::sscanf(rest.c_str(), "%d %15s %d %d:%d:%d", &day, month, &year, &hour, &minute, &second) < 6) {
+        return false;
+    }
+    const std::string monthText = lowerCopy(month);
+    int monthIndex = -1;
+    for (int i = 0; i < 12; ++i) {
+        if (monthText == months[i]) {
+            monthIndex = i;
+            break;
+        }
+    }
+    if (monthIndex < 0) return false;
+    if (year < 1970 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) return false;
+
+    std::tm tm{};
+    tm.tm_year = year - 1900;
+    tm.tm_mon = monthIndex;
+    tm.tm_mday = day;
+    tm.tm_hour = hour;
+    tm.tm_min = minute;
+    tm.tm_sec = second;
+    out = epochFromUtc(tm);
+    return true;
+}
+
 } // namespace
 
 // ============================================================
@@ -142,8 +186,9 @@ Cookie Cookie::parse(const std::string& header)
                         // ignore a bad Max-Age
                     }
                 } else if (key == "expires") {
-                    const std::int64_t when = parseDate(val);
-                    if (when != 0) {
+                    std::int64_t when = 0;
+                    // epoch 0 ("Thu, 01 Jan 1970 00:00:00 GMT") bhi valid date hai
+                    if (parseCookieDate(val, when)) {
                         cookie.expires_ = when;
                         cookie.hasExpires_ = true;
                     }
@@ -235,42 +280,8 @@ std::string Cookie::formatDate(std::int64_t epochSeconds)
 std::int64_t Cookie::parseDate(const std::string& text)
 {
     // "Thu, 01 Jan 1970 00:00:00 GMT" (RFC 7231) — weekday optional
-    static const char* months[] = {"jan", "feb", "mar", "apr", "may", "jun",
-                                   "jul", "aug", "sep", "oct", "nov", "dec"};
-    const std::string t = trimCopy(text);
-    // weekday part hata do
-    std::string rest = t;
-    const std::size_t comma = rest.find(',');
-    if (comma != std::string::npos) rest = trimCopy(rest.substr(comma + 1));
-
-    int day = 0;
-    char month[16] = {0};
-    int year = 0;
-    int hour = 0;
-    int minute = 0;
-    int second = 0;
-    if (std::sscanf(rest.c_str(), "%d %15s %d %d:%d:%d", &day, month, &year, &hour, &minute, &second) < 6) {
-        return 0;
-    }
-    const std::string monthText = lowerCopy(month);
-    int monthIndex = -1;
-    for (int i = 0; i < 12; ++i) {
-        if (monthText == months[i]) {
-            monthIndex = i;
-            break;
-        }
-    }
-    if (monthIndex < 0) return 0;
-    if (year < 1970 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) return 0;
-
-    std::tm tm{};
-    tm.tm_year = year - 1900;
-    tm.tm_mon = monthIndex;
-    tm.tm_mday = day;
-    tm.tm_hour = hour;
-    tm.tm_min = minute;
-    tm.tm_sec = second;
-    return epochFromUtc(tm);
+    std::int64_t when = 0;
+    return parseCookieDate(text, when) ? when : 0;
 }
 
 // ============================================================

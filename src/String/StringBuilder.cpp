@@ -34,6 +34,12 @@ StringBuilder& StringBuilder::append(long long v)
     return *this;
 }
 
+StringBuilder& StringBuilder::append(unsigned long long v)
+{
+    buffer += std::to_string(v);
+    return *this;
+}
+
 StringBuilder& StringBuilder::append(double v, int precision)
 {
     if (precision < 0) precision = 0;

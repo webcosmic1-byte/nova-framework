@@ -4,6 +4,8 @@
 
 #include <nova/Json/JsonPointer.hpp>
 
+#include <limits>
+#include <new>
 #include <ostream>
 #include <stdexcept>
 #include <utility>
@@ -118,7 +120,7 @@ Json::Json(const std::map<std::string, Json>& init) : impl(std::make_unique<Impl
 }
 
 Json::Json(const Json& other) : impl(std::make_unique<Impl>(other.impl->j)) {}
-Json::Json(Json&& other) noexcept : impl(std::make_unique<Impl>(std::move(other.impl->j))) {}
+Json::Json(Json&& other) : impl(std::make_unique<Impl>(std::move(other.impl->j))) {}
 Json& Json::operator=(const Json& other)
 {
     if (this != &other) impl->j = other.impl->j;
@@ -238,7 +240,21 @@ JsonRef Json::operator[](const char* key)
 
 JsonRef Json::operator[](std::size_t index)
 {
-    return guarded([&] { return JsonRef(&impl->j[index]); });
+    return guarded([&] {
+        // nlohmann array ko index+1 tak grow karta hai (arr[0] = 10 empty array
+        // par bhi chalta hai). Par index == SIZE_MAX par idx+1 wrap ho jata hai
+        // -> vector out-of-bounds crash. Aisa index reject karo.
+        if (index == std::numeric_limits<std::size_t>::max()) {
+            throw JsonRangeError("nova::Json::operator[]: index out of range");
+        }
+        try {
+            return JsonRef(&impl->j[index]);
+        } catch (const std::bad_alloc&) {
+            throw JsonRangeError("nova::Json::operator[]: index too large");
+        } catch (const std::length_error&) {
+            throw JsonRangeError("nova::Json::operator[]: index too large");
+        }
+    });
 }
 
 Json Json::operator[](const std::string& key) const
@@ -337,22 +353,46 @@ Json Json::value(std::size_t index, const Json& defaultValue) const
 
 JsonRef Json::front()
 {
-    return guarded([&] { return JsonRef(&impl->j.front()); });
+    return guarded([&] {
+        if (!impl->j.is_array() && !impl->j.is_object()) {
+            throw JsonRangeError("nova::Json::front: not a container");
+        }
+        if (impl->j.empty()) throw JsonRangeError("nova::Json::front: empty");
+        return JsonRef(&impl->j.front());
+    });
 }
 
 JsonRef Json::back()
 {
-    return guarded([&] { return JsonRef(&impl->j.back()); });
+    return guarded([&] {
+        if (!impl->j.is_array() && !impl->j.is_object()) {
+            throw JsonRangeError("nova::Json::back: not a container");
+        }
+        if (impl->j.empty()) throw JsonRangeError("nova::Json::back: empty");
+        return JsonRef(&impl->j.back());
+    });
 }
 
 Json Json::front() const
 {
-    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.front())); });
+    return guarded([&] {
+        if (!impl->j.is_array() && !impl->j.is_object()) {
+            throw JsonRangeError("nova::Json::front: not a container");
+        }
+        if (impl->j.empty()) throw JsonRangeError("nova::Json::front: empty");
+        return Json(std::make_unique<Impl>(impl->j.front()));
+    });
 }
 
 Json Json::back() const
 {
-    return guarded([&] { return Json(std::make_unique<Impl>(impl->j.back())); });
+    return guarded([&] {
+        if (!impl->j.is_array() && !impl->j.is_object()) {
+            throw JsonRangeError("nova::Json::back: not a container");
+        }
+        if (impl->j.empty()) throw JsonRangeError("nova::Json::back: empty");
+        return Json(std::make_unique<Impl>(impl->j.back()));
+    });
 }
 
 bool Json::contains(const std::string& key) const
@@ -432,8 +472,17 @@ void Json::mergePatch(const Json& patch)
 
 void Json::patch(const Json& patch)
 {
-    // nlohmann's patch() is const: it returns the patched copy
-    guarded([&] { impl->j = impl->j.patch(patch.impl->j); });
+    // nlohmann's patch() is const: it returns the patched copy.
+    // Primitive document par nlohmann JSON_ASSERT(false) karta hai -> pehle khud reject karo.
+    guarded([&] {
+        if (!impl->j.is_array() && !impl->j.is_object()) {
+            throw JsonRangeError("nova::Json::patch: target document must be an object or array");
+        }
+        if (!patch.impl->j.is_array()) {
+            throw JsonTypeError("nova::Json::patch: patch must be an array of objects");
+        }
+        impl->j = impl->j.patch(patch.impl->j);
+    });
 }
 
 Json Json::diff(const Json& other) const
@@ -693,12 +742,22 @@ bool JsonRef::containsPointer(const JsonPointer& pointer) const
 
 JsonRef JsonRef::front()
 {
-    return guarded([&] { return JsonRef(&nodeOf(node)->front()); });
+    return guarded([&] {
+        nlohmann::json* n = nodeOf(node);
+        if (!n->is_array() && !n->is_object()) throw JsonRangeError("nova::JsonRef::front: not a container");
+        if (n->empty()) throw JsonRangeError("nova::JsonRef::front: empty");
+        return JsonRef(&n->front());
+    });
 }
 
 JsonRef JsonRef::back()
 {
-    return guarded([&] { return JsonRef(&nodeOf(node)->back()); });
+    return guarded([&] {
+        nlohmann::json* n = nodeOf(node);
+        if (!n->is_array() && !n->is_object()) throw JsonRangeError("nova::JsonRef::back: not a container");
+        if (n->empty()) throw JsonRangeError("nova::JsonRef::back: empty");
+        return JsonRef(&n->back());
+    });
 }
 
 Json JsonRef::get() const { return Json(std::make_unique<Json::Impl>(*nodeOf(node))); }

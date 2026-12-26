@@ -833,7 +833,13 @@ Str& Str::base64Decode()
     int valb = -8;
     for (unsigned char c : value) {
         const int d = table[c];
-        if (d < 0) break;
+        // whitespace/newline ko skip karo (wrapped base64 kaat jati thi),
+        // '=' padding par decode band
+        if (d < 0) {
+            if (c == '=') break;
+            if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+            break;
+        }
         val = (val << 6) + static_cast<unsigned int>(d);
         valb += 6;
         if (valb >= 0) {
@@ -1131,13 +1137,15 @@ std::vector<std::string> Str::splitLines() const
     std::vector<std::string> out;
     if (value.empty()) return out;                 // "" -> no lines
     std::size_t start = 0;
-    while (start <= value.size()) {
+    while (true) {
         std::size_t p = value.find('\n', start);
         std::string line = (p == std::string::npos) ? value.substr(start) : value.substr(start, p - start);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         out.push_back(line);
         if (p == std::string::npos) break;
         start = p + 1;
+        // aakhri '\n' ke baad kuch nahi -> extra khali line nahi
+        if (start >= value.size()) break;
     }
     return out;
 }
