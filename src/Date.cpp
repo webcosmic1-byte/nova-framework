@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
 
@@ -12,9 +13,9 @@ namespace {
 
 std::int64_t daysFromCivil(int y, int m, int d)
 {
-    y -= (m <= 2) ? 1 : 0;
-    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
-    const unsigned yoe = static_cast<unsigned>(y - era * 400);                 // [0, 399]
+    std::int64_t yy = static_cast<std::int64_t>(y) - ((m <= 2) ? 1 : 0);
+    const std::int64_t era = (yy >= 0 ? yy : yy - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(yy - era * 400);                 // [0, 399]
     const unsigned doy = (153u * static_cast<unsigned>(m + (m > 2 ? -3 : 9)) + 2u) / 5u
                          + static_cast<unsigned>(d) - 1u;                       // [0, 365]
     const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;              // [0, 146096]
@@ -31,8 +32,12 @@ void civilFromDays(std::int64_t z, int& y, int& m, int& d)
     const unsigned mp = (5u * doy + 2u) / 153u;                                 // [0, 11]
     d = static_cast<int>(doy - (153u * mp + 2u) / 5u + 1u);                     // [1, 31]
     m = static_cast<int>(mp + (mp < 10u ? 3u : static_cast<unsigned>(-9)));      // [1, 12]
-    y = static_cast<int>(yoe) + static_cast<int>(era) * 400;
-    y += (m <= 2) ? 1 : 0;
+    // int64 me calculate karo: extreme epoch par era*400 int me overflow ho jata tha
+    std::int64_t year64 = static_cast<std::int64_t>(yoe) + era * 400;
+    year64 += (m <= 2) ? 1 : 0;
+    if (year64 > 2147483647LL) year64 = 2147483647LL;
+    if (year64 < -2147483647LL) year64 = -2147483647LL;
+    y = static_cast<int>(year64);
 }
 
 std::int64_t floorDiv(std::int64_t a, std::int64_t b)
@@ -44,13 +49,16 @@ std::int64_t floorDiv(std::int64_t a, std::int64_t b)
 
 std::int64_t floorMod(std::int64_t a, std::int64_t b)
 {
-    return a - floorDiv(a, b) * b;
+    std::int64_t r = a % b;
+    if (r != 0 && ((r < 0) != (b < 0))) r += b;
+    return r;
 }
 
 void splitSecs(std::int64_t secs, int& y, int& mo, int& d, int& h, int& mi, int& s)
 {
     const std::int64_t days = floorDiv(secs, 86400);
-    const std::int64_t rem = secs - days * 86400;          // [0, 86399]
+    std::int64_t rem = secs % 86400;                      // safe remainder, no days*86400 overflow
+    if (rem < 0) rem += 86400;                            // [0, 86399]
     civilFromDays(days, y, mo, d);
     h = static_cast<int>(rem / 3600);
     mi = static_cast<int>((rem % 3600) / 60);
@@ -60,6 +68,24 @@ void splitSecs(std::int64_t secs, int& y, int& mo, int& d, int& h, int& mi, int&
 std::int64_t joinSecs(int y, int mo, int d, int h, int mi, int s)
 {
     return daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60 + s;
+}
+
+// a + b with clamp: extreme epoch par int64 overflow UB se bachne ke liye
+std::int64_t satAdd(std::int64_t a, std::int64_t b)
+{
+    if (b > 0 && a > std::numeric_limits<std::int64_t>::max() - b) return std::numeric_limits<std::int64_t>::max();
+    if (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b) return std::numeric_limits<std::int64_t>::min();
+    return a + b;
+}
+
+std::int64_t satMul(std::int64_t a, std::int64_t b)
+{
+    if (a == 0 || b == 0) return 0;
+    if (a > 0 && b > 0 && a > std::numeric_limits<std::int64_t>::max() / b) return std::numeric_limits<std::int64_t>::max();
+    if (a < 0 && b < 0 && a < std::numeric_limits<std::int64_t>::max() / b) return std::numeric_limits<std::int64_t>::max();
+    if (a > 0 && b < 0 && b < std::numeric_limits<std::int64_t>::min() / a) return std::numeric_limits<std::int64_t>::min();
+    if (a < 0 && b > 0 && a < std::numeric_limits<std::int64_t>::min() / b) return std::numeric_limits<std::int64_t>::min();
+    return a * b;
 }
 
 const char* const kMonthNames[12] = {
@@ -339,11 +365,11 @@ std::string Date::format(const std::string& pattern) const
 //  arithmetic
 // ============================================================
 
-Date Date::addSeconds(std::int64_t n) const { return fromSecs(secs_ + n); }
-Date Date::addMinutes(std::int64_t n) const { return fromSecs(secs_ + n * 60); }
-Date Date::addHours(std::int64_t n) const { return fromSecs(secs_ + n * 3600); }
-Date Date::addDays(std::int64_t n) const { return fromSecs(secs_ + n * 86400); }
-Date Date::addWeeks(std::int64_t n) const { return addDays(n * 7); }
+Date Date::addSeconds(std::int64_t n) const { return fromSecs(satAdd(secs_, n)); }
+Date Date::addMinutes(std::int64_t n) const { return fromSecs(satAdd(secs_, satMul(n, 60))); }
+Date Date::addHours(std::int64_t n) const { return fromSecs(satAdd(secs_, satMul(n, 3600))); }
+Date Date::addDays(std::int64_t n) const { return fromSecs(satAdd(secs_, satMul(n, 86400))); }
+Date Date::addWeeks(std::int64_t n) const { return addDays(satMul(n, 7)); }
 
 Date Date::addMonths(std::int64_t n) const
 {

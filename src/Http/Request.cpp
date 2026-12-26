@@ -55,17 +55,17 @@ std::string base64Decode(const std::string& text)
     static const std::string table =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
-    int value = 0;
+    unsigned int value = 0;   // unsigned: shift never overflows (signed shift was UB)
     int bits = 0;
     for (char c : text) {
         if (c == '=' || std::isspace(static_cast<unsigned char>(c))) continue;
         const std::size_t index = table.find(c);
         if (index == std::string::npos) return "";
-        value = (value << 6) | static_cast<int>(index);
+        value = (value << 6) | static_cast<unsigned int>(index);
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
-            out += static_cast<char>((value >> bits) & 0xFF);
+            out += static_cast<char>((value >> bits) & 0xFFu);
         }
     }
     return out;
