@@ -14,7 +14,7 @@ namespace nova {
 //  Usage:
 //      nova::Template tpl("views");
 //      tpl.render("<h1>{{ $title }}</h1>", nova::Json::object({{"title", "Hi"}}));
-//      tpl.renderNamed("home", data);          // views/home.html
+//      tpl.renderNamed("home", data);          // views/home.nova (.tpl / .html bhi chalega)
 //
 //  Syntax:
 //      {{ $name }}                 value, HTML-escaped
@@ -26,7 +26,7 @@ namespace nova {
 //      @for($i = 0; $i < 5; $i++) ... @endfor
 //      @while($n > 0) ... @endwhile
 //      @set($x = 10)
-//      @include('partial')         views/partial.html ko isi data ke saath
+//      @include('partial')         views/partial.nova ko isi data ke saath
 //      @json($obj)                 Json dump (escaped)
 //
 //  Expressions (data nova::Json object se aata hai):
@@ -48,7 +48,9 @@ public:
 
 private:
     std::string path_;
-    std::string extension_ = ".html";
+    // View ka apna extension: ".nova" (default), phir ".tpl", phir ".html".
+    // Name me extension na ho to isi order me file dhundhi jati hai.
+    std::vector<std::string> extensions_ = {".nova", ".tpl", ".html"};
     bool escape_ = true;
 
 public:
@@ -58,8 +60,11 @@ public:
     // ---- config ----
     Template& setPath(const std::string& directory);
     const std::string& path() const;
-    Template& setExtension(const std::string& extension);   // default ".html"
-    const std::string& extension() const;
+    Template& setExtension(const std::string& extension);          // ek hi extension (baaki hata do)
+    Template& setExtensions(const std::vector<std::string>& list);  // search order: {".nova", ".tpl", ".html"}
+    const std::vector<std::string>& extensions() const;
+    const std::string& extension() const;                           // pehla (main) extension
+    static std::vector<std::string> defaultExtensions();            // {".nova", ".tpl", ".html"}
     Template& setEscape(bool on);                           // default true
     bool escapeEnabled() const;
 

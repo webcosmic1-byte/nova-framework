@@ -131,7 +131,7 @@ int main() {
 | `<nova/Http/Session.hpp>` | `nova::Session`, `nova::SessionStore` | session data, flash, expiry, JSON serialise, in-memory store |
 | `<nova/Http/Router.hpp>` | `nova::Router` | routes, `{id}` params, optional/wildcard segments, middleware, groups, `url()` by name |
 | `<nova/Http/Server.hpp>` | `nova::Server` | HTTP/1.1 server: socket accept loop (POSIX + Winsock), `start()` / `startAsync()` / `stop()` |
-| `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates: `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
+| `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates (`views/*.nova`, `.tpl` aur `.html` bhi chalta hai): `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
 | `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |
 | `<nova/View/CppTemplate.hpp>` | `nova::CppTemplate` | HTML ke andar `@cpp{ ... }` blocks -> C++ source (build ke waqt `nova-tpl` se) |
 | `<nova/Array.hpp>` | `nova::Array` | Laravel Collection jaisa list: map, filter, sort, groupBy, pluck, join, chunk, zip, ... |

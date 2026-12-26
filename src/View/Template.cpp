@@ -951,13 +951,31 @@ const std::string& Template::path() const
 
 Template& Template::setExtension(const std::string& extension)
 {
-    extension_ = extension;
+    extensions_.clear();
+    if (!extension.empty()) extensions_.push_back(extension);
     return *this;
+}
+
+Template& Template::setExtensions(const std::vector<std::string>& list)
+{
+    extensions_ = list;
+    return *this;
+}
+
+const std::vector<std::string>& Template::extensions() const
+{
+    return extensions_;
 }
 
 const std::string& Template::extension() const
 {
-    return extension_;
+    static const std::string empty;
+    return extensions_.empty() ? empty : extensions_.front();
+}
+
+std::vector<std::string> Template::defaultExtensions()
+{
+    return {".nova", ".tpl", ".html"};
 }
 
 Template& Template::setEscape(bool on)
@@ -973,13 +991,24 @@ bool Template::escapeEnabled() const
 
 std::string Template::filePath(const std::string& name) const
 {
-    std::string file = name;
-    if (extension_.empty() || file.size() < extension_.size() ||
-        file.compare(file.size() - extension_.size(), extension_.size(), extension_) != 0) {
-        file += extension_;
+    const std::string prefix = path_.empty() ? std::string() : path_ + "/";
+
+    // naam me pehle se koi extension hai? ("home.nova" / "home.tpl" / "home.html")
+    for (const std::string& ext : extensions_) {
+        if (!ext.empty() && name.size() >= ext.size() &&
+            name.compare(name.size() - ext.size(), ext.size(), ext) == 0) {
+            return prefix + name;
+        }
     }
-    if (path_.empty()) return file;
-    return path_ + "/" + file;
+
+    // jo file pehle mile wahi lo (search order: .nova, .tpl, .html)
+    for (const std::string& ext : extensions_) {
+        if (FileSystem::exists(prefix + name + ext)) return prefix + name + ext;
+    }
+
+    // kuch nahi mila -> main (pehla) extension ke saath path batao
+    const std::string mainExt = extensions_.empty() ? std::string() : extensions_.front();
+    return prefix + name + mainExt;
 }
 
 bool Template::exists(const std::string& name) const

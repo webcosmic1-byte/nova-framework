@@ -11,7 +11,7 @@ namespace nova {
 // ============================================================
 //  nova::CppTemplate — HTML ke beech me C++ (@cpp blocks)
 //
-//  Template (views/home.html):
+//  Template (views/home.nova):
 //      <h1>{{ $title }}</h1>
 //      @cpp{
 //          for (const auto& item : data["items"].getArray()) {
@@ -20,8 +20,8 @@ namespace nova {
 //      }
 //
 //  Build ke waqt:
-//      nova-tpl views/home.html -o build/home_tpl.cpp
-//      (ya C++ me: CppTemplate::compileFileToCpp("views/home.html", options))
+//      nova-tpl views/home.nova -o build/home_tpl.cpp
+//      (ya C++ me: CppTemplate::compileFileToCpp("views/home.nova", options))
 //
 //  Generated file me ek function banta hai:
 //      std::string render(const nova::Json& data)

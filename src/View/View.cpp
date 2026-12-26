@@ -157,7 +157,7 @@ Template& View::templateEngine()
 void View::reset()
 {
     engine().setPath("");
-    engine().setExtension(".html");
+    engine().setExtensions(Template::defaultExtensions());
     engine().setEscape(true);
     clearShared();
 }

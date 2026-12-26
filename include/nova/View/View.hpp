@@ -12,8 +12,8 @@ namespace nova {
 //  nova::View — ek template + uska data
 //
 //  Usage:
-//      nova::View::setPath("views");                 // folder jahan .html templates hain
-//      nova::View page("home");                      // views/home.html
+//      nova::View::setPath("views");                 // folder jahan .nova templates hain
+//      nova::View page("home");                      // views/home.nova (.tpl / .html bhi chalega)
 //      page.with("title", "Nova").with("items", items);
 //      std::string html = page.render();
 //      nova::Http::Response res = page.toResponse(); // 200 + text/html

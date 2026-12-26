@@ -198,6 +198,8 @@ int main()
         FileSystem::writeAll(dir + "/sub/other.html", "sub {{ $name }}");
 
         Template fileTpl(dir);
+        checkStr("default extension", fileTpl.extension(), ".nova");
+        checkInt("default extension count", static_cast<long long>(fileTpl.extensions().size()), 3);
         checkBool("exists named", fileTpl.exists("page"), true);
         checkBool("exists missing", fileTpl.exists("nope"), false);
         checkStr("filePath", fileTpl.filePath("page"), dir + "/page.html");
@@ -229,6 +231,71 @@ int main()
             threwInclude = true;
         }
         checkBool("include missing throws", threwInclude, true);
+
+        // ---- apna extension: .nova (default), .tpl, .html ----
+        {
+            const std::string ndir = "nova_template_ext_dir";
+            FileSystem::removeAll(ndir);
+            FileSystem::createDirectories(ndir);
+            FileSystem::writeAll(ndir + "/home.nova", "nova {{ $name }}");
+            FileSystem::writeAll(ndir + "/about.tpl", "tpl {{ $name }}");
+            FileSystem::writeAll(ndir + "/legacy.html", "html {{ $name }}");
+            FileSystem::writeAll(ndir + "/both.nova", "from nova");
+            FileSystem::writeAll(ndir + "/both.tpl", "from tpl");
+
+            Template extTpl(ndir);
+            Json ed = data();
+
+            checkBool("exists .nova", extTpl.exists("home"), true);
+            checkBool("exists .tpl", extTpl.exists("about"), true);
+            checkBool("exists .html", extTpl.exists("legacy"), true);
+            checkBool("exists missing", extTpl.exists("nope"), false);
+
+            checkStr("filePath finds .nova", extTpl.filePath("home"), ndir + "/home.nova");
+            checkStr("filePath falls back to .tpl", extTpl.filePath("about"), ndir + "/about.tpl");
+            checkStr("filePath falls back to .html", extTpl.filePath("legacy"), ndir + "/legacy.html");
+            checkStr("filePath prefers .nova", extTpl.filePath("both"), ndir + "/both.nova");
+            checkStr("filePath missing -> .nova default", extTpl.filePath("nope"), ndir + "/nope.nova");
+            checkStr("filePath keeps .nova ext", extTpl.filePath("home.nova"), ndir + "/home.nova");
+            checkStr("filePath keeps .tpl ext", extTpl.filePath("about.tpl"), ndir + "/about.tpl");
+
+            checkStr("renderNamed .nova", extTpl.renderNamed("home", ed), "nova Nova");
+            checkStr("renderNamed .tpl", extTpl.renderNamed("about", ed), "tpl Nova");
+            checkStr("renderNamed .html", extTpl.renderNamed("legacy", ed), "html Nova");
+            checkStr("renderNamed prefers .nova", extTpl.renderNamed("both", ed), "from nova");
+            checkStr("renderNamed with ext", extTpl.renderNamed("both.tpl", ed), "from tpl");
+            checkStr("include .nova", extTpl.render("@include('home')", ed), "nova Nova");
+
+            Template onlyTpl(ndir);
+            onlyTpl.setExtension(".tpl");
+            checkStr("setExtension(.tpl) main", onlyTpl.extension(), ".tpl");
+            checkInt("setExtension list size", static_cast<long long>(onlyTpl.extensions().size()), 1);
+            checkStr("setExtension finds .tpl", onlyTpl.filePath("about"), ndir + "/about.tpl");
+            checkStr("setExtension ignores .nova", onlyTpl.filePath("home"), ndir + "/home.tpl");
+            checkBool("setExtension exists .tpl", onlyTpl.exists("about"), true);
+            checkBool("setExtension .nova nahi", onlyTpl.exists("home"), false);
+
+            Template custom(ndir);
+            custom.setExtensions({".html", ".nova"});
+            checkStr("setExtensions order (.html pehle)", custom.filePath("both"), ndir + "/both.nova");
+            checkStr("setExtensions .html", custom.filePath("legacy"), ndir + "/legacy.html");
+            checkInt("setExtensions size", static_cast<long long>(custom.extensions().size()), 2);
+
+            Template def;
+            checkInt("defaultExtensions size", static_cast<long long>(Template::defaultExtensions().size()), 3);
+            checkStr("defaultExtensions[0]", Template::defaultExtensions()[0], ".nova");
+
+            // View bhi .nova use karta hai
+            View::setPath(ndir);
+            View vhome("home");
+            vhome.with("name", "View");
+            checkStr("View renders .nova", vhome.render(), "nova View");
+            checkBool("View exists .nova", vhome.exists(), true);
+            View::reset();
+            checkStr("View::reset extension .nova", View::templateEngine().extension(), ".nova");
+
+            FileSystem::removeAll(ndir);
+        }
 
         // ---- View ----
         View::setPath(dir);

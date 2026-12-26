@@ -2,9 +2,9 @@
 //  nova-tpl — HTML template (@cpp blocks wala) ko .cpp me badalta hai
 //
 //  Usage:
-//      nova-tpl views/home.html -o build/home_tpl.cpp
-//      nova-tpl views/home.html -o home_tpl.cpp -n myapp -f renderHome
-//      nova-tpl views/home.html                      (stdout par)
+//      nova-tpl views/home.nova -o build/home_tpl.cpp
+//      nova-tpl views/home.nova -o home_tpl.cpp -n myapp -f renderHome
+//      nova-tpl views/home.nova                      (stdout par)
 // ============================================================
 
 #include <cstdio>
