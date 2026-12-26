@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -633,8 +634,6 @@ std::vector<std::string> splitArgs(const std::string& text)
     if (!trimCopy(current).empty() || !out.empty()) out.push_back(trimCopy(current));
     return out;
 }
-
-std::atomic<int> gOnceId{0};   // ab use nahi hota (@once id block content se aata hai)
 
 class TemplateParser {
 public:

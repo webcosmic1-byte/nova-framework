@@ -12,6 +12,14 @@
 #include <vector>
 
 #if defined(_WIN32)
+// windows.h ke min/max macros Uuid::max() aur std::numeric_limits<...>::max()
+// ko tod dete hain -> pehle NOMINMAX
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <bcrypt.h>
 #if defined(_MSC_VER)
