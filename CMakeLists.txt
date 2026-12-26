@@ -1,7 +1,21 @@
 cmake_minimum_required(VERSION 3.16)
 
+# ---- version: repo root ke .env se (NOVA_VERSION=0.2.2) ----
+# .env hi single source of truth hai; hardcode kahin nahi.
+set(NOVA_VERSION "0.2.2")
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.env")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/.env" NOVA_ENV_LINES)
+    foreach (line IN LISTS NOVA_ENV_LINES)
+        if (line MATCHES "^[ \t]*NOVA_VERSION[ \t]*=[ \t]*(.+)$")
+            string(STRIP "${CMAKE_MATCH_1}" NOVA_VERSION)
+            string(REGEX REPLACE "^[\"']|[\"']$" "" NOVA_VERSION "${NOVA_VERSION}")
+        endif ()
+    endforeach ()
+endif ()
+message(STATUS "Nova: version ${NOVA_VERSION} (.env se)")
+
 project(nova-framework
-        VERSION 0.2.1
+        VERSION ${NOVA_VERSION}
         DESCRIPTION "Nova - C++ web framework"
         LANGUAGES CXX)
 
@@ -200,6 +214,9 @@ if (NOVA_BUILD_TESTS)
 
         add_executable(${test_name} "${test_source}")
         target_link_libraries(${test_name} PRIVATE Nova::nova)
+        # tests expected version .env se padhte hain (hardcoded nahi)
+        target_compile_definitions(${test_name} PRIVATE
+                NOVA_ENV_FILE="${CMAKE_CURRENT_SOURCE_DIR}/.env")
         if (NOVA_TLS_ACTIVE AND test_name STREQUAL "TlsTest")
             # TlsTest ke andar test-client ke liye OpenSSL directly use hota hai
             target_include_directories(${test_name} PRIVATE ${OPENSSL_INCLUDE_DIR})

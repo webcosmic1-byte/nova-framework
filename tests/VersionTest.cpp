@@ -2,6 +2,7 @@
 //  nova::Version self-check
 // ============================================================
 
+#include <nova/Config.hpp>
 #include <nova/Version.hpp>
 
 #include <cstdio>
@@ -266,15 +267,25 @@ int main()
     }
 
     // ---- library version constants ----
+    // Expected version hardcoded nahi: repo root ke .env se aata hai
+    // (NOVA_VERSION=0.2.2). Bump karna ho to sirf .env badlo.
     {
         const Version lib = Version::library();
-        checkStr("library() string", lib.toString(), "0.2.0");
-        checkStr("libraryString()", Version::libraryString(), "0.2.0");
-        checkStr("NOVA_VERSION_STRING", NOVA_VERSION_STRING, "0.2.0");
-        checkInt("NOVA_VERSION_MAJOR", NOVA_VERSION_MAJOR, 0);
-        checkInt("NOVA_VERSION_MINOR", NOVA_VERSION_MINOR, 2);
-        checkInt("NOVA_VERSION_PATCH", NOVA_VERSION_PATCH, 0);
-        checkBool("library() == parsed", lib == Version("0.2.0"), true);
+
+#ifndef NOVA_ENV_FILE
+#define NOVA_ENV_FILE ".env"
+#endif
+        Config::loadEnv(NOVA_ENV_FILE);
+        const std::string expectedText = Config::env("NOVA_VERSION", NOVA_VERSION_STRING);
+        const Version expected(expectedText);
+
+        checkStr("library() string", lib.toString(), expectedText);
+        checkStr("libraryString()", Version::libraryString(), expectedText);
+        checkStr("NOVA_VERSION_STRING", NOVA_VERSION_STRING, expectedText);
+        checkInt("NOVA_VERSION_MAJOR", NOVA_VERSION_MAJOR, expected.major());
+        checkInt("NOVA_VERSION_MINOR", NOVA_VERSION_MINOR, expected.minor());
+        checkInt("NOVA_VERSION_PATCH", NOVA_VERSION_PATCH, expected.patch());
+        checkBool("library() == parsed", lib == expected, true);
         checkBool("library() stable", lib.isStable(), true);
         checkBool("library() not zero", lib.isZero(), false);
     }

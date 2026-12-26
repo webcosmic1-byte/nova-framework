@@ -74,3 +74,5 @@ ehthumbs.db
 *.log
 .env
 .env.*
+# repo root ka .env version ke liye commit hota hai
+!.env

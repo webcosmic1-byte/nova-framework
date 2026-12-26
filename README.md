@@ -67,7 +67,7 @@ cmake --install build --config Release --prefix ./install-test
 include(FetchContent)
 FetchContent_Declare(nova
         GIT_REPOSITORY https://github.com/webcosmic1-byte/nova-framework.git
-        GIT_TAG        v0.2.0)
+        GIT_TAG        v0.2.2)
 FetchContent_MakeAvailable(nova)
 
 add_executable(myapp src/main.cpp)
