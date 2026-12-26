@@ -59,6 +59,8 @@ add_library(nova
         src/Http/Session.cpp
         src/Http/Router.cpp
         src/Http/Server.cpp
+        src/Http/WebSocket.cpp
+        src/Http/Tls.cpp
         src/View/Template.cpp
         src/View/View.cpp
         src/View/CppTemplate.cpp
@@ -81,6 +83,29 @@ target_compile_definitions(nova PUBLIC
 # nlohmann json: PRIVATE include dir -> only Nova's own sources see it,
 # the users do not get this path (and nlohmann_json stays out of the install export).
 target_include_directories(nova PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
+
+# ---- Third-party: OpenSSL (HTTPS / TLS) ----
+# nlohmann ki tarah hi: sirf Nova ke andar (src/Http/Tls.cpp) use hota hai,
+# user ke public headers me openssl ka koi include nahi aata.
+option(NOVA_ENABLE_TLS "Build HTTPS (TLS) support with OpenSSL" ON)
+
+if (NOVA_ENABLE_TLS)
+    find_package(OpenSSL QUIET)
+    if (NOT OpenSSL_FOUND)
+        message(FATAL_ERROR
+                "Nova: HTTPS (TLS) ke liye OpenSSL chahiye. "
+                "OpenSSL install karo (libssl-dev / openssl-devel) ya "
+                "-DNOVA_ENABLE_TLS=OFF ke saath configure karo.")
+    endif ()
+
+    target_include_directories(nova PRIVATE ${OPENSSL_INCLUDE_DIR})
+    # PRIVATE link: user ko OpenSSL link karna nahi padta (static lib ke liye
+    # $<BUILD_INTERFACE:...> takta hai taaki install export saaf rahe).
+    target_link_libraries(nova PRIVATE
+            $<BUILD_INTERFACE:OpenSSL::SSL>
+            $<BUILD_INTERFACE:OpenSSL::Crypto>)
+    target_compile_definitions(nova PRIVATE NOVA_HAS_TLS=1)
+endif ()
 
 target_include_directories(nova PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -125,6 +150,10 @@ if (NOVA_BUILD_TESTS)
 
         add_executable(${test_name} "${test_source}")
         target_link_libraries(${test_name} PRIVATE Nova::nova)
+        if (NOVA_ENABLE_TLS AND test_name STREQUAL "TlsTest")
+            # TlsTest ke andar test-client ke liye OpenSSL directly use hota hai
+            target_include_directories(${test_name} PRIVATE ${OPENSSL_INCLUDE_DIR})
+        endif ()
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach ()
 endif ()

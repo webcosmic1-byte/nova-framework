@@ -130,7 +130,8 @@ int main() {
 | `<nova/Http/Cookie.hpp>` | `nova::Cookie` | cookie: parse/format, Path/Domain/Expires/Max-Age/Secure/HttpOnly/SameSite |
 | `<nova/Http/Session.hpp>` | `nova::Session`, `nova::SessionStore` | session data, flash, expiry, JSON serialise, in-memory store |
 | `<nova/Http/Router.hpp>` | `nova::Router` | routes, `{id}` params, optional/wildcard segments, middleware, groups, `url()` by name |
-| `<nova/Http/Server.hpp>` | `nova::Server` | HTTP/1.1 server: socket accept loop (POSIX + Winsock), `start()` / `startAsync()` / `stop()` |
+| `<nova/Http/Server.hpp>` | `nova::Server` | HTTP/1.1 + HTTPS + WebSocket server: poll() event loop + thread pool (hazaron concurrent connections), `start()` / `startAsync()` / `stop()` |
+| `<nova/Http/WebSocket.hpp>` | `nova::WebSocket`, `nova::WebSocketConnection` | RFC 6455 WebSocket: upgrade handshake, text/binary frames, ping/pong, close, fragmentation |
 | `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates (`views/*.nova`, `.tpl` aur `.html` bhi chalta hai): `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
 | `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |
 | `<nova/View/CppTemplate.hpp>` | `nova::CppTemplate` | HTML ke andar `@cpp{ ... }` blocks -> C++ source (build ke waqt `nova-tpl` se) |
@@ -149,11 +150,39 @@ tests/                 self-check programs (one executable per file, run by CTes
 cmake/                 CMake package config (NovaConfig.cmake.in)
 ```
 
+## HTTPS, WebSocket aur hazaaron connections
+
+```cpp
+#include <nova/Http/Server.hpp>
+#include <nova/Http/WebSocket.hpp>
+
+nova::Server server(router);
+server.setPort(8443)
+      .setThreads(8)            // worker threads
+      .setMaxConnections(10000) // ek saath itne connections
+      .setCertificate("cert.pem", "key.pem");   // HTTPS (TLS)
+
+server.onWebSocket("/chat", [](nova::WebSocketConnection& ws, const nova::Http::Request& req) {
+    ws.onMessage = [&ws](const nova::WebSocketMessage& msg) {
+        ws.sendText("echo: " + msg.data);
+    };
+    ws.sendText("welcome!");
+});
+
+server.startAsync();   // address() ab "https://..." deta hai
+```
+
+Server ek poll()-based event loop + thread pool chalata hai, isliye hazaron connections
+ek saath khule reh sakte hain (default 4096, `setMaxConnections()` se badlo).
+
 ## Requirements
 
 - C++17 compiler (GCC 9+, Clang 10+, MSVC 2019+)
 - CMake 3.16+
 - Network on the first configure only, to fetch nlohmann/json v3.11.3
+- OpenSSL (libssl-dev / openssl-devel) — sirf HTTPS (TLS) ke liye; `-DNOVA_ENABLE_TLS=OFF` se band kar sakte ho.
+  OpenSSL aur nlohmann dono library ke andar hi rehte hain: public headers me unka koi include nahi aata,
+  user ko unka include path ya link nahi milta.
 
 ## License
 
