@@ -293,8 +293,10 @@ void FileSink::rotate()
         for (int i = maxFiles_ - 1; i >= 1; --i) {
             const std::string from = path_ + "." + std::to_string(i);
             const std::string to = path_ + "." + std::to_string(i + 1);
+            std::remove(to.c_str());       // Windows: rename target pehle se ho to fail hota hai
             std::rename(from.c_str(), to.c_str());
         }
+        std::remove((path_ + ".1").c_str());
         std::rename(path_.c_str(), (path_ + ".1").c_str());
     } else {
         std::remove(path_.c_str());

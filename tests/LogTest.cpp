@@ -148,7 +148,6 @@ int main()
         const std::string path = "nova_log_test.tmp";
         removeLogFiles(path, 3);
         {
-            FileSink fs(path, 40, 3);       // rotate every 40 bytes
             Logger lg("filetest");
             lg.addSink(std::make_shared<FileSink>(path, 40, 3));
             lg.setPattern("{msg}");

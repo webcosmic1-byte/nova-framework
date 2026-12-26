@@ -59,9 +59,11 @@ void checkStr(const char* name, const std::string& got, const std::string& expec
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // crash ho to bhi jo print hua wo dikhe
     std::printf("nova::Api self-check\n");
     std::printf("====================\n\n");
 
+    try {
     // ---- response helpers ----
     {
         const Response res = Api::ok({{"id", 7}}, "Fetched");
@@ -294,6 +296,14 @@ int main()
         Response badRes;
         router.handle(bad, badRes);
         checkInt("e2e validation 422", badRes.status(), 422);
+    }
+
+    } catch (const std::exception& e) {
+        std::printf("\nEXCEPTION: %s\n", e.what());
+        return 1;
+    } catch (...) {
+        std::printf("\nEXCEPTION: unknown\n");
+        return 1;
     }
 
     std::printf("\n====================\n");

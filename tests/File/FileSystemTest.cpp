@@ -192,7 +192,11 @@ int main()
     checkStr("join", FileSystem::join("a", "b.txt"), "a/b.txt");
     checkStr("join parts", FileSystem::join(std::vector<std::string>{"a", "b", "c.txt"}), "a/b/c.txt");
     checkStr("normalize", FileSystem::normalize("a/./b/../c"), "a/c");
+#if defined(_WIN32)
+    checkBool("isAbsolutePath", FileSystem::isAbsolutePath("C:/tmp"), true);
+#else
     checkBool("isAbsolutePath", FileSystem::isAbsolutePath("/tmp"), true);
+#endif
     checkBool("isRelativePath", FileSystem::isRelativePath("tmp/x"), true);
     checkBool("currentPath not empty", !FileSystem::currentPath().empty(), true);
     checkBool("tempPath not empty", !FileSystem::tempPath().empty(), true);
@@ -202,10 +206,13 @@ int main()
     // ---- permissions ----
     FileSystem::setPermissions(f5, Perm::OwnerRead | Perm::OwnerWrite);
     checkBool("setPermissions", hasPerm(FileSystem::permissions(f5), Perm::OwnerRead), true);
+#if !defined(_WIN32)
+    // Windows par sirf read-only flag hota hai — exec bit ka concept nahi
     FileSystem::addPermission(f5, Perm::OwnerExec);
     checkBool("addPermission", hasPerm(FileSystem::permissions(f5), Perm::OwnerExec), true);
     FileSystem::removePermission(f5, Perm::OwnerExec);
     checkBool("removePermission", !hasPerm(FileSystem::permissions(f5), Perm::OwnerExec), true);
+#endif
 
     // ---- disk space ----
     checkBool("spaceCapacity > 0", FileSystem::spaceCapacity(kDir) > 0, true);

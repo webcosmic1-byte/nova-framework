@@ -606,7 +606,8 @@ std::string FileSystem::relative(const std::string& path, const std::string& bas
 
 std::string FileSystem::normalize(const std::string& path)
 {
-    return fs::path(path).lexically_normal().string();
+    // generic_string(): Windows par bhi '/' — config/URLs me paths ek jaise rahein
+    return fs::path(path).lexically_normal().generic_string();
 }
 
 std::string FileSystem::fileName(const std::string& path)
@@ -631,14 +632,15 @@ std::string FileSystem::parentPath(const std::string& path)
 
 std::string FileSystem::join(const std::string& a, const std::string& b)
 {
-    return (fs::path(a) / fs::path(b)).string();
+    // generic_string(): separator hamesha '/' (Windows par bhi) — predictable
+    return (fs::path(a) / fs::path(b)).generic_string();
 }
 
 std::string FileSystem::join(const std::vector<std::string>& parts)
 {
     fs::path out;
     for (const std::string& p : parts) out /= p;
-    return out.string();
+    return out.generic_string();
 }
 
 bool FileSystem::isAbsolutePath(const std::string& path)
