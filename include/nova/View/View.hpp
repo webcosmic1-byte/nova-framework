@@ -69,4 +69,7 @@ public:
     bool exists() const;
 };
 
+// Route handler me seedha:  res = nova::view("home", {{"title", "Nova"}});
+Http::Response view(const std::string& name, const Json& data = Json::object());
+
 } // namespace nova

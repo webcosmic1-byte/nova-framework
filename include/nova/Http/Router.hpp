@@ -8,6 +8,7 @@
 
 #include <nova/Http/Request.hpp>
 #include <nova/Http/Response.hpp>
+#include <nova/Json/Json.hpp>
 
 namespace nova {
 
@@ -79,6 +80,9 @@ public:
     Router& options(const std::string& pattern, Handler handler);
     Router& head(const std::string& pattern, Handler handler);
     Router& any(const std::string& pattern, Handler handler);          // har method
+    // seedha view: router.view("/", "home", {{"title", "Nova"}}) -> GET route jo view render karta hai
+    Router& view(const std::string& pattern, const std::string& viewName,
+                 const Json& data = Json::object());
     Router& add(const std::string& method, const std::string& pattern, Handler handler);
     Router& matchMethods(const std::vector<std::string>& methods, const std::string& pattern, Handler handler);
 

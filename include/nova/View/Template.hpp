@@ -75,6 +75,10 @@ public:
     std::string filePath(const std::string& name) const;
     bool exists(const std::string& name) const;
 
+    // ---- @csrf token ----
+    static void setCsrfToken(const std::string& token);
+    static std::string csrfToken();            // default: random UUID v4
+
     // ---- C++ helpers (template ke andar se C++ function) ----
     static void helper(const std::string& name, Helper fn);    // {{ price($x) }} -> aapka lambda
     static bool hasHelper(const std::string& name);

@@ -8,6 +8,7 @@
 #include <cctype>
 
 #include <nova/String/Wildcard.hpp>
+#include <nova/View/View.hpp>
 
 namespace nova {
 
@@ -178,6 +179,13 @@ Router& Router::add(const std::string& method, const std::string& pattern, Handl
     r.middleware = groupMiddleware_;
     routes_.push_back(std::move(r));
     return *this;
+}
+
+Router& Router::view(const std::string& pattern, const std::string& viewName, const Json& data)
+{
+    return get(pattern, [viewName, data](const Http::Request&, Http::Response& res) {
+        res = ::nova::view(viewName, data);
+    });
 }
 
 Router& Router::matchMethods(const std::vector<std::string>& methods, const std::string& pattern,

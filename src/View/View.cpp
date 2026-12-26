@@ -193,4 +193,10 @@ bool View::exists() const
     return engine().exists(name_);
 }
 
+Http::Response view(const std::string& name, const Json& data)
+{
+    View page(name, data);
+    return page.toResponse();
+}
+
 } // namespace nova

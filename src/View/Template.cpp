@@ -5,12 +5,16 @@
 #include <nova/View/Template.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <map>
+#include <set>
 #include <cctype>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
 
 #include <nova/File/FileSystem.hpp>
+#include <nova/Uuid.hpp>
 
 namespace nova {
 
@@ -366,6 +370,58 @@ private:
         }
         const char c = s_[pos_];
 
+        if (c == '[') {
+            // array literal: [a, b] -> Json array;  ['class' => $cond, 'other'] -> Json object
+            ++pos_;
+            std::vector<std::pair<std::string, Json>> entries;   // key khali = positional
+            bool keyed = false;
+            skipSpace(s_, pos_);
+            if (pos_ < s_.size() && s_[pos_] == ']') {
+                ++pos_;
+                return Json::array();
+            }
+            for (;;) {
+                const Json first = parseOr();
+                skipSpace(s_, pos_);
+                if (peek("=>")) {
+                    pos_ += 2;
+                    const Json value = parseOr();
+                    entries.emplace_back(valueToString(first), value);
+                    keyed = true;
+                } else {
+                    entries.emplace_back(std::string(), first);
+                }
+                skipSpace(s_, pos_);
+                if (pos_ < s_.size() && s_[pos_] == ',') {
+                    ++pos_;
+                    skipSpace(s_, pos_);
+                    if (pos_ < s_.size() && s_[pos_] == ']') {
+                        ++pos_;
+                        break;
+                    }
+                    continue;
+                }
+                if (pos_ < s_.size() && s_[pos_] == ']') {
+                    ++pos_;
+                    break;
+                }
+                throw TemplateError("Template: array literal band nahi hua (']' missing)");
+            }
+            if (!keyed) {
+                std::vector<Json> values;
+                values.reserve(entries.size());
+                for (const auto& entry : entries) values.push_back(entry.second);
+                return Json(values);
+            }
+            Json object = Json::object();
+            long long index = 0;
+            for (const auto& entry : entries) {
+                if (entry.first.empty()) object[std::to_string(index++)] = entry.second;
+                else object[entry.first] = entry.second;
+            }
+            return object;
+        }
+
         if (c == '(') {
             ++pos_;
             const Json value = parseOr();
@@ -513,17 +569,71 @@ void execStatement(const std::string& statement, Json& ctx)
 // ---------- AST ----------
 
 struct Node {
-    enum class Kind { Text, Echo, RawEcho, JsonEcho, If, ForEach, For, While, Set, Include };
+    enum class Kind {
+        Text, Echo, RawEcho, JsonEcho, If, ForEach, For, While, Set, Include,
+        Extends, Section, Yield, Parent, Push, Stack, Forelse, Unless, Isset, EmptyDir,
+        Switch, Break, Continue, Php, Verbatim, Once, HasSection, SectionMissing,
+        ClassAttr, StyleAttr, AttrFlag, Dump, Method, Csrf, ErrorDir, Each
+    };
     Kind kind = Kind::Text;
     std::string text;                        // Text content / expression
-    std::vector<std::string> conditions;     // If branches ("" = else)
+    std::string text2;                       // doosra argument (yield default, section value, ...)
+    std::vector<std::string> conditions;     // If branches / args / switch cases
     std::vector<std::vector<Node>> bodies;   // If branches / single body
     std::string varName;                     // ForEach item / For variable
     std::string keyName;                     // ForEach key (optional)
     std::string init;                        // For init statement
-    std::string cond;                        // For / While condition
+    std::string cond;                        // For / While / Unless condition
     std::string step;                        // For step statement
+    int mode = 0;                            // section: 0 normal,1 append,2 overwrite,3 show; push: 0/1; include: 0..4
+    int id = 0;                              // @once ke liye
 };
+
+// "a, b, 'c'" -> {"a", "b", "'c'"} (top-level comma par, quotes/brackets ke andar nahi)
+std::vector<std::string> splitArgs(const std::string& text)
+{
+    std::vector<std::string> out;
+    std::string current;
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote != 0) {
+            current += c;
+            if (c == '\\' && i + 1 < text.size()) {
+                current += text[++i];
+                continue;
+            }
+            if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '\'' || c == '"') {
+            quote = c;
+            current += c;
+            continue;
+        }
+        if (c == '(' || c == '[' || c == '{') {
+            ++depth;
+            current += c;
+            continue;
+        }
+        if (c == ')' || c == ']' || c == '}') {
+            --depth;
+            current += c;
+            continue;
+        }
+        if (c == ',' && depth == 0) {
+            out.push_back(trimCopy(current));
+            current.clear();
+            continue;
+        }
+        current += c;
+    }
+    if (!trimCopy(current).empty() || !out.empty()) out.push_back(trimCopy(current));
+    return out;
+}
+
+std::atomic<int> gOnceId{0};
 
 class TemplateParser {
 public:
@@ -589,6 +699,27 @@ private:
         }
         if (depth != 0) throw TemplateError("Template: directive ka '(' band nahi hua");
         return out;
+    }
+
+    // "($items as $item)" -> text="$items", varName="item", keyName=""
+    static void parseLoopArg(const std::string& arg, Node& node, const std::string& directive)
+    {
+        const std::size_t asPos = arg.find(" as ");
+        if (asPos == std::string::npos) {
+            throw TemplateError("Template: @" + directive + " me 'as' chahiye: @" + directive + "($items as $item)");
+        }
+        node.text = trimCopy(arg.substr(0, asPos));
+        std::string target = trimCopy(arg.substr(asPos + 4));
+        const std::size_t arrow = target.find("=>");
+        if (arrow != std::string::npos) {
+            node.keyName = trimCopy(target.substr(0, arrow));
+            node.varName = trimCopy(target.substr(arrow + 2));
+        } else {
+            node.varName = target;
+        }
+        if (!node.varName.empty() && node.varName[0] == '$') node.varName = node.varName.substr(1);
+        if (!node.keyName.empty() && node.keyName[0] == '$') node.keyName = node.keyName.substr(1);
+        if (node.varName.empty()) throw TemplateError("Template: @" + directive + " me variable ka naam nahi hai");
     }
 
     std::vector<Node> parseBlock(const std::vector<std::string>& stops, std::string& stopOut)
@@ -702,26 +833,27 @@ private:
                 if (word == "foreach") {
                     Node node;
                     node.kind = Node::Kind::ForEach;
-                    const std::size_t asPos = arg.find(" as ");
-                    if (asPos == std::string::npos) {
-                        throw TemplateError("Template: @foreach me 'as' chahiye: @foreach($items as $item)");
-                    }
-                    node.text = trimCopy(arg.substr(0, asPos));
-                    std::string target = trimCopy(arg.substr(asPos + 4));
-                    const std::size_t arrow = target.find("=>");
-                    if (arrow != std::string::npos) {
-                        node.keyName = trimCopy(target.substr(0, arrow));
-                        node.varName = trimCopy(target.substr(arrow + 2));
-                    } else {
-                        node.varName = target;
-                    }
-                    if (!node.varName.empty() && node.varName[0] == '$') node.varName = node.varName.substr(1);
-                    if (!node.keyName.empty() && node.keyName[0] == '$') node.keyName = node.keyName.substr(1);
-                    if (node.varName.empty()) throw TemplateError("Template: @foreach me variable ka naam nahi hai");
-
+                    parseLoopArg(arg, node, "foreach");
                     std::string stop;
                     node.bodies.push_back(parseBlock({"endforeach"}, stop));
                     if (stop != "endforeach") throw TemplateError("Template: @foreach band nahi hua (@endforeach missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "forelse") {
+                    Node node;
+                    node.kind = Node::Kind::Forelse;
+                    parseLoopArg(arg, node, "forelse");
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"empty", "endforelse"}, stop));
+                    if (stop == "empty") {
+                        std::string endStop;
+                        node.bodies.push_back(parseBlock({"endforelse"}, endStop));
+                        if (endStop != "endforelse") throw TemplateError("Template: @forelse band nahi hua (@endforelse missing)");
+                    } else if (stop != "endforelse") {
+                        throw TemplateError("Template: @forelse band nahi hua (@endforelse missing)");
+                    }
                     nodes.push_back(std::move(node));
                     continue;
                 }
@@ -763,18 +895,286 @@ private:
                     continue;
                 }
 
-                if (word == "include") {
+                if (word == "json") {
                     Node node;
-                    node.kind = Node::Kind::Include;
+                    node.kind = Node::Kind::JsonEcho;
                     node.text = arg;
                     nodes.push_back(std::move(node));
                     continue;
                 }
 
-                if (word == "json") {
+                // ---------------- Blade: layouts ----------------
+
+                if (word == "extends") {
                     Node node;
-                    node.kind = Node::Kind::JsonEcho;
+                    node.kind = Node::Kind::Extends;
                     node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "section") {
+                    const std::vector<std::string> parts = splitArgs(arg);
+                    Node node;
+                    node.kind = Node::Kind::Section;
+                    node.text = parts.empty() ? "" : parts[0];
+                    if (parts.size() > 1) {
+                        node.text2 = parts[1];          // @section('name', 'value')
+                        nodes.push_back(std::move(node));
+                        continue;
+                    }
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"endsection", "stop", "show", "append", "overwrite"}, stop));
+                    if (stop == "append") node.mode = 1;
+                    else if (stop == "overwrite") node.mode = 2;
+                    else if (stop == "show") node.mode = 3;
+                    else if (stop != "endsection" && stop != "stop") {
+                        throw TemplateError("Template: @section band nahi hua (@endsection / @show missing)");
+                    }
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "yield") {
+                    const std::vector<std::string> parts = splitArgs(arg);
+                    Node node;
+                    node.kind = Node::Kind::Yield;
+                    node.text = parts.empty() ? "" : parts[0];
+                    if (parts.size() > 1) node.text2 = parts[1];
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "parent") {
+                    Node node;
+                    node.kind = Node::Kind::Parent;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "push" || word == "prepend") {
+                    Node node;
+                    node.kind = Node::Kind::Push;
+                    node.text = arg;
+                    node.mode = (word == "prepend") ? 1 : 0;
+                    const std::string endWord = (word == "prepend") ? "endprepend" : "endpush";
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({endWord}, stop));
+                    if (stop != endWord) throw TemplateError("Template: @" + word + " band nahi hua (@" + endWord + " missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "stack") {
+                    Node node;
+                    node.kind = Node::Kind::Stack;
+                    node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // ---------------- Blade: conditions ----------------
+
+                if (word == "unless") {
+                    Node node;
+                    node.kind = Node::Kind::Unless;
+                    node.cond = arg;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"else", "endunless"}, stop));
+                    if (stop == "else") {
+                        std::string endStop;
+                        node.bodies.push_back(parseBlock({"endunless"}, endStop));
+                        stop = endStop;
+                    }
+                    if (stop != "endunless") throw TemplateError("Template: @unless band nahi hua (@endunless missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "isset") {
+                    Node node;
+                    node.kind = Node::Kind::Isset;
+                    node.text = arg;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"endisset"}, stop));
+                    if (stop != "endisset") throw TemplateError("Template: @isset band nahi hua (@endisset missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "empty") {
+                    Node node;
+                    node.kind = Node::Kind::EmptyDir;
+                    node.text = arg;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"else", "endempty"}, stop));
+                    if (stop == "else") {
+                        std::string endStop;
+                        node.bodies.push_back(parseBlock({"endempty"}, endStop));
+                        stop = endStop;
+                    }
+                    if (stop != "endempty") throw TemplateError("Template: @empty band nahi hua (@endempty missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "hasSection" || word == "sectionMissing") {
+                    Node node;
+                    node.kind = (word == "hasSection") ? Node::Kind::HasSection : Node::Kind::SectionMissing;
+                    node.text = arg;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"else", "endif"}, stop));
+                    if (stop == "else") {
+                        std::string endStop;
+                        node.bodies.push_back(parseBlock({"endif"}, endStop));
+                        stop = endStop;
+                    }
+                    if (stop != "endif") throw TemplateError("Template: @" + word + " band nahi hua (@endif missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "switch") {
+                    Node node;
+                    node.kind = Node::Kind::Switch;
+                    node.text = arg;
+                    std::string stop;
+                    (void)parseBlock({"case", "default", "endswitch"}, stop);   // pehle case se pehle ka text ignore
+                    while (stop == "case") {
+                        node.conditions.push_back(lastArg_);
+                        std::string nextStop;
+                        node.bodies.push_back(parseBlock({"case", "default", "endswitch"}, nextStop));
+                        stop = nextStop;
+                    }
+                    if (stop == "default") {
+                        node.conditions.push_back("");
+                        std::string endStop;
+                        node.bodies.push_back(parseBlock({"endswitch"}, endStop));
+                        stop = endStop;
+                    }
+                    if (stop != "endswitch") throw TemplateError("Template: @switch band nahi hua (@endswitch missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "break" || word == "continue") {
+                    Node node;
+                    node.kind = (word == "break") ? Node::Kind::Break : Node::Kind::Continue;
+                    node.text = arg;                     // optional condition: @break($i == 3)
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "php") {
+                    Node node;
+                    node.kind = Node::Kind::Php;
+                    if (!arg.empty()) {                  // @php($x = 1)
+                        node.text = arg;
+                        nodes.push_back(std::move(node));
+                        continue;
+                    }
+                    const std::size_t end = src_.find("@endphp", pos_);
+                    if (end == std::string::npos) throw TemplateError("Template: @php band nahi hua (@endphp missing)");
+                    node.text = src_.substr(pos_, end - pos_);
+                    pos_ = end + 7;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "verbatim") {
+                    const std::size_t end = src_.find("@endverbatim", pos_);
+                    if (end == std::string::npos) throw TemplateError("Template: @verbatim band nahi hua (@endverbatim missing)");
+                    Node node;
+                    node.kind = Node::Kind::Verbatim;
+                    node.text = src_.substr(pos_, end - pos_);
+                    pos_ = end + 12;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "once") {
+                    Node node;
+                    node.kind = Node::Kind::Once;
+                    node.id = ++gOnceId;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"endonce"}, stop));
+                    if (stop != "endonce") throw TemplateError("Template: @once band nahi hua (@endonce missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "error") {
+                    Node node;
+                    node.kind = Node::Kind::ErrorDir;
+                    node.text = arg;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({"enderror"}, stop));
+                    if (stop != "enderror") throw TemplateError("Template: @error band nahi hua (@enderror missing)");
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // ---------------- Blade: helpers ----------------
+
+                if (word == "class" || word == "style") {
+                    Node node;
+                    node.kind = (word == "class") ? Node::Kind::ClassAttr : Node::Kind::StyleAttr;
+                    node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "checked" || word == "selected" || word == "disabled" ||
+                    word == "readonly" || word == "required") {
+                    Node node;
+                    node.kind = Node::Kind::AttrFlag;
+                    node.text = arg;
+                    node.text2 = word;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "dump") {
+                    Node node;
+                    node.kind = Node::Kind::Dump;
+                    node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "method") {
+                    Node node;
+                    node.kind = Node::Kind::Method;
+                    node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "csrf") {
+                    Node node;
+                    node.kind = Node::Kind::Csrf;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "each") {
+                    Node node;
+                    node.kind = Node::Kind::Each;
+                    node.conditions = splitArgs(arg);
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                if (word == "include" || word == "includeWhen" || word == "includeUnless" ||
+                    word == "includeIf" || word == "includeFirst") {
+                    Node node;
+                    node.kind = Node::Kind::Include;
+                    node.conditions = splitArgs(arg);
+                    if (word == "includeWhen") node.mode = 1;
+                    else if (word == "includeUnless") node.mode = 2;
+                    else if (word == "includeIf") node.mode = 3;
+                    else if (word == "includeFirst") node.mode = 4;
+                    else node.mode = 0;
                     nodes.push_back(std::move(node));
                     continue;
                 }
@@ -810,6 +1210,32 @@ std::string escapeHtml(const std::string& text)
     return out;
 }
 
+void replaceAll(std::string& text, const std::string& from, const std::string& to)
+{
+    if (from.empty()) return;
+    std::size_t pos = 0;
+    while ((pos = text.find(from, pos)) != std::string::npos) {
+        text.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+}
+
+// @parent ka placeholder — @show / @yield par asli content se badal jata hai
+const char* const kParentMarker = "\x01NOVA_PARENT\x01";
+
+// ek render ke dauraan ek hi state (sections, stacks, @extends) sab nested render me share hoti hai
+struct RenderState {
+    std::map<std::string, std::string> sections;
+    std::map<std::string, std::vector<std::string>> stacks;
+    std::string extendsName;
+    std::set<int> onceDone;
+};
+
+thread_local RenderState* gState = nullptr;
+
+struct BreakSignal {};
+struct ContinueSignal {};
+
 void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                  const Template& tpl, int depth);
 
@@ -819,9 +1245,80 @@ void renderBody(const std::vector<Node>& body, Json& ctx, std::string& out,
     renderNodes(body, ctx, out, tpl, depth);
 }
 
+// @php ... @endphp ke liye: ';' se alag kiye statements
+void execStatements(const std::string& code, Json& ctx)
+{
+    std::string current;
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        const char c = code[i];
+        if (quote != 0) {
+            current += c;
+            if (c == '\\' && i + 1 < code.size()) {
+                current += code[++i];
+                continue;
+            }
+            if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '\'' || c == '"') {
+            quote = c;
+            current += c;
+            continue;
+        }
+        if (c == '(' || c == '[') {
+            ++depth;
+            current += c;
+            continue;
+        }
+        if (c == ')' || c == ']') {
+            --depth;
+            current += c;
+            continue;
+        }
+        if (c == ';' && depth == 0) {
+            if (!trimCopy(current).empty()) execStatement(current, ctx);
+            current.clear();
+            continue;
+        }
+        current += c;
+    }
+    if (!trimCopy(current).empty()) execStatement(current, ctx);
+}
+
+std::string classAttrValue(const Json& spec, const std::string& separator)
+{
+    std::string value;
+    auto add = [&value, &separator](const std::string& piece) {
+        if (piece.empty()) return;
+        if (!value.empty()) value += separator;
+        value += piece;
+    };
+    if (spec.isObject()) {
+        for (const auto& item : spec.items()) {
+            bool numericKey = !item.first.empty();
+            for (char c : item.first) {
+                if (!std::isdigit(static_cast<unsigned char>(c))) {
+                    numericKey = false;
+                    break;
+                }
+            }
+            if (numericKey) add(valueToString(item.second));
+            else if (truthy(item.second)) add(item.first);
+        }
+    } else if (spec.isArray()) {
+        for (const auto& item : spec.getArray()) add(valueToString(item));
+    } else if (spec.isString()) {
+        add(spec.asString());
+    }
+    return value;
+}
+
 void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                  const Template& tpl, int depth)
 {
+    RenderState& state = *gState;
     for (const Node& node : nodes) {
         switch (node.kind) {
             case Node::Kind::Text:
@@ -847,7 +1344,8 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 }
                 break;
             }
-            case Node::Kind::ForEach: {
+            case Node::Kind::ForEach:
+            case Node::Kind::Forelse: {
                 const Json collection = evaluateExpression(node.text, ctx);
                 const bool hadVar = ctx.contains(node.varName);
                 const Json oldVar = hadVar ? ctx[node.varName] : Json();
@@ -855,6 +1353,9 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 const Json oldKey = hadKey ? ctx[node.keyName] : Json();
                 const bool hadLoop = ctx.contains("loop");
                 const Json oldLoop = hadLoop ? ctx["loop"] : Json();
+
+                std::size_t visited = 0;
+                bool stopLoop = false;
 
                 if (collection.isArray()) {
                     const std::size_t total = collection.size();
@@ -868,7 +1369,15 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                         loop["count"] = static_cast<long long>(total);
                         ctx["loop"] = loop;
                         if (!node.keyName.empty()) ctx[node.keyName] = static_cast<long long>(i);
-                        renderBody(node.bodies[0], ctx, out, tpl, depth);
+                        ++visited;
+                        try {
+                            renderBody(node.bodies[0], ctx, out, tpl, depth);
+                        } catch (const ContinueSignal&) {
+                            continue;
+                        } catch (const BreakSignal&) {
+                            stopLoop = true;
+                            break;
+                        }
                     }
                 } else if (collection.isObject()) {
                     const auto items = collection.items();
@@ -887,8 +1396,21 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                         loop["last"] = (i + 1 == total);
                         loop["count"] = static_cast<long long>(total);
                         ctx["loop"] = loop;
-                        renderBody(node.bodies[0], ctx, out, tpl, depth);
+                        ++visited;
+                        try {
+                            renderBody(node.bodies[0], ctx, out, tpl, depth);
+                        } catch (const ContinueSignal&) {
+                            continue;
+                        } catch (const BreakSignal&) {
+                            stopLoop = true;
+                            break;
+                        }
                     }
+                }
+                (void)stopLoop;
+
+                if (visited == 0 && node.kind == Node::Kind::Forelse && node.bodies.size() > 1) {
+                    renderBody(node.bodies[1], ctx, out, tpl, depth);
                 }
 
                 if (hadVar) ctx[node.varName] = oldVar; else ctx.erase(node.varName);
@@ -903,7 +1425,14 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 int guard = 0;
                 while (truthy(evaluateExpression(node.cond, ctx))) {
                     if (++guard > 100000) throw TemplateError("Template: @for bahut lamba chal raha hai (infinite loop?)");
-                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                    try {
+                        renderBody(node.bodies[0], ctx, out, tpl, depth);
+                    } catch (const ContinueSignal&) {
+                        execStatement(node.step, ctx);
+                        continue;
+                    } catch (const BreakSignal&) {
+                        break;
+                    }
                     execStatement(node.step, ctx);
                 }
                 break;
@@ -912,16 +1441,273 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 int guard = 0;
                 while (truthy(evaluateExpression(node.cond, ctx))) {
                     if (++guard > 100000) throw TemplateError("Template: @while bahut lamba chal raha hai (infinite loop?)");
-                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                    try {
+                        renderBody(node.bodies[0], ctx, out, tpl, depth);
+                    } catch (const ContinueSignal&) {
+                        continue;
+                    } catch (const BreakSignal&) {
+                        break;
+                    }
                 }
                 break;
             }
             case Node::Kind::Set:
                 execStatement(node.text, ctx);
                 break;
-            case Node::Kind::Include: {
+            case Node::Kind::Unless: {
+                if (!truthy(evaluateExpression(node.cond, ctx))) {
+                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                } else if (node.bodies.size() > 1) {
+                    renderBody(node.bodies[1], ctx, out, tpl, depth);
+                }
+                break;
+            }
+            case Node::Kind::Isset: {
+                if (!evaluateExpression(node.text, ctx).isNull()) {
+                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                }
+                break;
+            }
+            case Node::Kind::EmptyDir: {
+                if (!truthy(evaluateExpression(node.text, ctx))) {
+                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                } else if (node.bodies.size() > 1) {
+                    renderBody(node.bodies[1], ctx, out, tpl, depth);
+                }
+                break;
+            }
+            case Node::Kind::HasSection:
+            case Node::Kind::SectionMissing: {
                 const std::string name = valueToString(evaluateExpression(node.text, ctx));
-                out += tpl.renderNamed(name, ctx);
+                const auto it = state.sections.find(name);
+                const bool exists = it != state.sections.end() && !it->second.empty();
+                const bool want = (node.kind == Node::Kind::HasSection) ? exists : !exists;
+                if (want) {
+                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                } else if (node.bodies.size() > 1) {
+                    renderBody(node.bodies[1], ctx, out, tpl, depth);
+                }
+                break;
+            }
+            case Node::Kind::Switch: {
+                const Json value = evaluateExpression(node.text, ctx);
+                int chosen = -1;
+                for (std::size_t i = 0; i < node.conditions.size(); ++i) {
+                    if (node.conditions[i].empty()) continue;
+                    if (evaluateExpression(node.conditions[i], ctx) == value) {
+                        chosen = static_cast<int>(i);
+                        break;
+                    }
+                }
+                if (chosen < 0) {
+                    for (std::size_t i = 0; i < node.conditions.size(); ++i) {
+                        if (node.conditions[i].empty()) {
+                            chosen = static_cast<int>(i);
+                            break;
+                        }
+                    }
+                }
+                if (chosen >= 0) {
+                    try {
+                        renderBody(node.bodies[static_cast<std::size_t>(chosen)], ctx, out, tpl, depth);
+                    } catch (const BreakSignal&) {
+                        // @break = switch khatam
+                    }
+                }
+                break;
+            }
+            case Node::Kind::Break: {
+                if (node.text.empty() || truthy(evaluateExpression(node.text, ctx))) throw BreakSignal();
+                break;
+            }
+            case Node::Kind::Continue: {
+                if (node.text.empty() || truthy(evaluateExpression(node.text, ctx))) throw ContinueSignal();
+                break;
+            }
+            case Node::Kind::Php:
+                execStatements(node.text, ctx);
+                break;
+            case Node::Kind::Verbatim:
+                out += node.text;
+                break;
+            case Node::Kind::Once: {
+                if (state.onceDone.insert(node.id).second) {
+                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                }
+                break;
+            }
+            case Node::Kind::Extends:
+                state.extendsName = valueToString(evaluateExpression(node.text, ctx));
+                break;
+            case Node::Kind::Section: {
+                const std::string name = valueToString(evaluateExpression(node.text, ctx));
+                if (!node.text2.empty()) {
+                    state.sections[name] = valueToString(evaluateExpression(node.text2, ctx));
+                    break;
+                }
+                std::string body;
+                renderBody(node.bodies[0], ctx, body, tpl, depth);
+                if (node.mode == 1) {
+                    state.sections[name] += body;                  // @append
+                } else if (node.mode == 2) {
+                    state.sections[name] = body;                   // @overwrite
+                } else if (node.mode == 3) {                       // @show (layout)
+                    const auto it = state.sections.find(name);
+                    if (it != state.sections.end() && !it->second.empty()) {
+                        std::string merged = it->second;
+                        replaceAll(merged, kParentMarker, body);
+                        replaceAll(merged, kParentMarker, "");
+                        state.sections[name] = merged;
+                        out += merged;
+                    } else {
+                        state.sections[name] = body;
+                        out += body;
+                    }
+                } else {                                           // @section ... @endsection
+                    state.sections[name] = body;
+                }
+                break;
+            }
+            case Node::Kind::Yield: {
+                const std::string name = valueToString(evaluateExpression(node.text, ctx));
+                const auto it = state.sections.find(name);
+                if (it != state.sections.end() && !it->second.empty()) {
+                    std::string value = it->second;
+                    replaceAll(value, kParentMarker, "");
+                    out += value;
+                } else if (!node.text2.empty()) {
+                    out += valueToString(evaluateExpression(node.text2, ctx));
+                }
+                break;
+            }
+            case Node::Kind::Parent:
+                out += kParentMarker;
+                break;
+            case Node::Kind::Push: {
+                const std::string name = valueToString(evaluateExpression(node.text, ctx));
+                std::string body;
+                renderBody(node.bodies[0], ctx, body, tpl, depth);
+                auto& pieces = state.stacks[name];
+                if (node.mode == 1) pieces.insert(pieces.begin(), body);   // @prepend
+                else pieces.push_back(body);                              // @push
+                break;
+            }
+            case Node::Kind::Stack: {
+                const std::string name = valueToString(evaluateExpression(node.text, ctx));
+                const auto it = state.stacks.find(name);
+                if (it != state.stacks.end()) {
+                    for (const std::string& piece : it->second) out += piece;
+                }
+                break;
+            }
+            case Node::Kind::ClassAttr:
+            case Node::Kind::StyleAttr: {
+                const bool isClass = (node.kind == Node::Kind::ClassAttr);
+                const std::string value = classAttrValue(evaluateExpression(node.text, ctx), isClass ? " " : "; ");
+                out += (isClass ? "class=\"" : "style=\"");
+                out += escapeHtml(value);
+                out += "\"";
+                break;
+            }
+            case Node::Kind::AttrFlag: {
+                if (truthy(evaluateExpression(node.text, ctx))) out += node.text2;
+                break;
+            }
+            case Node::Kind::Dump: {
+                out += evaluateExpression(node.text, ctx).dump();
+                break;
+            }
+            case Node::Kind::Method: {
+                const std::string method = valueToString(evaluateExpression(node.text, ctx));
+                out += "<input type=\"hidden\" name=\"_method\" value=\"" + escapeHtml(method) + "\">";
+                break;
+            }
+            case Node::Kind::Csrf: {
+                out += "<input type=\"hidden\" name=\"_token\" value=\"" + escapeHtml(Template::csrfToken()) + "\">";
+                break;
+            }
+            case Node::Kind::ErrorDir: {
+                const std::string field = valueToString(evaluateExpression(node.text, ctx));
+                const Json errors = ctx["errors"];
+                if (errors.isObject() && errors.contains(field)) {
+                    const Json errorValue = errors[field];
+                    const std::string message = errorValue.isString() ? errorValue.asString() : valueToString(errorValue);
+                    const bool hadMessage = ctx.contains("message");
+                    const Json oldMessage = hadMessage ? ctx["message"] : Json();
+                    ctx["message"] = message;
+                    renderBody(node.bodies[0], ctx, out, tpl, depth);
+                    if (hadMessage) ctx["message"] = oldMessage; else ctx.erase("message");
+                }
+                break;
+            }
+            case Node::Kind::Each: {
+                const auto& args = node.conditions;
+                if (args.size() < 3) throw TemplateError("Template: @each('view', $items, 'item', 'empty') chahiye");
+                const std::string viewName = valueToString(evaluateExpression(args[0], ctx));
+                const Json items = evaluateExpression(args[1], ctx);
+                std::string itemVar = valueToString(evaluateExpression(args[2], ctx));
+                if (!itemVar.empty() && itemVar[0] == '$') itemVar = itemVar.substr(1);
+                const std::vector<Json> list = items.isArray() ? items.getArray() : std::vector<Json>{};
+                if (list.empty()) {
+                    if (args.size() > 3) {
+                        out += tpl.renderNamed(valueToString(evaluateExpression(args[3], ctx)), ctx);
+                    }
+                    break;
+                }
+                const bool had = ctx.contains(itemVar);
+                const Json old = had ? ctx[itemVar] : Json();
+                for (const Json& item : list) {
+                    ctx[itemVar] = item;
+                    out += tpl.renderNamed(viewName, ctx);
+                }
+                if (had) ctx[itemVar] = old; else ctx.erase(itemVar);
+                break;
+            }
+            case Node::Kind::Include: {
+                const auto& args = node.conditions;
+                bool shouldRender = true;
+                std::string viewName;
+                std::string dataExpr;
+                if (node.mode == 0) {                      // @include('view', data?)
+                    if (!args.empty()) viewName = valueToString(evaluateExpression(args[0], ctx));
+                    if (args.size() > 1) dataExpr = args[1];
+                } else if (node.mode == 1) {               // @includeWhen(cond, 'view', data?)
+                    shouldRender = args.size() > 1 && truthy(evaluateExpression(args[0], ctx));
+                    if (args.size() > 1) viewName = valueToString(evaluateExpression(args[1], ctx));
+                    if (args.size() > 2) dataExpr = args[2];
+                } else if (node.mode == 2) {               // @includeUnless(cond, 'view', data?)
+                    shouldRender = args.size() > 1 && !truthy(evaluateExpression(args[0], ctx));
+                    if (args.size() > 1) viewName = valueToString(evaluateExpression(args[1], ctx));
+                    if (args.size() > 2) dataExpr = args[2];
+                } else if (node.mode == 3) {               // @includeIf('view', data?)
+                    if (!args.empty()) viewName = valueToString(evaluateExpression(args[0], ctx));
+                    if (args.size() > 1) dataExpr = args[1];
+                    shouldRender = !viewName.empty() && tpl.exists(viewName);
+                } else if (node.mode == 4) {               // @includeFirst(['a', 'b'], data?)
+                    if (!args.empty()) {
+                        const Json list = evaluateExpression(args[0], ctx);
+                        if (list.isArray()) {
+                            for (const Json& item : list.getArray()) {
+                                const std::string candidate = valueToString(item);
+                                if (tpl.exists(candidate)) {
+                                    viewName = candidate;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (args.size() > 1) dataExpr = args[1];
+                    shouldRender = !viewName.empty();
+                }
+                if (!shouldRender || viewName.empty()) break;
+                Json merged = ctx;
+                if (!dataExpr.empty()) {
+                    const Json extra = evaluateExpression(dataExpr, ctx);
+                    if (extra.isObject()) {
+                        for (const auto& item : extra.items()) merged[item.first] = item.second;
+                    }
+                }
+                out += tpl.renderNamed(viewName, merged);
                 break;
             }
         }
@@ -1023,7 +1809,30 @@ std::string Template::render(const std::string& source, const Json& data) const
 
     Json ctx = data.isObject() ? data : Json::object();
     std::string out;
-    renderNodes(nodes, ctx, out, *this, 0);
+
+    RenderState localState;
+    RenderState* previous = gState;
+    const bool topLevel = (gState == nullptr);
+    if (topLevel) gState = &localState;
+
+    try {
+        renderNodes(nodes, ctx, out, *this, 0);
+
+        if (topLevel) {
+            // @extends('layout') -> child ke sections state me hain, ab layout render karo
+            int guard = 0;
+            while (!localState.extendsName.empty()) {
+                const std::string layoutName = localState.extendsName;
+                localState.extendsName.clear();
+                if (++guard > 16) throw TemplateError("Template: @extends bahut gehra ho gaya (loop?)");
+                out = renderNamed(layoutName, data);
+            }
+        }
+    } catch (...) {
+        gState = previous;
+        throw;
+    }
+    gState = previous;
     return out;
 }
 
@@ -1039,6 +1848,31 @@ std::string Template::renderNamed(const std::string& name, const Json& data) con
 {
     IncludeDepthGuard guard;
     return renderFile(filePath(name), data);
+}
+
+// ============================================================
+//  CSRF token (@csrf directive)
+// ============================================================
+
+namespace {
+std::string& csrfTokenStorage()
+{
+    static std::string token;
+    return token;
+}
+} // namespace
+
+void Template::setCsrfToken(const std::string& token)
+{
+    csrfTokenStorage() = token;
+}
+
+std::string Template::csrfToken()
+{
+    if (csrfTokenStorage().empty()) {
+        csrfTokenStorage() = Uuid::v4().toString();
+    }
+    return csrfTokenStorage();
 }
 
 // ============================================================

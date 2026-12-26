@@ -33,8 +33,16 @@ const std::set<std::string>& templateDirectives()
 {
     static const std::set<std::string> names = {
         "if", "elseif", "else", "endif", "unless", "endunless",
-        "foreach", "endforeach", "for", "endfor", "while", "endwhile",
-        "set", "include", "json"
+        "foreach", "endforeach", "forelse", "empty", "endforelse",
+        "for", "endfor", "while", "endwhile",
+        "set", "include", "json",
+        "extends", "section", "endsection", "show", "stop", "append", "overwrite",
+        "yield", "parent", "push", "endpush", "prepend", "endprepend", "stack",
+        "isset", "endisset", "endempty", "switch", "case", "default", "endswitch",
+        "break", "continue", "php", "endphp", "verbatim", "endverbatim", "once", "endonce",
+        "hasSection", "sectionMissing", "class", "style", "checked", "selected",
+        "disabled", "readonly", "required", "dump", "method", "csrf", "error", "enderror",
+        "each", "includeWhen", "includeUnless", "includeIf", "includeFirst"
     };
     return names;
 }
