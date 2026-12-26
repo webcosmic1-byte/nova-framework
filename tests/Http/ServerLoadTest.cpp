@@ -5,8 +5,10 @@
 
 #include <nova/Http/Server.hpp>
 
+#include <chrono>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -241,6 +243,10 @@ int main()
 
     checkBool("requestCount >= 2000", server.requestCount() >= 2000, true);
     checkBool("connectionCount >= 2000", server.connectionCount() >= 2000, true);
+    // Server connection ko async band karta hai: thoda grace period do
+    for (int i = 0; i < 200 && server.activeConnections() != 0; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
     checkBool("activeConnections back to 0", server.activeConnections() == 0, true);
 
     server.stop();

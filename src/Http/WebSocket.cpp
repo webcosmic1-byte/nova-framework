@@ -5,6 +5,7 @@
 #include <nova/Http/WebSocket.hpp>
 
 #include <cstring>
+#include <random>
 
 #include "WebSocketInternal.hpp"
 
@@ -149,10 +150,41 @@ const char* WebSocket::guid()
 
 bool WebSocket::isUpgradeRequest(const Http::Request& request)
 {
+    if (!request.isGet()) return false;
     const std::string upgrade = lowerCopy(request.header("Upgrade"));
-    if (upgrade.find("websocket") == std::string::npos) return false;
+    // "websocket" ek token hona chahiye, "notwebsocket" jaisa substring nahi
+    bool hasToken = false;
+    std::size_t pos = 0;
+    while ((pos = upgrade.find("websocket", pos)) != std::string::npos) {
+        const std::size_t end = pos + 9;
+        const bool leftOk = (pos == 0) || upgrade[pos - 1] == ',' || upgrade[pos - 1] == ' ' || upgrade[pos - 1] == '\t';
+        const bool rightOk = (end >= upgrade.size()) || upgrade[end] == ',' || upgrade[end] == ' ' || upgrade[end] == '\t';
+        if (leftOk && rightOk) { hasToken = true; break; }
+        pos = end;
+    }
+    if (!hasToken) return false;
     if (!headerHasToken(request.header("Connection"), "upgrade")) return false;
     if (request.header("Sec-WebSocket-Key").empty()) return false;
+    return true;
+}
+
+bool WebSocket::isValidKey(const std::string& key)
+{
+    // base64 of 16 bytes -> 24 chars, "==" par khatam
+    if (key.size() != 24 || key[22] != '=' || key[23] != '=') return false;
+    for (std::size_t i = 0; i < 22; ++i) {
+        const char c = key[i];
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                     || c == '+' || c == '/';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool WebSocket::isValidCloseCode(int code)
+{
+    if (code < 1000 || code > 4999) return false;
+    if (code == 1004 || code == 1005 || code == 1006 || code == 1015) return false;
     return true;
 }
 
@@ -189,7 +221,12 @@ std::string WebSocket::buildFrame(WebSocketOpcode opcode, const std::string& pay
     }
 
     if (mask) {
-        const std::uint8_t maskKey[4] = {0x37, 0xFA, 0x21, 0x3D};
+        // RFC 6455 section 5.3: mask key unpredictable (random) hona chahiye.
+        // Pehle fixed key (0x37,0xFA,0x21,0x3D) thi -> masking guess ho jati thi.
+        static thread_local std::mt19937 rng(std::random_device{}());
+        std::uniform_int_distribution<int> dist(0, 255);
+        std::uint8_t maskKey[4];
+        for (int i = 0; i < 4; ++i) maskKey[i] = static_cast<std::uint8_t>(dist(rng));
         out.append(reinterpret_cast<const char*>(maskKey), 4);
         for (std::size_t i = 0; i < payload.size(); ++i) {
             out.push_back(static_cast<char>(static_cast<std::uint8_t>(payload[i]) ^ maskKey[i % 4]));
@@ -200,17 +237,33 @@ std::string WebSocket::buildFrame(WebSocketOpcode opcode, const std::string& pay
     return out;
 }
 
-bool WebSocket::parseFrame(const std::string& buffer, WebSocketFrame& out, std::size_t& consumed)
+bool WebSocket::parseFrame(const std::string& buffer, WebSocketFrame& out, std::size_t& consumed,
+                           bool* protocolError)
 {
     consumed = 0;
+    if (protocolError != nullptr) *protocolError = false;
     if (buffer.size() < 2) return false;
 
     const std::uint8_t b0 = static_cast<std::uint8_t>(buffer[0]);
     const std::uint8_t b1 = static_cast<std::uint8_t>(buffer[1]);
 
+    // RSV1..3 bits 0 hone chahiye (koi extension use nahi hota)
+    if ((b0 & 0x70) != 0) {
+        if (protocolError != nullptr) *protocolError = true;
+        return false;
+    }
+
+    const std::uint8_t rawOpcode = static_cast<std::uint8_t>(b0 & 0x0F);
+    const bool validOpcode = rawOpcode == 0x0 || rawOpcode == 0x1 || rawOpcode == 0x2
+                          || rawOpcode == 0x8 || rawOpcode == 0x9 || rawOpcode == 0xA;
+    if (!validOpcode) {
+        if (protocolError != nullptr) *protocolError = true;
+        return false;
+    }
+
     WebSocketFrame frame;
     frame.fin = (b0 & 0x80) != 0;
-    frame.opcode = static_cast<WebSocketOpcode>(b0 & 0x0F);
+    frame.opcode = static_cast<WebSocketOpcode>(rawOpcode);
     frame.masked = (b1 & 0x80) != 0;
 
     std::uint64_t payloadLen = static_cast<std::uint64_t>(b1 & 0x7F);
@@ -228,6 +281,17 @@ bool WebSocket::parseFrame(const std::string& buffer, WebSocketFrame& out, std::
             payloadLen = (payloadLen << 8) | static_cast<std::uint64_t>(static_cast<std::uint8_t>(buffer[pos + static_cast<std::size_t>(i)]));
         }
         pos += 8;
+        if ((payloadLen & 0x8000000000000000ULL) != 0) {   // MSB must be 0
+            if (protocolError != nullptr) *protocolError = true;
+            return false;
+        }
+    }
+
+    // Control frames (opcode >= 8): FIN = 1 aur payload <= 125
+    const bool isControl = (rawOpcode & 0x08) != 0;
+    if (isControl && (!frame.fin || payloadLen > 125)) {
+        if (protocolError != nullptr) *protocolError = true;
+        return false;
     }
 
     std::uint8_t maskKey[4] = {0, 0, 0, 0};

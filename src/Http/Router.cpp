@@ -75,7 +75,8 @@ bool matchSegments(const std::vector<std::string>& pat, std::size_t pi,
         parseParamToken(token, name, kind);
 
         if (kind == '*') {
-            // baaki ka poora path (khali bhi ho sakta hai)
+            // baaki ka poora path (khali bhi ho sakta hai) — ye catch-all sirf last token ho sakta hai
+            if (pi + 1 != pat.size()) return false;
             std::string rest;
             for (std::size_t i = si; i < seg.size(); ++i) {
                 if (!rest.empty()) rest += '/';
@@ -101,8 +102,8 @@ bool matchSegments(const std::vector<std::string>& pat, std::size_t pi,
     }
 
     if (token == "*") {
-        // glob: baaki ka poora path match (khali bhi)
-        return true;
+        // glob: baaki ka poora path match (khali bhi) — sirf last token
+        return pi + 1 == pat.size();
     }
 
     if (si >= seg.size()) return false;
@@ -365,7 +366,17 @@ bool Router::dispatch(Http::Request& request, Http::Response& response) const
         if (it == namedMiddleware_.end() || !it->second) continue;
         if (!it->second(request, response)) return true;
     }
+
+    // Middleware ne response par jo headers lagaye (jaise CORS), wo handler ke baad
+    // bhi bane rahein — handler ne `res = Api::ok(...)` se response replace kiya ho
+    // to bhi (Laravel jaisa behaviour).
+    const std::map<std::string, std::string> middlewareHeaders = response.headers();
+
     if (r.handler) r.handler(request, response);
+
+    for (const auto& h : middlewareHeaders) {
+        if (!response.hasHeader(h.first)) response.setHeader(h.first, h.second);
+    }
     return true;
 }
 

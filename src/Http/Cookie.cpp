@@ -489,16 +489,32 @@ bool Cookie::isPersistent() const
 //  serialisation
 // ============================================================
 
+// Cookie name/value/attribute me CR/LF/semicolon injection se bachao (Set-Cookie splitting)
+namespace {
+std::string cleanCookiePart(const std::string& text, bool stripSemicolon)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc == '\r' || uc == '\n' || uc == 0) continue;
+        if (stripSemicolon && c == ';') continue;
+        out += c;
+    }
+    return out;
+}
+} // namespace
+
 std::string Cookie::toPair() const
 {
-    return name_ + "=" + value_;
+    return cleanCookiePart(name_, true) + "=" + cleanCookiePart(value_, true);
 }
 
 std::string Cookie::toString() const
 {
     std::string out = toPair();
-    if (!domain_.empty()) out += "; Domain=" + domain_;
-    if (hasPath_ && !path_.empty()) out += "; Path=" + path_;
+    if (!domain_.empty()) out += "; Domain=" + cleanCookiePart(domain_, true);
+    if (hasPath_ && !path_.empty()) out += "; Path=" + cleanCookiePart(path_, true);
     if (hasExpires_) out += "; Expires=" + formatEpoch(expires_);
     if (hasMaxAge_) out += "; Max-Age=" + std::to_string(maxAge_);
     if (secure_) out += "; Secure";

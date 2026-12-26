@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -128,6 +129,7 @@ private:
     void closeConn(const std::shared_ptr<Conn>& c);
     void checkTimeouts();
     void queueOutput(const std::shared_ptr<Conn>& c, const std::string& bytes);
+    void rejectRequest(const std::shared_ptr<Conn>& c, int status, const std::string& message);
     bool wantWrite(const Conn& c) const;
     WebSocketHandler* findWsHandler(const std::string& path);
     void setLastError(const std::string& text);
@@ -154,8 +156,10 @@ private:
     std::atomic<int> boundPort_{0};
     std::atomic<std::size_t> requestCount_{0};
     std::atomic<std::size_t> connectionCount_{0};
+    std::atomic<std::size_t> activeConnections_{0};
     std::thread thread_;
     mutable std::string lastError_;
+    mutable std::mutex errorMutex_;
     std::unique_ptr<Loop> loop_;
 };
 

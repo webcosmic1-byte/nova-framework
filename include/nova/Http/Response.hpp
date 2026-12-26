@@ -46,6 +46,7 @@ constexpr int NotFound = 404;
 constexpr int MethodNotAllowed = 405;
 constexpr int NotAcceptable = 406;
 constexpr int Conflict = 409;
+constexpr int UnsupportedMediaType = 415;
 constexpr int Gone = 410;
 constexpr int UnprocessableEntity = 422;
 constexpr int TooManyRequests = 429;

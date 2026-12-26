@@ -25,6 +25,20 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# ---- Third-party: cpp-httplib (HTTP client, private) ----
+# Sirf src/Http/Client.cpp me include hota hai. Public headers me nahi aata,
+# user ko iska include path nahi milta (nlohmann/OpenSSL ki tarah hi chhupa hai).
+FetchContent_Declare(
+        cpp_httplib
+        GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+        GIT_TAG v0.20.1
+        GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(cpp_httplib)
+if (NOT cpp_httplib_POPULATED)
+    FetchContent_Populate(cpp_httplib)
+endif ()
+
 # ---- Library ----
 # Asli framework me GLOB nahi, file ke naam haath se likhte hai.
 # Nayi class banao to yaha ek line badhao, bas.
@@ -61,6 +75,8 @@ add_library(nova
         src/Http/Server.cpp
         src/Http/WebSocket.cpp
         src/Http/Tls.cpp
+        src/Http/Client.cpp
+        src/Api/Api.cpp
         src/View/Template.cpp
         src/View/View.cpp
         src/View/CppTemplate.cpp
@@ -83,6 +99,14 @@ target_compile_definitions(nova PUBLIC
 # nlohmann json: PRIVATE include dir -> only Nova's own sources see it,
 # the users do not get this path (and nlohmann_json stays out of the install export).
 target_include_directories(nova PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
+
+# cpp-httplib (HTTP client): PRIVATE include dir, user ko dikhta nahi
+target_include_directories(nova PRIVATE ${cpp_httplib_SOURCE_DIR})
+
+# Windows: winsock (Server/Client dono use karte hain)
+if (WIN32)
+    target_link_libraries(nova PRIVATE ws2_32)
+endif ()
 
 # ---- Third-party: OpenSSL (HTTPS / TLS) ----
 # nlohmann ki tarah hi: sirf Nova ke andar (src/Http/Tls.cpp) use hota hai,

@@ -106,13 +106,21 @@ public:
     // Sec-WebSocket-Key -> Sec-WebSocket-Accept (SHA-1 + base64)
     static std::string acceptKey(const std::string& key);
 
+    // Sec-WebSocket-Key valid hai? (base64 of 16 bytes = 24 chars, "==" par khatam)
+    static bool isValidKey(const std::string& key);
+
+    // RFC 6455 section 7.4: close code valid range me hai?
+    static bool isValidCloseCode(int code);
+
     // frame -> wire bytes (server bhejta hai to mask = false)
     static std::string buildFrame(WebSocketOpcode opcode, const std::string& payload,
                                   bool fin = true, bool mask = false);
 
     // wire bytes -> frame. false = aur data chahiye (incomplete),
-    // consumed = kitne bytes use hue.
-    static bool parseFrame(const std::string& buffer, WebSocketFrame& out, std::size_t& consumed);
+    // consumed = kitne bytes use hue. protocolError != nullptr: RFC violation par true
+    // (RSV bits, invalid opcode, control frame rules, 64-bit length ka MSB).
+    static bool parseFrame(const std::string& buffer, WebSocketFrame& out, std::size_t& consumed,
+                           bool* protocolError = nullptr);
 };
 
 } // namespace nova

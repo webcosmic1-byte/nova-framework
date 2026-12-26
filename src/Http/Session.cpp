@@ -488,6 +488,8 @@ Session& SessionStore::create()
 
 Session& SessionStore::create(const std::string& id)
 {
+    // Session fixation se bachao: invalid id ho to naya random id banao
+    if (!Session::isValidId(id)) return create();
     Session s(id);
     s.setLifetime(lifetime_);
     auto result = sessions_.emplace(id, std::move(s));

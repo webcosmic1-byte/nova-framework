@@ -74,6 +74,9 @@ const short kPollIn = POLLIN;
 const short kPollOut = POLLOUT;
 #endif
 
+// Ek request ke header block ki max size (64 KB). Isse bada -> 431.
+const std::size_t kMaxHeaderBytes = 64u * 1024u;
+
 std::string lowerCopy(const std::string& text)
 {
     std::string out = text;
@@ -81,24 +84,64 @@ std::string lowerCopy(const std::string& text)
     return out;
 }
 
-// "content-length" header ki value (head text se)
-std::size_t findContentLength(const std::string& head)
+// Header block (request line ke baad) se Content-Length nikalo — RFC 7230 ke hisaab se:
+//   - sirf asli "Content-Length" header line ginti me aati hai (kisi header value ke andar
+//     likha "content-length:" ignore hota hai — pehle wala search smuggling karwata tha)
+//   - do alag-alag Content-Length -> reject (request smuggling)
+//   - value sirf digits, aur overflow se bachao
+//   - Transfer-Encoding (chunked) hum support nahi karte -> reject
+struct HeadInfo {
+    bool ok = true;
+    bool hasTransferEncoding = false;
+    std::size_t contentLength = 0;
+};
+
+HeadInfo parseHeadInfo(const std::string& head)
 {
-    const std::string lower = lowerCopy(head);
-    const std::string key = "content-length:";
-    const std::size_t pos = lower.find(key);
-    if (pos == std::string::npos) return 0;
-    std::size_t start = pos + key.size();
-    while (start < lower.size() && (lower[start] == ' ' || lower[start] == '\t')) ++start;
-    std::size_t end = start;
-    while (end < lower.size() && std::isdigit(static_cast<unsigned char>(lower[end]))) ++end;
-    if (end == start) return 0;
-    try {
-        const long long value = std::stoll(lower.substr(start, end - start));
-        return value > 0 ? static_cast<std::size_t>(value) : 0;
-    } catch (...) {
-        return 0;
+    HeadInfo info;
+    bool seenLength = false;
+
+    std::size_t pos = head.find('\n');                 // request line chhod do
+    if (pos == std::string::npos) return info;
+    ++pos;
+
+    while (pos < head.size()) {
+        std::size_t eol = head.find('\n', pos);
+        std::string line = (eol == std::string::npos) ? head.substr(pos) : head.substr(pos, eol - pos);
+        pos = (eol == std::string::npos) ? head.size() : eol + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) break;
+
+        const std::size_t colon = line.find(':');
+        if (colon == std::string::npos) { info.ok = false; return info; }
+        std::string name = lowerCopy(line.substr(0, colon));
+        // header name me whitespace allowed nahi
+        while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
+        for (char c : name) {
+            if (c == ' ' || c == '\t') { info.ok = false; return info; }
+        }
+        std::string value = line.substr(colon + 1);
+        const std::size_t first = value.find_first_not_of(" \t");
+        value = (first == std::string::npos) ? std::string() : value.substr(first);
+        const std::size_t last = value.find_last_not_of(" \t");
+        if (last != std::string::npos) value = value.substr(0, last + 1);
+
+        if (name == "content-length") {
+            if (value.empty()) { info.ok = false; return info; }
+            std::size_t parsed = 0;
+            for (char c : value) {
+                if (c < '0' || c > '9') { info.ok = false; return info; }
+                if (parsed > (static_cast<std::size_t>(-1) - 9) / 10) { info.ok = false; return info; }
+                parsed = parsed * 10 + static_cast<std::size_t>(c - '0');
+            }
+            if (seenLength && parsed != info.contentLength) { info.ok = false; return info; }
+            seenLength = true;
+            info.contentLength = parsed;
+        } else if (name == "transfer-encoding") {
+            info.hasTransferEncoding = true;
+        }
     }
+    return info;
 }
 
 // chhota thread pool: worker threads request handlers chalate hain
@@ -319,7 +362,8 @@ std::size_t Server::maxConnections() const
 
 std::size_t Server::activeConnections() const
 {
-    return loop_ ? loop_->conns.size() : 0;
+    // loop_->conns sirf event-loop thread chhodta hai, isliye atomic counter se padho
+    return activeConnections_.load();
 }
 
 // ============================================================
@@ -557,11 +601,13 @@ std::size_t Server::connectionCount() const
 
 std::string Server::lastError() const
 {
+    std::lock_guard<std::mutex> lock(errorMutex_);
     return lastError_;
 }
 
 void Server::setLastError(const std::string& text)
 {
+    std::lock_guard<std::mutex> lock(errorMutex_);
     lastError_ = text;
 }
 
@@ -571,7 +617,10 @@ void Server::setLastError(const std::string& text)
 
 bool Server::wantWrite(const Conn& c) const
 {
-    if (c.handshaking || c.tlsWantWrite) return true;
+    // handshaking me sirf tab POLLOUT maango jab OpenSSL ne WANT_WRITE kaha ho,
+    // warna poll har baar turant return karta rahega (100% CPU busy loop).
+    if (c.tlsWantWrite) return true;
+    if (c.handshaking) return false;
     std::lock_guard<std::mutex> lock(c.outMutex);
     return !c.out.empty();
 }
@@ -598,7 +647,24 @@ void Server::closeConn(const std::shared_ptr<Conn>& c)
     shutdownSocket(c->fd);
     closeSocket(c->fd);
     c->fd = kInvalidSocket;
-    if (loop_) loop_->conns.erase(c->id);
+    if (loop_) {
+        if (loop_->conns.erase(c->id) > 0) activeConnections_.fetch_sub(1);
+    }
+}
+
+// Ek chhota error response bhejo aur connection band karne ko mark karo
+void Server::rejectRequest(const std::shared_ptr<Conn>& c, int status, const std::string& message)
+{
+    Http::Response res = Http::Response::error(status, message);
+    res.setHeader("Connection", "close");
+    res.setHeader("Content-Length", std::to_string(res.bodySize()));
+    if (!serverHeader_.empty()) res.setHeader("Server", serverHeader_);
+    queueOutput(c, res.toRaw());
+    c->closing.store(true);
+    c->in.clear();
+    c->headersDone = false;
+    c->headerEnd = 0;
+    c->contentLength = 0;
 }
 
 void Server::notifyWsClose(const std::shared_ptr<Conn>& c, int code, const std::string& reason)
@@ -692,6 +758,14 @@ void Server::acceptLoop()
             if (empty) closeConn(c);
         }
 
+        // WebSocket: handler ready hone se pehle buffer me aaye frames ab process karo
+        for (const std::shared_ptr<Conn>& c : active) {
+            if (c->fd == kInvalidSocket) continue;
+            if (c->websocket && c->wsImpl && c->wsImpl->ready.load() && !c->wsBuffer.empty()) {
+                processWebSocketFrames(c);
+            }
+        }
+
         checkTimeouts();
     }
 }
@@ -703,6 +777,8 @@ void Server::checkTimeouts()
     const auto limit = std::chrono::seconds(timeout_ > 0 ? timeout_ : 1);
     std::vector<std::shared_ptr<Conn>> dead;
     for (auto& kv : loop_->conns) {
+        // WebSocket connection ko idle timeout se band nahi karte (ping/pong se zinda rehti hai)
+        if (kv.second->websocket) continue;
         if (now - kv.second->lastActive > limit) dead.push_back(kv.second);
     }
     for (auto& c : dead) closeConn(c);
@@ -755,6 +831,7 @@ void Server::acceptNew(std::intptr_t listenFdValue)
         }
 
         loop_->conns[c->id] = c;
+        activeConnections_.fetch_add(1);
     }
 }
 
@@ -844,7 +921,12 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
     {
         std::lock_guard<std::mutex> lock(c->outMutex);
         if (c->out.empty()) {
-            if (c->closing.load()) closeConn(c);
+            if (c->closing.load()) { closeConn(c); return; }
+            // TLS read ne WANT_WRITE kaha tha -> ab phir se read try karo
+            if (c->tlsWantWrite) {
+                c->tlsWantWrite = false;
+                onReadable(c);
+            }
             return;
         }
         chunk.swap(c->out);
@@ -893,7 +975,17 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
     if (sent < chunk.size()) {
         std::lock_guard<std::mutex> lock(c->outMutex);
         c->out.insert(0, chunk.substr(sent));
+        return;
     }
+
+    // poora response chala gaya aur connection close hona hai -> turant band karo
+    // (warna next loop iteration tak fd khula rehta hai)
+    bool empty = false;
+    {
+        std::lock_guard<std::mutex> lock(c->outMutex);
+        empty = c->out.empty();
+    }
+    if (empty && c->closing.load()) closeConn(c);
 }
 
 // ============================================================
@@ -909,6 +1001,7 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
         return;
     }
 
+    if (c->closing.load()) return;
     if (c->inFlight.load()) return;
 
     if (!c->headersDone) {
@@ -919,22 +1012,30 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
             sepLen = 2;
         }
         if (pos == std::string::npos) {
-            if (c->in.size() > maxBodySize_ + 65536) closeConn(c);
+            // header block itna bada nahi hona chahiye (64 KB) -> 431
+            if (c->in.size() > kMaxHeaderBytes) {
+                rejectRequest(c, 431, "Request Header Fields Too Large");
+                return;
+            }
+            return;
+        }
+        const HeadInfo head = parseHeadInfo(c->in.substr(0, pos));
+        if (!head.ok) {
+            rejectRequest(c, 400, "Bad Request");
+            return;
+        }
+        if (head.hasTransferEncoding) {
+            // chunked body support nahi hai — aise request ko aage na badhao (smuggling)
+            rejectRequest(c, 501, "Transfer-Encoding not supported");
             return;
         }
         c->headersDone = true;
         c->headerEnd = pos + sepLen;
-        c->contentLength = findContentLength(c->in.substr(0, pos));
+        c->contentLength = head.contentLength;
     }
 
     if (c->contentLength > maxBodySize_) {
-        Http::Response tooBig = Http::Response::error(413, "Payload Too Large");
-        tooBig.setHeader("Connection", "close");
-        tooBig.setHeader("Content-Length", std::to_string(tooBig.bodySize()));
-        if (!serverHeader_.empty()) tooBig.setHeader("Server", serverHeader_);
-        queueOutput(c, tooBig.toRaw());
-        c->closing.store(true);
-        c->headersDone = false;
+        rejectRequest(c, 413, "Payload Too Large");
         return;
     }
 
@@ -954,17 +1055,13 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
 {
     Http::Request request;
     if (!Http::Request::tryParse(raw, request)) {
-        Http::Response bad = Http::Response::badRequest("Bad HTTP request");
-        bad.setHeader("Connection", "close");
-        bad.setHeader("Content-Length", std::to_string(bad.bodySize()));
-        if (!serverHeader_.empty()) bad.setHeader("Server", serverHeader_);
-        queueOutput(c, bad.toRaw());
-        c->closing.store(true);
+        rejectRequest(c, 400, "Bad HTTP request");
         return;
     }
 
     request.setRemoteAddress(c->remoteAddress);
     request.setRemotePort(c->remotePort);
+    request.setSecure(c->tls);
 
     requestCount_.fetch_add(1);
 
@@ -978,9 +1075,17 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
 
     c->inFlight.store(true);
     loop_->pool->submit([this, c, request]() {
-        Http::Response response = process(request);
+        Http::Response response;
+        try {
+            response = process(request);
+        } catch (const std::exception&) {
+            response = Http::Response::serverError("Internal Server Error");
+        } catch (...) {
+            response = Http::Response::serverError("Internal Server Error");
+        }
+        const std::size_t length = response.bodySize();
         if (request.isHead()) response.clearBody();
-        response.setHeader("Content-Length", std::to_string(response.bodySize()));
+        response.setHeader("Content-Length", std::to_string(length));
         response.setHeader("Connection", "close");
         if (!serverHeader_.empty()) response.setHeader("Server", serverHeader_);
         queueOutput(c, response.toRaw());
@@ -996,7 +1101,24 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
 void Server::handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& request,
                            const WebSocketHandler& handler)
 {
+    // RFC 6455: version 13 hi allowed hai
+    const std::string version = request.header("Sec-WebSocket-Version");
+    if (version != "13") {
+        Http::Response res = Http::Response::error(426, "Upgrade Required");
+        res.setHeader("Sec-WebSocket-Version", "13");
+        res.setHeader("Connection", "close");
+        res.setHeader("Content-Length", std::to_string(res.bodySize()));
+        if (!serverHeader_.empty()) res.setHeader("Server", serverHeader_);
+        queueOutput(c, res.toRaw());
+        c->closing.store(true);
+        return;
+    }
+
     const std::string key = request.header("Sec-WebSocket-Key");
+    if (!WebSocket::isValidKey(key)) {
+        rejectRequest(c, 400, "Bad WebSocket key");
+        return;
+    }
     const std::string accept = WebSocket::acceptKey(key);
 
     std::string response;
@@ -1012,28 +1134,42 @@ void Server::handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& 
     impl->id = c->id;
     impl->path = request.path();
     impl->request = request;
-    impl->writer = [c](const std::string& bytes) -> bool {
-        if (c->fd == kInvalidSocket) return false;
-        std::lock_guard<std::mutex> lock(c->outMutex);
-        if (c->closing.load()) return false;
-        c->out += bytes;
+
+    // weak_ptr: warna Conn -> wsImpl -> writer lambda -> Conn ka cycle ban jata (memory leak)
+    std::weak_ptr<Conn> weak = c;
+    impl->writer = [weak](const std::string& bytes) -> bool {
+        auto conn = weak.lock();
+        if (!conn || conn->fd == kInvalidSocket) return false;
+        std::lock_guard<std::mutex> lock(conn->outMutex);
+        if (conn->closing.load()) return false;
+        conn->out += bytes;
         return true;
     };
-    impl->closer = [c]() { c->closing.store(true); };
+    impl->closer = [weak]() {
+        auto conn = weak.lock();
+        if (conn) conn->closing.store(true);
+    };
 
     std::shared_ptr<WebSocketConnection> wsConn(new WebSocketConnection(impl));
     c->wsImpl = impl;
     c->wsConn = wsConn;
     c->websocket = true;
 
+    // upgrade request ke saath hi aaye extra bytes (pehle ws frames) wsBuffer me le jao
+    if (!c->in.empty()) {
+        c->wsBuffer.append(c->in);
+        c->in.clear();
+    }
+
     // handler thread pool me chalao; jab tak ready na ho frames process nahi honge
     c->inFlight.store(true);
-    loop_->pool->submit([impl, wsConn, handler, request]() {
+    loop_->pool->submit([c, impl, wsConn, handler, request]() {
         try {
             handler(*wsConn, request);
         } catch (...) {
         }
         impl->ready.store(true);
+        c->inFlight.store(false);
     });
 }
 
@@ -1041,12 +1177,38 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
 {
     if (!c->wsImpl || !c->wsImpl->ready.load()) return;
 
+    // protocol error -> close frame bhejo aur connection band karo
+    auto protocolClose = [this, &c](int code, const std::string& reason) {
+        if (c->wsConn && c->wsImpl && c->wsImpl->open.load()) c->wsConn->close(code, "");
+        notifyWsClose(c, code, reason);
+        c->closing.store(true);
+        c->wsBuffer.clear();
+    };
+
     for (;;) {
+        if (c->wsBuffer.size() > maxBodySize_) {
+            protocolClose(1009, "message too big");
+            return;
+        }
+
         WebSocketFrame frame;
         std::size_t consumed = 0;
-        if (!WebSocket::parseFrame(c->wsBuffer, frame, consumed)) break;
+        bool protocolError = false;
+        if (!WebSocket::parseFrame(c->wsBuffer, frame, consumed, &protocolError)) {
+            if (protocolError) {
+                protocolClose(1002, "protocol error");
+                return;
+            }
+            break;
+        }
         c->wsBuffer.erase(0, consumed);
         c->lastActive = std::chrono::steady_clock::now();
+
+        // RFC 6455 section 5.1: client ke frames masked hone chahiye
+        if (!frame.masked) {
+            protocolClose(1002, "unmasked frame");
+            return;
+        }
 
         switch (frame.opcode) {
             case WebSocketOpcode::Ping:
@@ -1055,12 +1217,20 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
             case WebSocketOpcode::Pong:
                 break;
             case WebSocketOpcode::Close: {
-                int code = 1005;
+                if (frame.payload.size() == 1) {
+                    protocolClose(1002, "bad close frame");
+                    return;
+                }
+                int code = 1000;
                 std::string reason;
                 if (frame.payload.size() >= 2) {
                     code = (static_cast<int>(static_cast<unsigned char>(frame.payload[0])) << 8)
                          | static_cast<int>(static_cast<unsigned char>(frame.payload[1]));
                     reason = frame.payload.substr(2);
+                    if (!WebSocket::isValidCloseCode(code)) {
+                        protocolClose(1002, "bad close code");
+                        return;
+                    }
                 }
                 if (c->wsImpl->open.load()) c->wsConn->close(code, "");
                 notifyWsClose(c, code, reason);
@@ -1068,34 +1238,50 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
                 return;
             }
             case WebSocketOpcode::Text:
-            case WebSocketOpcode::Binary:
+            case WebSocketOpcode::Binary: {
+                if (c->wsImpl->fragmented) {
+                    protocolClose(1002, "new message inside fragment");
+                    return;
+                }
+                if (frame.payload.size() > maxBodySize_) {
+                    protocolClose(1009, "message too big");
+                    return;
+                }
+                if (frame.fin) {
+                    WebSocketMessage msg;
+                    msg.opcode = frame.opcode;
+                    msg.data = frame.payload;
+                    dispatchWsMessage(c, msg);
+                } else {
+                    c->wsImpl->fragmented = true;
+                    c->wsImpl->fragmentOpcode = frame.opcode;
+                    c->wsImpl->fragmentData = frame.payload;
+                }
+                break;
+            }
             case WebSocketOpcode::Continuation: {
-                if (frame.opcode != WebSocketOpcode::Continuation) {
-                    if (frame.fin) {
-                        WebSocketMessage msg;
-                        msg.opcode = frame.opcode;
-                        msg.data = frame.payload;
-                        dispatchWsMessage(c, msg);
-                    } else {
-                        c->wsImpl->fragmented = true;
-                        c->wsImpl->fragmentOpcode = frame.opcode;
-                        c->wsImpl->fragmentData = frame.payload;
-                    }
-                } else if (c->wsImpl->fragmented) {
-                    c->wsImpl->fragmentData += frame.payload;
-                    if (frame.fin) {
-                        WebSocketMessage msg;
-                        msg.opcode = c->wsImpl->fragmentOpcode;
-                        msg.data = c->wsImpl->fragmentData;
-                        c->wsImpl->fragmented = false;
-                        c->wsImpl->fragmentData.clear();
-                        dispatchWsMessage(c, msg);
-                    }
+                if (!c->wsImpl->fragmented) {
+                    protocolClose(1002, "unexpected continuation");
+                    return;
+                }
+                if (c->wsImpl->fragmentData.size() + frame.payload.size() > maxBodySize_) {
+                    protocolClose(1009, "message too big");
+                    return;
+                }
+                c->wsImpl->fragmentData += frame.payload;
+                if (frame.fin) {
+                    WebSocketMessage msg;
+                    msg.opcode = c->wsImpl->fragmentOpcode;
+                    msg.data = c->wsImpl->fragmentData;
+                    c->wsImpl->fragmented = false;
+                    c->wsImpl->fragmentData.clear();
+                    dispatchWsMessage(c, msg);
                 }
                 break;
             }
             default:
-                break;
+                protocolClose(1002, "unknown opcode");
+                return;
         }
         if (c->closing.load()) break;
     }

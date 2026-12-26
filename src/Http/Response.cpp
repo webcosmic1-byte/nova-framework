@@ -20,6 +20,20 @@ std::string lowerCopy(const std::string& text)
     return out;
 }
 
+// Header name/value me CR/LF/control chars nahi hone chahiye (response splitting).
+// User input se aaya data header me dala to wo sanitize ho jata hai.
+std::string cleanHeaderText(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc == '\r' || uc == '\n' || uc == 0) continue;
+        out += c;
+    }
+    return out;
+}
+
 bool equalsIgnoreCase(const std::string& a, const std::string& b)
 {
     if (a.size() != b.size()) return false;
@@ -401,26 +415,32 @@ Response& Response::setProtocol(const std::string& protocol)
 
 Response& Response::setHeader(const std::string& name, const std::string& value)
 {
+    const std::string cleanName = cleanHeaderText(name);
+    const std::string cleanValue = cleanHeaderText(value);
+    if (cleanName.empty()) return *this;
     for (auto& h : headers_) {
-        if (equalsIgnoreCase(h.first, name)) {
-            h.first = name;
-            h.second = value;
+        if (equalsIgnoreCase(h.first, cleanName)) {
+            h.first = cleanName;
+            h.second = cleanValue;
             return *this;
         }
     }
-    headers_.emplace_back(name, value);
+    headers_.emplace_back(cleanName, cleanValue);
     return *this;
 }
 
 Response& Response::addHeader(const std::string& name, const std::string& value)
 {
+    const std::string cleanName = cleanHeaderText(name);
+    const std::string cleanValue = cleanHeaderText(value);
+    if (cleanName.empty()) return *this;
     for (auto& h : headers_) {
-        if (equalsIgnoreCase(h.first, name)) {
-            h.second += ", " + value;
+        if (equalsIgnoreCase(h.first, cleanName)) {
+            h.second += ", " + cleanValue;
             return *this;
         }
     }
-    headers_.emplace_back(name, value);
+    headers_.emplace_back(cleanName, cleanValue);
     return *this;
 }
 

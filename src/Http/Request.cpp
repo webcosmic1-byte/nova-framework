@@ -50,6 +50,28 @@ int hexDigit(char c)
     return -1;
 }
 
+// Path ke liye decode: %XX decode hota hai lekin '+' ko space nahi banate
+// (query/form me '+' = space hota hai, path me literal '+' hota hai).
+std::string decodePath(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '%' && i + 2 < text.size()) {
+            const int hi = hexDigit(text[i + 1]);
+            const int lo = hexDigit(text[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out += static_cast<char>((hi << 4) | lo);
+                i += 2;
+                continue;
+            }
+        }
+        out += c;
+    }
+    return out;
+}
+
 std::string base64Decode(const std::string& text)
 {
     static const std::string table =
@@ -167,11 +189,11 @@ Request Request::create(const std::string& method, const std::string& path)
     const std::size_t q = path.find('?');
     if (q == std::string::npos) {
         r.rawPath_ = path;
-        r.path_ = urlDecode(path);
+        r.path_ = decodePath(path);
         r.queryString_.clear();
     } else {
         r.rawPath_ = path.substr(0, q);
-        r.path_ = urlDecode(r.rawPath_);
+        r.path_ = decodePath(r.rawPath_);
         r.queryString_ = path.substr(q + 1);
     }
     if (r.path_.empty()) r.path_ = "/";
@@ -211,19 +233,33 @@ Request Request::parse(const std::string& raw)
 
     // target: /path?query  (absolute form http://host/path bhi chalega)
     std::string pathPart = target;
-    const std::size_t schemePos = pathPart.find("://");
-    if (schemePos != std::string::npos) {
-        const std::size_t slash = pathPart.find('/', schemePos + 3);
-        pathPart = (slash == std::string::npos) ? "/" : pathPart.substr(slash);
+    {
+        // absolute-form sirf tab jab target scheme se shuru ho ("http://..."),
+        // pehle "://" kisi query value ke andar bhi mil jata tha -> path galat ho jata tha
+        const std::size_t schemePos = pathPart.find("://");
+        bool hasScheme = false;
+        if (schemePos != std::string::npos && schemePos > 0) {
+            hasScheme = true;
+            for (std::size_t i = 0; i < schemePos; ++i) {
+                const char ch = pathPart[i];
+                const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                             || (ch >= '0' && ch <= '9') || ch == '+' || ch == '-' || ch == '.';
+                if (!ok) { hasScheme = false; break; }
+            }
+        }
+        if (hasScheme) {
+            const std::size_t slash = pathPart.find('/', schemePos + 3);
+            pathPart = (slash == std::string::npos) ? "/" : pathPart.substr(slash);
+        }
     }
     const std::size_t q = pathPart.find('?');
     if (q == std::string::npos) {
         r.rawPath_ = pathPart;
-        r.path_ = urlDecode(pathPart);
+        r.path_ = decodePath(pathPart);
         r.queryString_.clear();
     } else {
         r.rawPath_ = pathPart.substr(0, q);
-        r.path_ = urlDecode(r.rawPath_);
+        r.path_ = decodePath(r.rawPath_);
         r.queryString_ = pathPart.substr(q + 1);
     }
     if (r.path_.empty()) r.path_ = "/";
@@ -250,9 +286,20 @@ Request Request::parse(const std::string& raw)
         if (colon == std::string::npos) {
             throw HttpError("Http::Request: bad header line \"" + lineText + "\"");
         }
-        const std::string name = trimCopy(lineText.substr(0, colon));
+        // RFC 7230: header name ke baad colon se pehle whitespace allowed nahi (smuggling)
+        if (colon == 0 || lineText[colon - 1] == ' ' || lineText[colon - 1] == '\t') {
+            throw HttpError("Http::Request: bad header name \"" + lineText.substr(0, colon) + "\"");
+        }
+        const std::string name = lineText.substr(0, colon);
+        // header name me control chars / spaces nahi
+        for (char ch : name) {
+            const unsigned char uc = static_cast<unsigned char>(ch);
+            if (uc <= 0x20 || uc == 0x7f) throw HttpError("Http::Request: bad header name");
+        }
         const std::string value = trimCopy(lineText.substr(colon + 1));
         if (name.empty()) throw HttpError("Http::Request: empty header name");
+        // header value me NUL / CR nahi
+        if (value.find('\0') != std::string::npos) throw HttpError("Http::Request: bad header value");
         r.headers_.emplace_back(name, value);
     }
     if (bodyStartsNow && pos < raw.size()) {
@@ -352,7 +399,7 @@ const std::string& Request::path() const
 Request& Request::setPath(const std::string& path)
 {
     rawPath_ = path;
-    path_ = urlDecode(path);
+    path_ = decodePath(path);
     if (path_.empty()) path_ = "/";
     return *this;
 }

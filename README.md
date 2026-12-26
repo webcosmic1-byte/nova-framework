@@ -132,6 +132,8 @@ int main() {
 | `<nova/Http/Router.hpp>` | `nova::Router` | routes, `{id}` params, optional/wildcard segments, middleware, groups, `url()` by name |
 | `<nova/Http/Server.hpp>` | `nova::Server` | HTTP/1.1 + HTTPS + WebSocket server: poll() event loop + thread pool (hazaron concurrent connections), `start()` / `startAsync()` / `stop()` |
 | `<nova/Http/WebSocket.hpp>` | `nova::WebSocket`, `nova::WebSocketConnection` | RFC 6455 WebSocket: upgrade handshake, text/binary frames, ping/pong, close, fragmentation |
+| `<nova/Http/Client.hpp>` | `nova::Http::Client`, `nova::Http::ClientResponse` | HTTP client (Laravel ke `Http` facade jaisa): GET/POST/PUT/PATCH/DELETE, JSON body, token/basic auth, timeout, TLS verify |
+| `<nova/Api/Api.hpp>` | `nova::Api` | Laravel-jaisa API layer: JSON response helpers, `Validator` (required/string/email/min/max/in/regex...), `resource()` REST routes, `cors()`/`requireJson()`/`bearerAuth()`/`apiKey()` middleware, `paginated()` |
 | `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates (`views/*.nova`, `.tpl` aur `.html` bhi chalta hai): `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
 | `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |
 | `<nova/View/CppTemplate.hpp>` | `nova::CppTemplate` | HTML ke andar `@cpp{ ... }` blocks -> C++ source (build ke waqt `nova-tpl` se) |
@@ -175,14 +177,53 @@ server.startAsync();   // address() ab "https://..." deta hai
 Server ek poll()-based event loop + thread pool chalata hai, isliye hazaron connections
 ek saath khule reh sakte hain (default 4096, `setMaxConnections()` se badlo).
 
+## API banao aur API call karo (Laravel jaisa)
+
+```cpp
+#include <nova/Api/Api.hpp>
+#include <nova/Http/Client.hpp>
+
+// ---- server side: API banana ----
+nova::Router router;
+router.use("cors", nova::Api::cors());          // Access-Control-Allow-* headers
+router.use("json", nova::Api::requireJson());   // POST/PUT/PATCH JSON hi -> warna 415
+
+router.post("/api/users", [](const nova::Http::Request& req, nova::Http::Response& res) {
+    const nova::Json body = req.json();
+    const nova::Api::Validator v = nova::Api::Validator::make(body, {
+        {"name", "required|string|min:3|max:50"},
+        {"email", "required|email"},
+    });
+    if (v.fails()) { res = nova::Api::validationError(v.errors()); return; }   // 422 JSON
+    res = nova::Api::created(v.validated(), "User created");                 // 201 JSON
+}).middleware(std::vector<std::string>{"cors", "json"});
+
+// RESTful resource routes (index / show / store / update / destroy)
+nova::Api::resource(router, "/api/users", {indexFn, showFn, storeFn, updateFn, destroyFn}, "users");
+
+// ---- client side: API use karna ----
+nova::Http::Client api("https://api.example.com");
+api.withToken("my-token").timeout(5);
+
+const nova::Http::ClientResponse res = api.get("/users/42", {{"page", "2"}});
+if (res.ok()) {
+    nova::Json user = res.json();
+}
+api.post("/users", {{"name", "nova"}});
+```
+
+Validator ke rules: `required`, `nullable`, `string`, `integer`, `numeric`, `boolean`, `array`,
+`min:N`, `max:N`, `size:N`, `between:A,B`, `in:a,b,c`, `email`, `regex:<pattern>` (aur bhi `|` se jod sakte ho).
+Response envelope: `{"success": true, "message": ..., "data": ...}` aur error me `{"success": false, "message": ..., "errors": {...}}`.
+
 ## Requirements
 
 - C++17 compiler (GCC 9+, Clang 10+, MSVC 2019+)
 - CMake 3.16+
-- Network on the first configure only, to fetch nlohmann/json v3.11.3
+- Network on the first configure only, to fetch nlohmann/json v3.11.3 and cpp-httplib v0.20.1
 - OpenSSL (libssl-dev / openssl-devel) — sirf HTTPS (TLS) ke liye; `-DNOVA_ENABLE_TLS=OFF` se band kar sakte ho.
-  OpenSSL aur nlohmann dono library ke andar hi rehte hain: public headers me unka koi include nahi aata,
-  user ko unka include path ya link nahi milta.
+  OpenSSL, nlohmann/json aur cpp-httplib teeno library ke andar hi rehte hain: public headers me unka koi include nahi aata,
+  user ko unka include path ya link nahi milta (teeno PRIVATE hain).
 
 ## License
 
