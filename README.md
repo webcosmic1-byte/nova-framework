@@ -149,8 +149,13 @@ int main() {
 include/nova/          public headers   ->  #include <nova/Math.hpp>
 src/                   implementations (built into the `nova` library)
 tests/                 self-check programs (one executable per file, run by CTest)
+examples/              chhote chalne wale programs (cmake -DNOVA_BUILD_EXAMPLES=ON)
+docs/                  guides: http.md, https.md, websocket.md, api.md, client.md
 cmake/                 CMake package config (NovaConfig.cmake.in)
+tools/                 nova-tpl (HTML @cpp blocks -> .cpp compiler)
 ```
+
+Code style: repo root me `.clang-format` hai (`clang-format -i <file>` chalao).
 
 ## HTTPS, WebSocket aur hazaaron connections
 

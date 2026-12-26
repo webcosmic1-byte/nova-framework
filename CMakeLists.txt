@@ -155,11 +155,24 @@ else ()
 endif ()
 
 option(NOVA_BUILD_TESTS "Build the nova test programs" ${NOVA_IS_TOP_LEVEL})
+option(NOVA_BUILD_EXAMPLES "Build the nova example programs" OFF)
 
 # ---- nova-tpl: HTML (@cpp blocks) -> .cpp compiler ----
 if (NOVA_IS_TOP_LEVEL)
     add_executable(nova-tpl tools/nova-tpl/main.cpp)
     target_link_libraries(nova-tpl PRIVATE Nova::nova)
+endif ()
+
+# ---- Examples: chhote programs jo framework ka use dikhate hain ----
+if (NOVA_BUILD_EXAMPLES)
+    file(GLOB NOVA_EXAMPLE_SOURCES CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/*.cpp")
+
+    foreach (example_source IN LISTS NOVA_EXAMPLE_SOURCES)
+        get_filename_component(example_name "${example_source}" NAME_WE)
+        add_executable(example_${example_name} "${example_source}")
+        target_link_libraries(example_${example_name} PRIVATE Nova::nova)
+    endforeach ()
 endif ()
 
 if (NOVA_BUILD_TESTS)
