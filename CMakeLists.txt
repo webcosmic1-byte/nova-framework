@@ -111,24 +111,32 @@ endif ()
 # ---- Third-party: OpenSSL (HTTPS / TLS) ----
 # nlohmann ki tarah hi: sirf Nova ke andar (src/Http/Tls.cpp) use hota hai,
 # user ke public headers me openssl ka koi include nahi aata.
-option(NOVA_ENABLE_TLS "Build HTTPS (TLS) support with OpenSSL" ON)
+#
+# Auto-detect: CMake khud dhoondhta hai ki OpenSSL hai ya nahi.
+#   - mila    -> NOVA_HAS_TLS=1, HTTPS (TLS) on
+#   - nahi mila -> TLS off (stubs), build waise hi chalta rahega
+# Band karna ho to zabardasti: -DNOVA_ENABLE_TLS=OFF
+option(NOVA_ENABLE_TLS "HTTPS (TLS) support with OpenSSL (auto-detect; OFF = force off)" ON)
+
+set(NOVA_TLS_ACTIVE OFF)
 
 if (NOVA_ENABLE_TLS)
     find_package(OpenSSL QUIET)
-    if (NOT OpenSSL_FOUND)
-        message(FATAL_ERROR
-                "Nova: HTTPS (TLS) ke liye OpenSSL chahiye. "
-                "OpenSSL install karo (libssl-dev / openssl-devel) ya "
-                "-DNOVA_ENABLE_TLS=OFF ke saath configure karo.")
+    if (OpenSSL_FOUND)
+        set(NOVA_TLS_ACTIVE ON)
+        target_include_directories(nova PRIVATE ${OPENSSL_INCLUDE_DIR})
+        # PRIVATE link: user ko OpenSSL link karna nahi padta (static lib ke liye
+        # $<BUILD_INTERFACE:...> takta hai taaki install export saaf rahe).
+        target_link_libraries(nova PRIVATE
+                $<BUILD_INTERFACE:OpenSSL::SSL>
+                $<BUILD_INTERFACE:OpenSSL::Crypto>)
+        target_compile_definitions(nova PRIVATE NOVA_HAS_TLS=1)
+        message(STATUS "Nova: OpenSSL mila -> HTTPS (TLS) ON")
+    else ()
+        message(STATUS "Nova: OpenSSL nahi mila -> HTTPS (TLS) OFF")
     endif ()
-
-    target_include_directories(nova PRIVATE ${OPENSSL_INCLUDE_DIR})
-    # PRIVATE link: user ko OpenSSL link karna nahi padta (static lib ke liye
-    # $<BUILD_INTERFACE:...> takta hai taaki install export saaf rahe).
-    target_link_libraries(nova PRIVATE
-            $<BUILD_INTERFACE:OpenSSL::SSL>
-            $<BUILD_INTERFACE:OpenSSL::Crypto>)
-    target_compile_definitions(nova PRIVATE NOVA_HAS_TLS=1)
+else ()
+    message(STATUS "Nova: NOVA_ENABLE_TLS=OFF -> HTTPS (TLS) OFF")
 endif ()
 
 target_include_directories(nova PUBLIC
@@ -185,9 +193,14 @@ if (NOVA_BUILD_TESTS)
         get_filename_component(test_name "${test_source}" NAME_WE)
         string(REPLACE " " "_" test_name "${test_name}")
 
+        if (NOT NOVA_TLS_ACTIVE AND test_name STREQUAL "TlsTest")
+            # TlsTest OpenSSL ko directly use karta hai; TLS off build me wo nahi banega
+            continue ()
+        endif ()
+
         add_executable(${test_name} "${test_source}")
         target_link_libraries(${test_name} PRIVATE Nova::nova)
-        if (NOVA_ENABLE_TLS AND test_name STREQUAL "TlsTest")
+        if (NOVA_TLS_ACTIVE AND test_name STREQUAL "TlsTest")
             # TlsTest ke andar test-client ke liye OpenSSL directly use hota hai
             target_include_directories(${test_name} PRIVATE ${OPENSSL_INCLUDE_DIR})
         endif ()

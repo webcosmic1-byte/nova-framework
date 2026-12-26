@@ -250,6 +250,14 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
     std::string target;
     splitUrl(url, origin, target);
 
+#if !defined(NOVA_HAS_TLS)
+    // OpenSSL ke bina httplib "https" scheme par exception phenkta hai
+    if (origin.rfind("https://", 0) == 0) {
+        out.error_ = "https support off hai (build NOVA_ENABLE_TLS=OFF ke saath hua hai)";
+        return out;
+    }
+#endif
+
     httplib::Client cli(origin);   // "http://host:port" / "https://host:port"
     if (!cli.is_valid()) {
         out.error_ = "invalid url";
@@ -260,7 +268,9 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
     cli.set_read_timeout(timeout_, 0);
     cli.set_write_timeout(timeout_, 0);
     cli.set_follow_location(followRedirects_);
+#if defined(NOVA_HAS_TLS)
     cli.enable_server_certificate_verification(verifyTls_);
+#endif
 
     httplib::Headers headers;
     for (const auto& item : headers_) headers.emplace(item.first, item.second);

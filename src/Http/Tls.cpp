@@ -4,6 +4,8 @@
 
 #include "TlsInternal.hpp"
 
+#if defined(NOVA_HAS_TLS)
+
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
@@ -135,3 +137,38 @@ void connShutdown(Conn* conn)
 
 } // namespace tls
 } // namespace nova
+
+#else // !NOVA_HAS_TLS — NOVA_ENABLE_TLS=OFF se build hua hai
+
+// Stubs: OpenSSL link hi nahi hai. contextCreate hamesha fail hota hai,
+// isliye Server::setCertificate() ke baad start() tlsError() ke saath false deta hai.
+// Server.cpp / Client.cpp inhi functions ko call karte hain — unhe badalna nahi padta.
+
+namespace nova {
+namespace tls {
+
+struct Context {};
+struct Conn {};
+
+std::string lastError() { return std::string(); }
+
+Context* contextCreate(const std::string&, const std::string&, std::string& error)
+{
+    error = "TLS support off hai (build NOVA_ENABLE_TLS=OFF ke saath hua hai)";
+    return nullptr;
+}
+
+void contextDestroy(Context*) {}
+
+Conn* connCreate(Context*, std::intptr_t) { return nullptr; }
+void connDestroy(Conn*) {}
+
+int connAccept(Conn*) { return -3; }
+int connRead(Conn*, char*, int) { return -3; }
+int connWrite(Conn*, const char*, int) { return -3; }
+void connShutdown(Conn*) {}
+
+} // namespace tls
+} // namespace nova
+
+#endif // NOVA_HAS_TLS
