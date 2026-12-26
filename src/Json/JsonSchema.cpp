@@ -1,5 +1,6 @@
 #include <nova/Json/JsonSchema.hpp>
 
+#include <climits>
 #include <cmath>
 #include <regex>
 
