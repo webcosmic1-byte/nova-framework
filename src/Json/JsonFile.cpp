@@ -3,11 +3,21 @@
 #include <nova/File/FileSystem.hpp>
 #include <nova/Json/JsonError.hpp>
 
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
 #include <system_error>
+
+#if defined(_WIN32)
+#include <process.h>   // _getpid
+#define NOVA_GETPID() static_cast<long long>(_getpid())
+#else
+#include <unistd.h>    // getpid
+#define NOVA_GETPID() static_cast<long long>(::getpid())
+#endif
 
 namespace nova {
 
@@ -54,7 +64,10 @@ void JsonFile::write(const std::string& path, const Json& value, int indent)
 
     // 2) Temp file me likho, flush/close check karo, phir rename -> atomic
     //    replace. Beech me fail ho to original file waise hi rehti hai.
-    const std::string tmp = path + ".nova-tmp";
+    //    Temp name unique rakho (pid + counter) taaki do writers race na karein.
+    static std::atomic<unsigned long long> tmpCounter{0};
+    const std::string tmp = path + ".nova-tmp-" + std::to_string(NOVA_GETPID()) +
+                            "-" + std::to_string(tmpCounter.fetch_add(1));
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) throw JsonFileError("nova::JsonFile::write: cannot open " + tmp);

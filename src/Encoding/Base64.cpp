@@ -92,10 +92,9 @@ bool decodeWith(const std::string_view& text, std::string& out)
 
     // Bacha hua 6-bit group '=' se poora hona chahiye (1 char = 6 bits galat)
     if (digits % 4 == 1) return false;
-    if (bits > 0 && (buffer & ((1u << bits) - 1u)) != 0) {
-        // last group ke unused bits zero hone chahiye
-        // (ye check optional hai; strict RFC 4648 decoders ise karte hain)
-    }
+    // RFC 4648 strict: last group ke unused bits zero hone chahiye (canonical form).
+    // Pehle ye check khaali if-block tha (dead code) -> non-canonical base64 pass ho jata tha.
+    if (bits > 0 && (buffer & ((1u << bits) - 1u)) != 0) return false;
     return true;
 }
 
@@ -153,8 +152,17 @@ std::size_t Base64::decodedSize(std::string_view text)
     (void)count;
     // poore 4-char groups = 3 bytes; '=' ek group ko 1 byte kam karta hai
     const std::size_t total = count + padding;
+    if (total < 4) {
+        // Adhoora group: padding ke saath valid nahi. '=' wale input par
+        // pehle unsigned underflow ho jata tha (SIZE_MAX).
+        if (padding > 0) return 0;
+        return (count * 6) / 8;   // 1 char -> 0, 2 -> 1, 3 -> 2 bytes
+    }
     std::size_t bytes = total / 4 * 3;
-    if (padding >= 1) bytes -= (padding == 1 ? 1 : 2);
+    if (padding >= 1) {
+        const std::size_t drop = padding == 1 ? 1 : 2;
+        bytes = bytes > drop ? bytes - drop : 0;
+    }
     return bytes;
 }
 

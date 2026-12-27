@@ -24,15 +24,6 @@ namespace Http {
 
 namespace {
 
-std::string trimCopy(const std::string& text)
-{
-    std::size_t b = 0;
-    std::size_t e = text.size();
-    while (b < e && std::isspace(static_cast<unsigned char>(text[b]))) ++b;
-    while (e > b && std::isspace(static_cast<unsigned char>(text[e - 1]))) --e;
-    return text.substr(b, e - b);
-}
-
 std::string joinUrl(const std::string& base, const std::string& path)
 {
     if (path.rfind("http://", 0) == 0 || path.rfind("https://", 0) == 0) return path;

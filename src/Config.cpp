@@ -39,6 +39,13 @@ std::string trimCopy(const std::string& text)
     return text.substr(b, e - b);
 }
 
+std::string lowerCopy(const std::string& text)
+{
+    std::string out = text;
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
 } // namespace
 
 // ============================================================
@@ -234,7 +241,8 @@ bool Config::getBool(const std::string& key, bool defaultValue) const
     if (node.isBoolean()) return node.toBool();
     if (node.isNumber()) return node.toDouble() != 0.0;
     if (node.isString()) {
-        const std::string text = node.asString();
+        // case-insensitive: "TRUE"/"Yes"/"ON" bhi true (envBool/queryBool jaisa)
+        const std::string text = lowerCopy(node.asString());
         return text == "1" || text == "true" || text == "yes" || text == "on";
     }
     return defaultValue;
@@ -344,7 +352,11 @@ int Config::envInt(const std::string& key, int defaultValue)
     const char* value = std::getenv(key.c_str());
     if (value == nullptr || *value == '\0') return defaultValue;
     try {
-        return std::stoi(value);
+        // strict: "42abc" -> default (getInt jaisa), std::stoi 42 de deta tha
+        const std::string text(value);
+        std::size_t used = 0;
+        const int v = std::stoi(text, &used);
+        return used == text.size() ? v : defaultValue;
     } catch (...) {
         return defaultValue;
     }
@@ -355,7 +367,11 @@ double Config::envDouble(const std::string& key, double defaultValue)
     const char* value = std::getenv(key.c_str());
     if (value == nullptr || *value == '\0') return defaultValue;
     try {
-        return std::stod(value);
+        // strict: "1.5MB" -> default (getDouble jaisa)
+        const std::string text(value);
+        std::size_t used = 0;
+        const double v = std::stod(text, &used);
+        return used == text.size() ? v : defaultValue;
     } catch (...) {
         return defaultValue;
     }

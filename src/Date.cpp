@@ -378,7 +378,12 @@ Date Date::addMonths(std::int64_t n) const
 
     const std::int64_t base = static_cast<std::int64_t>(y) * 12 + (mo - 1);
     const std::int64_t total = satAdd(base, n);   // LLONG_MAX par overflow (UB) nahi
-    y = static_cast<int>(floorDiv(total, 12));
+    // Huge n par floorDiv(total,12) int range se bahar -> cast implementation-defined
+    // tha. Cast se pehle clamp karo.
+    const std::int64_t year64 = floorDiv(total, 12);
+    if (year64 > 2147483647LL) y = 2147483647;
+    else if (year64 < -2147483647LL) y = -2147483647;
+    else y = static_cast<int>(year64);
     mo = static_cast<int>(floorMod(total, 12)) + 1;
 
     const int last = daysInMonth(y, mo);

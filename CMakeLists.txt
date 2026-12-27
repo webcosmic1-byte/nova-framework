@@ -42,16 +42,20 @@ FetchContent_MakeAvailable(nlohmann_json)
 # ---- Third-party: cpp-httplib (HTTP client, private) ----
 # Sirf src/Http/Client.cpp me include hota hai. Public headers me nahi aata,
 # user ko iska include path nahi milta (nlohmann/OpenSSL ki tarah hi chhupa hai).
+# FetchContent_Populate (single-arg) CMake 4.x me deprecated hai (CMP0169), isliye
+# FetchContent_MakeAvailable use karte hain. SOURCE_SUBDIR nonexistent rakha hai
+# taaki httplib ka apna CMakeLists add_subdirectory na ho (hume sirf header chahiye).
+set(HTTPLIB_INSTALL OFF CACHE BOOL "" FORCE)
+set(HTTPLIB_COMPILE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
         cpp_httplib
         GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
         GIT_TAG v0.20.1
         GIT_SHALLOW TRUE
+        SOURCE_SUBDIR "cmake/nova-unused-subdir"
 )
-FetchContent_GetProperties(cpp_httplib)
-if (NOT cpp_httplib_POPULATED)
-    FetchContent_Populate(cpp_httplib)
-endif ()
+FetchContent_MakeAvailable(cpp_httplib)
+# MakeAvailable ne ${cpp_httplib_SOURCE_DIR} set kar diya hai (header wahi se aata hai)
 
 # ---- Library ----
 # Asli framework me GLOB nahi, file ke naam haath se likhte hai.

@@ -630,7 +630,7 @@ bool Uuid::operator>=(const Uuid& other) const
 std::size_t Uuid::hash() const noexcept
 {
     // FNV-1a over the 16 bytes
-    std::uint64_t h = 1469598103934665603ull;
+    std::uint64_t h = 14695981039346656037ull;
     for (std::uint8_t b : bytes_) {
         h ^= b;
         h *= 1099511628211ull;

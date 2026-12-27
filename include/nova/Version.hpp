@@ -43,8 +43,8 @@ namespace nova {
 //  (precedence same). Exact text match ke liye equalsExact() use karo.
 //
 //  Library version:
-//      nova::Version::library()        -> Version(0, 1, 0)
-//      nova::Version::libraryString()  -> "0.1.0"
+//      nova::Version::library()        -> Version(0, 2, 2)   (NOVA_VERSION_* from .env)
+//      nova::Version::libraryString()  -> "0.2.2"
 //      NOVA_VERSION_STRING / NOVA_VERSION_MAJOR / _MINOR / _PATCH macros
 // ============================================================
 
@@ -61,11 +61,6 @@ private:
     int patch_ = 0;
     std::vector<std::string> prerelease_;   // "1.2.3-alpha.1" -> {"alpha", "1"}
     std::vector<std::string> build_;        // "1.2.3+build.5" -> {"build", "5"}
-
-    static bool parseCore(const std::string& text, int& major, int& minor, int& patch);
-    static bool parseIdentifiers(const std::string& text, bool prerelease,
-                                 std::vector<std::string>& out);
-    static bool isValidNumeric(const std::string& text, bool allowLeadingZero);
 
 public:
     // ---- construction ----
@@ -84,8 +79,8 @@ public:
     static Version zero();                                      // 0.0.0
 
     // ---- library version ----
-    static Version library();                                   // nova ka apna version (0.1.0)
-    static const char* libraryString();                         // "0.1.0"
+    static Version library();                                   // nova ka apna version (0.2.2)
+    static const char* libraryString();                         // "0.2.2"
 
     // ---- components ----
     int major() const;

@@ -466,7 +466,7 @@ std::size_t Version::hash() const noexcept
 {
     // FNV-1a over the text that decides precedence (build metadata chhod ke)
     const std::string text = toStringWithoutBuild();
-    std::uint64_t h = 1469598103934665603ull;
+    std::uint64_t h = 14695981039346656037ull;
     for (char c : text) {
         h ^= static_cast<unsigned char>(c);
         h *= 1099511628211ull;

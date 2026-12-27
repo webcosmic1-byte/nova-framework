@@ -304,7 +304,7 @@ long long toLongLongSafe(double x) {
 int toIntSafe(double x) {
     if (std::isnan(x)) return 0;
     if (x >= 2147483647.0) return 2147483647;
-    if (x <= -2147483647.0) return -2147483647;
+    if (x <= -2147483648.0) return INT_MIN;   // INT_MIN = -2147483648 (pehle -2147483647 par clamp)
     return static_cast<int>(x);
 }
 

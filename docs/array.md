@@ -48,6 +48,10 @@ Output: `toJson()`, `toVector()`, `toString()`, `join(sep)`, `implode(sep)`.
 | Numbers | `sum(key)`, `avg(key)`, `average(key)`, `min(key)`, `max(key)`, `median(key)` |
 | Random | `random()`, `sample(count)`, `shuffle()` |
 
+Note: `avg(key)` ka divisor poore array ka `size()` hota hai — jis item me key nahi hai
+wo 0 ginti me aata hai, isliye average kam aa sakta hai. Sirf us key wale items ka
+average chahiye to pehle `where`/`filter` karo.
+
 `groupBy` / `keyBy` / `countBy` `nova::Json` (object) dete hain; baaki Array dete hain.
 
 Example file: `examples/array_example.cpp`

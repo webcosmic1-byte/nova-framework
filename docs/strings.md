@@ -30,10 +30,18 @@ std::string out = nova::Str("  Hello, World!  ").trim().toLower().replaceAll(" "
 | Read-only | `length`, `size`, `empty`, `at`, `front`, `back`, `contains`, `containsChar`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `count`, `countChar`, `compare`, `equals`, `equalsIgnoreCase` |
 | Checks | `isAlpha`, `isDigit`, `isAlnum`, `isNumeric`, `isInteger`, `isFloat`, `isBlank`, `isLower`, `isUpper`, `isPalindrome`, `isHexString`, `isBinaryString`, `matchesRegex` |
 | Split | `split(delim)`, `splitWhitespace`, `splitLines`, `words`, `chars` |
-| Convert | `toInt`, `toLong`, `toDouble`, `toBool` (`"true"/"1"/"yes"/"on"`) |
+| Convert | `toInt`, `toLong`, `toDouble`, `toBool` (`"true"/"1"/"yes"/"on"/"y"`) |
 
 Note: `toInt()` / `toDouble()` tabhi number dete hain jab **poori** string number ho,
 warna 0. (`"12abc"` -> 0)
+
+Note: `isFloat()` lenient hai — `"1."` aur `".5"` bhi true deta hai (std::stod jaisa).
+
+Note: `fromHex()` invalid char par wahi ruk jata hai aur adhura result deta hai
+(`"41zz"` -> `"A"`); odd length ka last nibble ignore hota hai. Valid hex do.
+
+Note: `truncateWithEllipsis(n)` me `n <= 3` ho to bina `"..."` ke sirf `resize(n)` hota hai
+(`n` me `"..."` fit nahi hota). `n > 3` par `n - 3` chars + `"..."`.
 
 ```cpp
 #include <nova/String/Str.hpp>

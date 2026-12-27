@@ -35,11 +35,13 @@ bool Crypto::constantTimeEquals(std::string_view a, std::string_view b)
 {
     // length alag ho to bhi poori loop chalti hai (time same rehta hai)
     const std::size_t maxLength = a.size() > b.size() ? a.size() : b.size();
-    unsigned char diff = static_cast<unsigned char>(a.size() ^ b.size());
+    // Length diff ko poore 64-bit me rakho (unsigned char me truncate karne se
+    // 256 ke multiple length-difference "equal" ho jata tha).
+    std::uint64_t diff = static_cast<std::uint64_t>(a.size() ^ b.size());
     for (std::size_t i = 0; i < maxLength; ++i) {
         const unsigned char x = i < a.size() ? static_cast<unsigned char>(a[i]) : 0;
         const unsigned char y = i < b.size() ? static_cast<unsigned char>(b[i]) : 0;
-        diff = static_cast<unsigned char>(diff | (x ^ y));
+        diff |= static_cast<unsigned char>(x ^ y);
     }
     return diff == 0;
 }

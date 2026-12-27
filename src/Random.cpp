@@ -119,15 +119,10 @@ std::vector<std::uint8_t> Random::secureBytes(std::size_t count)
 
 Random& Random::shared()
 {
-    // function-local static: C++11 se thread-safe init. Engine ko mutex se
-    // bachate hain (ek hi engine par do thread ek saath = data race).
-    static Random instance;
-    static std::mutex lock;
-    static thread_local Random* threadCopy = nullptr;
-    (void)lock;
-    (void)instance;
-    if (threadCopy == nullptr) threadCopy = new Random();
-    return *threadCopy;
+    // Per-thread instance, C++11 thread-safe init. Pehle `new Random()` kabhi
+    // delete nahi hota tha (leak) aur instance/lock dead the.
+    static thread_local Random instance;
+    return instance;
 }
 
 // ============================================================

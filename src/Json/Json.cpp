@@ -706,7 +706,19 @@ JsonRef JsonRef::operator[](const char* key)
 
 JsonRef JsonRef::operator[](std::size_t index)
 {
-    return guarded([&] { return JsonRef(&(*nodeOf(node))[index]); });
+    return guarded([&] {
+        // Json::operator[] jaisa hi SIZE_MAX guard (nlohmann idx+1 wrap rokne ke liye)
+        if (index == std::numeric_limits<std::size_t>::max()) {
+            throw JsonRangeError("nova::JsonRef::operator[]: index out of range");
+        }
+        try {
+            return JsonRef(&(*nodeOf(node))[index]);
+        } catch (const std::bad_alloc&) {
+            throw JsonRangeError("nova::JsonRef::operator[]: index too large");
+        } catch (const std::length_error&) {
+            throw JsonRangeError("nova::JsonRef::operator[]: index too large");
+        }
+    });
 }
 
 JsonRef JsonRef::at(const std::string& key)

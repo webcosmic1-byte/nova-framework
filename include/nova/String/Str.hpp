@@ -194,7 +194,7 @@ public:
     int toInt() const;
     long long toLong() const;
     double toDouble() const;
-    bool toBool() const;                                 // "true"/"1"/"yes"/"on"
+    bool toBool() const;                                 // "true"/"1"/"yes"/"on"/"y" (case-insensitive)
 
     // ---- Misc ----
     Str clone() const;

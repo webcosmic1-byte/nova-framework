@@ -5,8 +5,20 @@
 #include <nova/Map.hpp>
 
 #include <algorithm>
+#include <cctype>
 
 namespace nova {
+
+namespace {
+
+std::string lowerCopy(const std::string& text)
+{
+    std::string out = text;
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+} // namespace
 
 // ============================================================
 //  construction
@@ -141,7 +153,8 @@ bool Map::getBool(const std::string& key, bool defaultValue) const
     if (it->second.isBoolean()) return it->second.toBool();
     if (it->second.isNumber()) return it->second.toDouble() != 0.0;
     if (it->second.isString()) {
-        const std::string text = it->second.asString();
+        // case-insensitive: "TRUE"/"Yes"/"ON" bhi true (Config/queryBool jaisa)
+        const std::string text = lowerCopy(it->second.asString());
         return text == "1" || text == "true" || text == "yes" || text == "on";
     }
     return defaultValue;

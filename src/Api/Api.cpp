@@ -20,15 +20,6 @@ std::string lowerCopy(const std::string& text)
     return out;
 }
 
-std::string trimCopy(const std::string& text)
-{
-    std::size_t b = 0;
-    std::size_t e = text.size();
-    while (b < e && std::isspace(static_cast<unsigned char>(text[b]))) ++b;
-    while (e > b && std::isspace(static_cast<unsigned char>(text[e - 1]))) --e;
-    return text.substr(b, e - b);
-}
-
 std::vector<std::string> splitBy(const std::string& text, char sep)
 {
     std::vector<std::string> out;
@@ -415,7 +406,9 @@ Router& resource(Router& router, const std::string& base, const ResourceHandlers
         router.put(prefix + "/{id}", handlers.update);
         if (!name.empty()) router.name(withName("update"));
         router.patch(prefix + "/{id}", handlers.update);
-        if (!name.empty()) router.name(withName("update"));
+        // PATCH ko alag naam do taaki duplicate "update" na ho (warna
+        // Router::route("update") sirf PUT wala deta, PATCH URL generate na hota).
+        if (!name.empty()) router.name(withName("update.patch"));
     }
     if (handlers.destroy) {
         router.del(prefix + "/{id}", handlers.destroy);

@@ -569,14 +569,66 @@ bool Request::queryBool(const std::string& name, bool defaultValue) const
 Request& Request::setQueryParam(const std::string& name, const std::string& value)
 {
     query_[name] = value;
-    queryString_ = buildQueryString(query_);
+
+    // queryString_ ko in-place update karo: baaki params ka original order,
+    // duplicate keys aur percent-encoding bache rahe. Pehle poora string map se
+    // dobara banta tha (buildQueryString) -> order/encoding kho jate the.
+    const std::string encodedName = urlEncode(name);
+    const std::string encodedValue = urlEncode(value);
+    std::string out;
+    bool replaced = false;
+    std::size_t start = 0;
+    while (start <= queryString_.size()) {
+        const std::size_t amp = queryString_.find('&', start);
+        const std::string part = (amp == std::string::npos)
+                                     ? queryString_.substr(start)
+                                     : queryString_.substr(start, amp - start);
+        if (!part.empty()) {
+            if (!out.empty()) out += '&';
+            const std::size_t eq = part.find('=');
+            const std::string rawKey = (eq == std::string::npos) ? part : part.substr(0, eq);
+            if (!replaced && urlDecode(rawKey) == name) {
+                out += encodedName + "=" + encodedValue;
+                replaced = true;
+            } else {
+                out += part;
+            }
+        }
+        if (amp == std::string::npos) break;
+        start = amp + 1;
+    }
+    if (!replaced) {
+        if (!out.empty()) out += '&';
+        out += encodedName + "=" + encodedValue;
+    }
+    queryString_ = out;
     return *this;
 }
 
 Request& Request::removeQueryParam(const std::string& name)
 {
     query_.erase(name);
-    queryString_ = buildQueryString(query_);
+
+    // Sirf matching param hatao, baaki original order/encoding waise hi rahe.
+    std::string out;
+    std::size_t start = 0;
+    while (start <= queryString_.size()) {
+        const std::size_t amp = queryString_.find('&', start);
+        const std::string part = (amp == std::string::npos)
+                                     ? queryString_.substr(start)
+                                     : queryString_.substr(start, amp - start);
+        if (!part.empty()) {
+            const std::size_t eq = part.find('=');
+            const std::string rawKey = (eq == std::string::npos) ? part : part.substr(0, eq);
+            if (urlDecode(rawKey) != name) {
+                if (!out.empty()) out += '&';
+                out += part;
+            }
+        }
+        if (amp == std::string::npos) break;
+        start = amp + 1;
+    }
+    queryString_ = out;
     return *this;
 }
 

@@ -34,6 +34,9 @@ nova::Date::parse("2026-12-25");      // ISO 8601
 `isLeapYear()`, `isWeekend()`, `isWeekday()`,
 `monthName()`, `weekdayName()`, `monthShortName()`, `weekdayShortName()`.
 
+Note: `weekOfYear()` simple formula `(dayOfYear() - 1) / 7 + 1` use karta hai — ISO-8601
+week nahi. Saal ke pehle/aakhri dinon par ISO se alag aa sakta hai.
+
 ## Text / conversion
 
 `toString()` -> `"YYYY-MM-DD HH:MM:SS"`, `toDateString()`, `toTimeString()`,

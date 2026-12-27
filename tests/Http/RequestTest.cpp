@@ -112,7 +112,9 @@ int main()
         checkBool("queryDouble", r.queryDouble("n") == 3.5, true);
         checkInt("queryInt bad value -> default", r.queryInt("q", -1), -1);
         r.setQueryParam("page", "3");
-        checkStr("setQueryParam -> queryString", r.queryString(), "flag=true&n=3.5&page=3&q=hello%20world");
+        // Naya behaviour: original order/encoding preserve hoti hai, sirf naya
+        // param end me add hota hai (pehle map se poora rebuild hota tha).
+        checkStr("setQueryParam -> queryString", r.queryString(), "q=hello+world&flag=true&n=3.5&page=3");
         r.removeQueryParam("page");
         checkBool("removeQueryParam", r.hasQuery("page"), false);
     }
