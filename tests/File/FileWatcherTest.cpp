@@ -13,7 +13,9 @@ using namespace nova;
 
 NOVA_TEST_MAIN("nova::FileWatcher")
 
-    const std::string dir = (std::filesystem::temp_directory_path() / "nova_filewatcher_test").string();
+    // generic_string(): har platform par forward slash (Windows par bhi) —
+    // FileWatcher bhi paths isi shakal me deta hai
+    const std::string dir = (std::filesystem::temp_directory_path() / "nova_filewatcher_test").generic_string();
     FileSystem::removeAll(dir);
     FileSystem::createDirectories(dir);
 

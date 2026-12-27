@@ -11,6 +11,16 @@ namespace nova {
 
 namespace fs = std::filesystem;
 
+namespace {
+
+// path ko ek hi shakal me lo — har platform par forward slash (Windows ka '\\' bhi '/')
+std::string normalizePath(const std::string& path)
+{
+    return fs::path(path).generic_string();
+}
+
+} // namespace
+
 FileWatcher::Entry FileWatcher::snapshot(const std::string& path) const
 {
     Entry entry;
@@ -29,7 +39,8 @@ FileWatcher::Entry FileWatcher::snapshot(const std::string& path) const
 
 void FileWatcher::add(const std::string& filePath)
 {
-    watched_[filePath] = snapshot(filePath);
+    const std::string key = normalizePath(filePath);
+    watched_[key] = snapshot(key);
 }
 
 void FileWatcher::scanDirectory(const std::string& directory, bool recursive)
@@ -39,11 +50,17 @@ void FileWatcher::scanDirectory(const std::string& directory, bool recursive)
 
     if (recursive) {
         for (auto it = fs::recursive_directory_iterator(directory, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec)) watched_[it->path().string()] = snapshot(it->path().string());
+            if (it->is_regular_file(ec)) {
+                const std::string key = normalizePath(it->path().string());
+                watched_[key] = snapshot(key);
+            }
         }
     } else {
         for (auto it = fs::directory_iterator(directory, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec)) watched_[it->path().string()] = snapshot(it->path().string());
+            if (it->is_regular_file(ec)) {
+                const std::string key = normalizePath(it->path().string());
+                watched_[key] = snapshot(key);
+            }
         }
     }
 }
@@ -55,7 +72,7 @@ void FileWatcher::addDirectory(const std::string& directory, bool recursive)
     scanDirectory(directory, recursive);
 }
 
-void FileWatcher::remove(const std::string& path) { watched_.erase(path); }
+void FileWatcher::remove(const std::string& path) { watched_.erase(normalizePath(path)); }
 
 void FileWatcher::clear()
 {
@@ -73,13 +90,13 @@ std::vector<FileWatcher::Event> FileWatcher::poll()
         if (recursive_) {
             for (auto it = fs::recursive_directory_iterator(directory, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (!it->is_regular_file(ec)) continue;
-                const std::string path = it->path().string();
+                const std::string path = normalizePath(it->path().string());
                 if (watched_.find(path) == watched_.end()) watched_[path] = Entry{};   // pehle se "nahi tha"
             }
         } else {
             for (auto it = fs::directory_iterator(directory, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
                 if (!it->is_regular_file(ec)) continue;
-                const std::string path = it->path().string();
+                const std::string path = normalizePath(it->path().string());
                 if (watched_.find(path) == watched_.end()) watched_[path] = Entry{};
             }
         }
@@ -111,8 +128,9 @@ std::vector<FileWatcher::Event> FileWatcher::pollFor(std::chrono::milliseconds i
 
 bool FileWatcher::hasChanged(const std::string& filePath)
 {
+    const std::string key = normalizePath(filePath);
     for (const auto& event : poll()) {
-        if (event.path == filePath) return true;
+        if (event.path == key) return true;
     }
     return false;
 }
