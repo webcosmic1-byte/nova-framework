@@ -8,6 +8,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 
 #if !defined(_WIN32)
@@ -142,10 +143,14 @@ int Timezone::offsetAt(std::int64_t epochSeconds) const
         std::tm local{};
 #if defined(_WIN32)
         localtime_s(&local, &t);
+        // Windows ke tm me tm_gmtoff nahi hota — local wall-clock ko UTC maan kar
+        // epoch nikaalo, aur usse farq lo
+        const std::time_t asUtc = _mkgmtime(&local);
+        return static_cast<int>(static_cast<long long>(asUtc) - static_cast<long long>(t));
 #else
         localtime_r(&t, &local);
-#endif
         return static_cast<int>(local.tm_gmtoff);
+#endif
     }
 
     if (!hasTransitions_) return fixedOffsetSeconds_;
