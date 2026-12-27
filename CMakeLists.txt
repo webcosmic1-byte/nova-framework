@@ -119,6 +119,15 @@ add_library(nova
         src/Crypto/Aes.cpp
         src/Crypto/Crypto.cpp
         src/Crypto/Password.cpp
+        src/Result.cpp
+        src/Thread/Thread.cpp
+        src/Thread/ThreadPool.cpp
+        src/Thread/Mutex.cpp
+        src/Thread/RWLock.cpp
+        src/Thread/ConditionVariable.cpp
+        src/Thread/Semaphore.cpp
+        src/Thread/Latch.cpp
+        src/Thread/Barrier.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
@@ -141,6 +150,12 @@ target_include_directories(nova PRIVATE ${cpp_httplib_SOURCE_DIR})
 if (WIN32)
     target_link_libraries(nova PRIVATE ws2_32)
 endif ()
+
+# std::thread ke liye (Linux par -pthread, Windows par apne aap).
+# PUBLIC hai: jiska project Nova link kare, usko bhi threads chahiye.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(nova PUBLIC Threads::Threads)
 
 # ---- Third-party: OpenSSL (HTTPS / TLS) ----
 # nlohmann ki tarah hi: sirf Nova ke andar (src/Http/Tls.cpp) use hota hai,

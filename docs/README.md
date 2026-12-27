@@ -27,6 +27,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [random.md](random.md) | `nova::Random` — OS entropy, ranges, choice, shuffle, token, uuid |
 | [encoding.md](encoding.md) | `nova::Base64`, `Base64Url`, `Hex`, `Url`, `Html`, `Punycode` |
 | [crypto.md](crypto.md) | `nova::Sha256` / `Sha1` / `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes*`, `Password`, `Crypto` |
+| [thread.md](thread.md) | `nova::Thread`, `ThreadPool`, `Mutex`/`Lock`, `RWLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` |
+| [result.md](result.md) | `nova::Result<T, E>`, `Result<void, E>`, `nova::Error`, `ResultError` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

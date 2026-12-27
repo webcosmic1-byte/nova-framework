@@ -1,0 +1,93 @@
+// ============================================================
+//  nova::ThreadPool — implementation
+// ============================================================
+
+#include <nova/Thread/ThreadPool.hpp>
+
+namespace nova {
+
+ThreadPool::ThreadPool(std::size_t threads)
+{
+    if (threads == 0) threads = std::thread::hardware_concurrency();
+    if (threads == 0) threads = 1;
+
+    threadCount_ = threads;
+    workers_.reserve(threads);
+    for (std::size_t i = 0; i < threads; ++i) {
+        workers_.emplace_back([this] { workerLoop(); });
+    }
+}
+
+ThreadPool::~ThreadPool() { shutdown(); }
+
+void ThreadPool::workerLoop()
+{
+    for (;;) {
+        std::function<void()> task;
+
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            cv_.wait(lock, [this] { return stopping_ || !tasks_.empty(); });
+            if (stopping_ && tasks_.empty()) return;
+
+            task = std::move(tasks_.front());
+            tasks_.pop();
+            ++active_;
+        }
+
+        try {
+            task();
+        } catch (...) {
+            // packaged_task exception ko future me rakh deta hai; ye sirf safety
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            --active_;
+            if (tasks_.empty() && active_ == 0) idleCv_.notify_all();
+        }
+    }
+}
+
+std::size_t ThreadPool::size() const noexcept { return threadCount_; }
+
+std::size_t ThreadPool::pending() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return tasks_.size();
+}
+
+bool ThreadPool::isRunning() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return !stopping_;
+}
+
+bool ThreadPool::isBusy() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return !tasks_.empty() || active_ > 0;
+}
+
+void ThreadPool::waitAll()
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    idleCv_.wait(lock, [this] { return tasks_.empty() && active_ == 0; });
+}
+
+void ThreadPool::shutdown()
+{
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (stopping_) return;
+        stopping_ = true;
+    }
+    cv_.notify_all();
+
+    for (auto& worker : workers_) {
+        if (worker.joinable()) worker.join();
+    }
+    workers_.clear();
+}
+
+} // namespace nova

@@ -145,6 +145,8 @@ int main() {
 | `<nova/Random.hpp>` | `nova::Random` | random: OS-entropy seed, `nextInt(1,6)`, `nextDouble`, `bytes`, `hex`, `token`, `choice`, `shuffle`, `sample`, `uuid()` |
 | `<nova/Encoding.hpp>` | `nova::Base64`, `Base64Url`, `Hex`, `Url`, `Html`, `Punycode` | encode/decode: Base64 (RFC 4648), hex, URL percent-encoding, HTML escape, Punycode / IDN (`xn--`) |
 | `<nova/Crypto.hpp>` | `nova::Sha256`, `Sha1`, `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes`, `AesCbc`, `AesCtr`, `AesGcm`, `Password`, `Crypto` | hashes, HMAC, PBKDF2, bcrypt + Argon2 password hash, AES (CBC / CTR / GCM), `constantTimeEquals`, `wipe` |
+| `<nova/Thread.hpp>` | `nova::Thread`, `ThreadPool`, `Mutex`, `Lock`, `RWLock`, `ReadLock`, `WriteLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` | concurrency: threads, thread pool with futures, mutex/lock, reader-writer lock, condition variable, semaphore, latch, barrier, once, atomic helpers |
+| `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
 
 ## Folder layout
 
