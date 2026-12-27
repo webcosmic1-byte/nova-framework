@@ -1,4 +1,4 @@
-# nova-framework
+![Nova Logo](https://nova-site-7tks.onrender.com/assets/img/nova-logo.png)   # nova-framework
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
