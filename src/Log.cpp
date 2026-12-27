@@ -239,6 +239,34 @@ std::string formatLogRecord(const LogRecord& record, const std::string& pattern,
     return out;
 }
 
+std::string formatLogRecordJson(const LogRecord& record)
+{
+    auto escape = [](const std::string& text) {
+        std::string out;
+        for (char ch : text) {
+            switch (ch) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\t': out += "\\t"; break;
+            case '\r': out += "\\r"; break;
+            default: out += ch; break;
+            }
+        }
+        return out;
+    };
+
+    std::string out = "{\"time\":\"" + escape(record.time) + "\",\"level\":\"" + escape(logLevelName(record.level)) +
+                      "\",\"logger\":\"" + escape(record.logger) + "\",\"msg\":\"" + escape(record.message) + "\"";
+    if (!record.file.empty()) {
+        out += ",\"file\":\"" + escape(record.file) + "\"";
+        out += ",\"line\":" + std::to_string(record.line);
+    }
+    out += ",\"thread\":" + std::to_string(record.threadId) + "}";
+    return out;
+}
+
+
 // ============================================================
 //  sinks
 // ============================================================
@@ -391,7 +419,7 @@ void Logger::log(LogLevel level, const std::string& message, const char* file, i
     record.threadId = currentThreadId();
 
     std::lock_guard<std::mutex> lock(mutex_);
-    const std::string text = formatLogRecord(record, pattern_, true);
+    const std::string text = json_.load() ? formatLogRecordJson(record) : formatLogRecord(record, pattern_, true);
     for (const auto& sink : sinks_) {
         if (sink) sink->write(record, text);
     }
@@ -458,6 +486,15 @@ void Logger::reset()
 void Log::setLevel(LogLevel level) { Logger::defaultLogger().setLevel(level); }
 LogLevel Log::level() { return Logger::defaultLogger().level(); }
 void Log::setPattern(const std::string& pattern) { Logger::defaultLogger().setPattern(pattern); }
+void Log::setJson(bool on) { Logger::defaultLogger().setJson(on); }
+bool Log::json() { return Logger::defaultLogger().json(); }
+
+void Log::setLevelFromEnv(const std::string& envName)
+{
+    const char* value = std::getenv(envName.c_str());
+    if (value == nullptr || *value == '\0') return;
+    Logger::defaultLogger().setLevel(logLevelFromString(value, Logger::defaultLogger().level()));
+}
 void Log::setColor(bool on) { logSetColorEnabled(on); }
 bool Log::color() { return logColorEnabled(); }
 

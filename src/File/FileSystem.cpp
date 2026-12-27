@@ -589,6 +589,15 @@ std::string FileSystem::homePath()
     return home ? std::string(home) : std::string();
 }
 
+std::string FileSystem::executablePath()
+{
+    std::error_code ec;
+    const auto p = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec) return p.string();
+
+    return std::string();   // Windows par abhi khaali (baad me add kar sakte hain)
+}
+
 std::string FileSystem::absolute(const std::string& path)
 {
     std::error_code ec;

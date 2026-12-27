@@ -144,6 +144,18 @@ add_library(nova
         src/Format/Protobuf.cpp
         src/Format/Sql.cpp
         src/Format/Diff.cpp
+        src/Time/Duration.cpp
+        src/Time/Timer.cpp
+        src/Time/Clock.cpp
+        src/Time/Timezone.cpp
+        src/Memory/ArenaAllocator.cpp
+        src/Memory/PoolAllocator.cpp
+        src/Serial/Binary.cpp
+        src/Serial/MessagePack.cpp
+        src/Serial/Cbor.cpp
+        src/Serial/Bson.cpp
+        src/Argv.cpp
+        src/File/FileWatcher.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
@@ -317,3 +329,12 @@ install(FILES
         "${CMAKE_CURRENT_BINARY_DIR}/NovaConfigVersion.cmake"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Nova
 )
+
+# pkg-config: pkg-config --cflags --libs nova
+configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/nova.pc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/nova.pc"
+        @ONLY
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/nova.pc"
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)

@@ -148,6 +148,11 @@ int main() {
 | `<nova/Thread.hpp>` | `nova::Thread`, `ThreadPool`, `Mutex`, `Lock`, `RWLock`, `ReadLock`, `WriteLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` | concurrency: threads, thread pool with futures, mutex/lock, reader-writer lock, condition variable, semaphore, latch, barrier, once, atomic helpers |
 | `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
 | `<nova/Format.hpp>` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | data formats: CSV/INI/TOML/YAML parsers, XML + XPath, HTML + CSS selector, URI + query string, MIME lookup, gzip/zip/tar, protobuf wire, basic SQL parser, text diff/patch/merge |
+| `<nova/Time.hpp>` | `nova::Duration`, `Timer`, `Clock`, `Timezone` | time: durations, stopwatch, system/mock clock, timezone (fixed / local / IANA tzdata) |
+| `<nova/Memory.hpp>` | `nova::ArenaAllocator`, `PoolAllocator`, `ObjectPool<T>`, `SmallVector<T,N>`, `RingBuffer<T>` | memory: bump arena, fixed-size pool, object pool, inline small vector, ring buffer |
+| `<nova/Serial.hpp>` | `nova::BinaryWriter`, `BinaryReader`, `MessagePack`, `Cbor`, `Bson` | serialization: binary format + MessagePack / CBOR / BSON <-> `Json` |
+| `<nova/Argv.hpp>` | `nova::Argv` | command line arguments parser (`--flag`, `--key=value`, `-k value`, positional) |
+| `<nova/File/FileWatcher.hpp>` | `nova::FileWatcher` | polling based file change detection (Created / Modified / Deleted) |
 
 ## Folder layout
 

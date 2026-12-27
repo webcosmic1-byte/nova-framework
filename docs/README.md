@@ -30,6 +30,11 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [thread.md](thread.md) | `nova::Thread`, `ThreadPool`, `Mutex`/`Lock`, `RWLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` |
 | [result.md](result.md) | `nova::Result<T, E>`, `Result<void, E>`, `nova::Error`, `ResultError` |
 | [formats.md](formats.md) | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` |
+| [time.md](time.md) | `nova::Duration`, `Timer`, `Clock`, `Timezone` |
+| [memory.md](memory.md) | `nova::ArenaAllocator`, `PoolAllocator`, `ObjectPool`, `SmallVector`, `RingBuffer` |
+| [serialization.md](serialization.md) | `nova::BinaryWriter` / `BinaryReader`, `MessagePack`, `Cbor`, `Bson` |
+| [argv.md](argv.md) | `nova::Argv` — command line parser |
+| [filewatcher.md](filewatcher.md) | `nova::FileWatcher` — polling based file change events |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

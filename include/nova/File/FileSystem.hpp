@@ -90,6 +90,7 @@ public:
     static void currentPath(const std::string& path);       // go to a folder
     static std::string tempPath();                          // system temp folder
     static std::string homePath();                          // HOME / USERPROFILE
+    static std::string executablePath();                   // chal rahe program ka poora path
     static std::string absolute(const std::string& path);
     static std::string canonical(const std::string& path);
     static std::string weaklyCanonical(const std::string& path);

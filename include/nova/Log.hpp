@@ -73,6 +73,10 @@ struct LogRecord {
 // Placeholders: {time} {level} {msg} {name} {file} {line} {thread}
 std::string formatLogRecord(const LogRecord& record, const std::string& pattern, bool color);
 
+// Turns a record into one JSON line (structured logs).
+// {"time":"...","level":"info","logger":"default","msg":"...","file":"...","line":0,"thread":0}
+std::string formatLogRecordJson(const LogRecord& record);
+
 // ============================================================
 //  Sinks — where the lines go
 // ============================================================
@@ -155,6 +159,7 @@ private:
     std::string name_;
     std::atomic<LogLevel> level_{LogLevel::Info};
     std::string pattern_ = "{time} [{level}] {msg}";
+    std::atomic<bool> json_{false};
     std::vector<std::shared_ptr<LogSink>> sinks_;
     mutable std::mutex mutex_;
 
@@ -175,6 +180,10 @@ public:
 
     void setPattern(const std::string& pattern);
     std::string pattern() const;
+
+    // structured JSON lines (pattern ki jagah)
+    void setJson(bool on) { json_.store(on); }
+    bool json() const { return json_.load(); }
 
     void addSink(std::shared_ptr<LogSink> sink);
     bool hasFileSink(const std::string& path) const;      // already logging to this file?
@@ -208,6 +217,9 @@ public:
     static LogLevel level();
 
     static void setPattern(const std::string& pattern);
+    static void setJson(bool on);          // JSON line format on/off
+    static bool json();
+    static void setLevelFromEnv(const std::string& envName = "NOVA_LOG_LEVEL");   // env se level
     static void setColor(bool on);
     static bool color();
     static void setFile(const std::string& path, std::size_t maxBytes = 0, int maxFiles = 0);

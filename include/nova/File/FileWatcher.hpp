@@ -1,0 +1,68 @@
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace nova {
+
+// ============================================================
+//  nova::FileWatcher — file/folder me badlav pakadna (polling se)
+//
+//  Usage:
+//      nova::FileWatcher watcher;
+//      watcher.add("config.json");          // ek file
+//      watcher.addDirectory("views");       // folder (recursive)
+//
+//      // loop me (ya har frame me) check karo:
+//      for (const auto& event : watcher.poll()) {
+//          // event.type: Created / Modified / Deleted
+//          // event.path: kaunsi file
+//      }
+//
+//      watcher.hasChanged("config.json");   // true/false
+//
+//  Andar poll hota hai (mtime + size compare) — koi OS API nahi,
+//  isliye har platform par chalta hai. poll() ko apne loop me bulao
+//  (ya pollFor(ms) se wait karo).
+// ============================================================
+class FileWatcher {
+public:
+    enum class EventType { Created, Modified, Deleted };
+
+    struct Event {
+        EventType type = EventType::Modified;
+        std::string path;
+    };
+
+    FileWatcher() = default;
+
+    void add(const std::string& filePath);
+    void addDirectory(const std::string& directory, bool recursive = true);
+    void remove(const std::string& path);
+    void clear();
+
+    std::vector<Event> poll();
+    std::vector<Event> pollFor(std::chrono::milliseconds interval);
+    bool hasChanged(const std::string& filePath);
+
+    std::size_t watchedCount() const { return watched_.size(); }
+
+private:
+    struct Entry {
+        bool exists = false;
+        std::int64_t mtime = 0;
+        std::uint64_t size = 0;
+    };
+
+    std::unordered_map<std::string, Entry> watched_;
+    std::vector<std::string> directories_;
+    bool recursive_ = true;
+
+    Entry snapshot(const std::string& path) const;
+    void scanDirectory(const std::string& directory, bool recursive);
+};
+
+} // namespace nova

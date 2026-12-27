@@ -88,6 +88,10 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `thread_example.cpp` | `nova::Thread`, `ThreadPool`, `Mutex`, `Atomic`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once` | `./build/example_thread_example` |
 | `result_example.cpp` | `nova::Result` / `nova::Error` | `./build/example_result_example` |
 | `formats_example.cpp` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | `./build/example_formats_example` |
+| `time_example.cpp` | `nova::Duration`, `Timer`, `Clock`, `Timezone` | `./build/example_time_example` |
+| `memory_example.cpp` | `nova::ArenaAllocator`, `PoolAllocator`, `ObjectPool`, `SmallVector`, `RingBuffer` | `./build/example_memory_example` |
+| `serial_example.cpp` | `nova::BinaryWriter`, `MessagePack`, `Cbor`, `Bson` | `./build/example_serial_example` |
+| `argv_example.cpp` | `nova::Argv` — command line parsing | `./build/example_argv_example` |
 
 ## Try karo
 
