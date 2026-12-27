@@ -1,0 +1,608 @@
+// ============================================================
+//  nova::Yaml — implementation
+// ============================================================
+
+#include <nova/Format/Yaml.hpp>
+#include <nova/Format/FormatError.hpp>
+
+#include <cctype>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+namespace nova {
+
+namespace {
+
+std::string trim(const std::string& text)
+{
+    std::size_t start = 0;
+    std::size_t end = text.size();
+    while (start < end && (text[start] == ' ' || text[start] == '\t')) ++start;
+    while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) --end;
+    return text.substr(start, end - start);
+}
+
+bool isNullWord(const std::string& s)
+{
+    return s.empty() || s == "~" || s == "null" || s == "Null" || s == "NULL";
+}
+
+// quoted string ke andar ka ':' na ho — simple check
+std::size_t findMappingColon(const std::string& line)
+{
+    bool inSingle = false;
+    bool inDouble = false;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char ch = line[i];
+        if (ch == '"' && !inSingle) inDouble = !inDouble;
+        else if (ch == '\'' && !inDouble) inSingle = !inSingle;
+        else if (ch == ':' && !inSingle && !inDouble) {
+            if (i + 1 == line.size() || line[i + 1] == ' ' || line[i + 1] == '\t') return i;
+        }
+    }
+    return std::string::npos;
+}
+
+std::string stripComment(const std::string& text)
+{
+    bool inSingle = false;
+    bool inDouble = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (ch == '"' && !inSingle) inDouble = !inDouble;
+        else if (ch == '\'' && !inDouble) inSingle = !inSingle;
+        else if (ch == '#' && !inSingle && !inDouble && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\t')) {
+            return text.substr(0, i);
+        }
+    }
+    return text;
+}
+
+// ---- flow values: [a, b] aur {a: 1} ----
+class FlowParser {
+public:
+    explicit FlowParser(const std::string& text) : text_(text) {}
+
+    Json parse()
+    {
+        const Json value = parseValue();
+        skipSpaces();
+        if (pos_ != text_.size()) throw FormatError("Yaml: flow value ke baad faltu text");
+        return value;
+    }
+
+private:
+    std::string text_;
+    std::size_t pos_ = 0;
+
+    void skipSpaces()
+    {
+        while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t')) ++pos_;
+    }
+
+    Json parseValue()
+    {
+        skipSpaces();
+        if (pos_ >= text_.size()) throw FormatError("Yaml: flow value adhura");
+        const char ch = text_[pos_];
+        if (ch == '[') return parseSequence();
+        if (ch == '{') return parseMapping();
+        if (ch == '"') return Json(parseDoubleQuoted());
+        if (ch == '\'') return Json(parseSingleQuoted());
+        return Json(plainScalar(readPlain()));
+    }
+
+    Json parseSequence()
+    {
+        ++pos_;
+        Json arr = Json::array();
+        skipSpaces();
+        if (pos_ < text_.size() && text_[pos_] == ']') {
+            ++pos_;
+            return arr;
+        }
+        for (;;) {
+            arr.pushBack(parseValue());
+            skipSpaces();
+            if (pos_ >= text_.size()) throw FormatError("Yaml: flow sequence band nahi hua");
+            if (text_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (text_[pos_] == ']') {
+                ++pos_;
+                return arr;
+            }
+            throw FormatError("Yaml: flow sequence me ',' ya ']' chahiye");
+        }
+    }
+
+    Json parseMapping()
+    {
+        ++pos_;
+        Json obj = Json::object();
+        skipSpaces();
+        if (pos_ < text_.size() && text_[pos_] == '}') {
+            ++pos_;
+            return obj;
+        }
+        for (;;) {
+            skipSpaces();
+            std::string key;
+            if (pos_ < text_.size() && text_[pos_] == '"') key = parseDoubleQuoted();
+            else if (pos_ < text_.size() && text_[pos_] == '\'') key = parseSingleQuoted();
+            else key = readPlain();
+
+            skipSpaces();
+            if (pos_ >= text_.size() || text_[pos_] != ':') throw FormatError("Yaml: flow map me ':' chahiye");
+            ++pos_;
+            obj[key] = parseValue();
+            skipSpaces();
+            if (pos_ >= text_.size()) throw FormatError("Yaml: flow map band nahi hua");
+            if (text_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (text_[pos_] == '}') {
+                ++pos_;
+                return obj;
+            }
+            throw FormatError("Yaml: flow map me ',' ya '}' chahiye");
+        }
+    }
+
+    std::string readPlain()
+    {
+        const std::size_t start = pos_;
+        while (pos_ < text_.size() && text_[pos_] != ',' && text_[pos_] != ']' && text_[pos_] != '}' &&
+               text_[pos_] != ':') {
+            ++pos_;
+        }
+        return trim(text_.substr(start, pos_ - start));
+    }
+
+    std::string parseDoubleQuoted()
+    {
+        ++pos_;
+        std::string out;
+        while (pos_ < text_.size()) {
+            const char ch = text_[pos_++];
+            if (ch == '"') return out;
+            if (ch == '\\' && pos_ < text_.size()) {
+                const char esc = text_[pos_++];
+                switch (esc) {
+                case 'n': out += '\n'; break;
+                case 't': out += '\t'; break;
+                case 'r': out += '\r'; break;
+                case '"': out += '"'; break;
+                case '\\': out += '\\'; break;
+                default: out += esc; break;
+                }
+                continue;
+            }
+            out += ch;
+        }
+        throw FormatError("Yaml: double-quoted string band nahi hui");
+    }
+
+    std::string parseSingleQuoted()
+    {
+        ++pos_;
+        std::string out;
+        while (pos_ < text_.size()) {
+            const char ch = text_[pos_++];
+            if (ch == '\'') {
+                if (pos_ < text_.size() && text_[pos_] == '\'') {
+                    out += '\'';
+                    ++pos_;
+                    continue;
+                }
+                return out;
+            }
+            out += ch;
+        }
+        throw FormatError("Yaml: single-quoted string band nahi hui");
+    }
+
+    static Json plainScalar(const std::string& raw)
+    {
+        if (isNullWord(raw)) return Json();
+        if (raw == "true" || raw == "True" || raw == "TRUE") return Json(true);
+        if (raw == "false" || raw == "False" || raw == "FALSE") return Json(false);
+
+        // number?
+        bool numeric = !raw.empty();
+        bool hasDot = false;
+        bool hasExp = false;
+        std::size_t start = (raw[0] == '-' || raw[0] == '+') ? 1 : 0;
+        if (start >= raw.size()) numeric = false;
+        for (std::size_t i = start; i < raw.size() && numeric; ++i) {
+            const char ch = raw[i];
+            if (std::isdigit(static_cast<unsigned char>(ch))) continue;
+            if (ch == '.' && !hasDot && !hasExp) {
+                hasDot = true;
+                continue;
+            }
+            if ((ch == 'e' || ch == 'E') && !hasExp) {
+                hasExp = true;
+                if (i + 1 < raw.size() && (raw[i + 1] == '+' || raw[i + 1] == '-')) ++i;
+                continue;
+            }
+            numeric = false;
+        }
+        if (numeric) {
+            try {
+                if (hasDot || hasExp) return Json(std::stod(raw));
+                return Json(static_cast<long long>(std::stoll(raw)));
+            } catch (...) {
+                // bahut bada number -> string hi rehne do
+            }
+        }
+        return Json(raw);
+    }
+};
+
+Json parseScalarText(const std::string& rawIn)
+{
+    const std::string raw = trim(stripComment(rawIn));
+    if (raw.empty()) return Json();
+
+    if (raw[0] == '[' || raw[0] == '{') {
+        FlowParser parser(raw);
+        return parser.parse();
+    }
+    if (raw[0] == '"' || raw[0] == '\'') {
+        FlowParser parser(raw);
+        return parser.parse();
+    }
+    if (raw == "null" || raw == "~" || raw == "Null" || raw == "NULL") return Json();
+    if (raw == "true" || raw == "True" || raw == "TRUE") return Json(true);
+    if (raw == "false" || raw == "False" || raw == "FALSE") return Json(false);
+
+    // number?
+    {
+        bool numeric = true;
+        bool hasDot = false;
+        bool hasExp = false;
+        std::size_t start = (raw[0] == '-' || raw[0] == '+') ? 1 : 0;
+        if (start >= raw.size()) numeric = false;
+        for (std::size_t i = start; i < raw.size() && numeric; ++i) {
+            const char ch = raw[i];
+            if (std::isdigit(static_cast<unsigned char>(ch))) continue;
+            if (ch == '.' && !hasDot && !hasExp) { hasDot = true; continue; }
+            if ((ch == 'e' || ch == 'E') && !hasExp) {
+                hasExp = true;
+                if (i + 1 < raw.size() && (raw[i + 1] == '+' || raw[i + 1] == '-')) ++i;
+                continue;
+            }
+            numeric = false;
+        }
+        if (numeric) {
+            try {
+                if (hasDot || hasExp) return Json(std::stod(raw));
+                return Json(static_cast<long long>(std::stoll(raw)));
+            } catch (...) {
+            }
+        }
+    }
+    return Json(raw);
+}
+
+struct Line {
+    int indent;
+    std::string text;
+};
+
+class Parser {
+public:
+    explicit Parser(std::string_view text) : text_(text) {}
+
+    Json parse()
+    {
+        splitLines();
+        if (lines_.empty()) return Json();
+
+        std::size_t i = 0;
+        Json result = parseNode(i, lines_[0].indent);
+        return result;
+    }
+
+private:
+    std::string_view text_;
+    std::vector<Line> lines_;
+
+    void splitLines()
+    {
+        std::size_t pos = 0;
+        bool firstDoc = true;
+
+        while (pos <= text_.size()) {
+            std::size_t end = text_.find('\n', pos);
+            if (end == std::string_view::npos) end = text_.size();
+            std::string raw(text_.substr(pos, end - pos));
+            pos = end + 1;
+
+            if (!raw.empty() && raw.back() == '\r') raw.pop_back();
+
+            int indent = 0;
+            std::size_t k = 0;
+            while (k < raw.size() && raw[k] == ' ') {
+                ++indent;
+                ++k;
+            }
+            if (k < raw.size() && raw[k] == '\t') throw FormatError("Yaml: tab se indent nahi hoti");
+
+            const std::string content = raw.substr(k);
+            if (content.empty() || content[0] == '#') {
+                if (end == text_.size()) break;
+                continue;
+            }
+            if (content == "---") {
+                if (!firstDoc) break;   // pehla document hi lete hain
+                if (end == text_.size()) break;
+                continue;
+            }
+            if (content == "...") break;
+
+            firstDoc = false;
+            lines_.push_back(Line{indent, content});
+            if (end == text_.size()) break;
+        }
+    }
+
+    static bool isSequenceLine(const Line& line)
+    {
+        return line.text == "-" || line.text.rfind("- ", 0) == 0;
+    }
+
+    Json parseNode(std::size_t& i, int indent)
+    {
+        if (i >= lines_.size()) return Json();
+        if (isSequenceLine(lines_[i])) return parseSequence(i, indent);
+        return parseMapping(i, indent);
+    }
+
+    Json parseSequence(std::size_t& i, int indent)
+    {
+        Json array = Json::array();
+
+        while (i < lines_.size() && lines_[i].indent == indent && isSequenceLine(lines_[i])) {
+            std::string rest = lines_[i].text.substr(1);
+            if (!rest.empty() && rest[0] == ' ') rest = rest.substr(1);
+            rest = trim(rest);
+
+            if (rest.empty() || rest[0] == '#') {
+                ++i;
+                if (i < lines_.size() && lines_[i].indent > indent) {
+                    array.pushBack(parseNode(i, lines_[i].indent));
+                } else {
+                    array.pushBack(Json());
+                }
+                continue;
+            }
+
+            // "- key: value" -> usi line ko nested mapping maano
+            if (rest[0] != '[' && rest[0] != '{' && rest[0] != '"' && rest[0] != '\'' &&
+                findMappingColon(rest) != std::string::npos) {
+                lines_[i].text = rest;
+                lines_[i].indent = indent + 2;
+                array.pushBack(parseMapping(i, indent + 2));
+                continue;
+            }
+
+            // simple scalar (ya flow)
+            array.pushBack(parseScalarText(rest));
+            ++i;
+        }
+        return array;
+    }
+
+    Json parseMapping(std::size_t& i, int indent)
+    {
+        Json object = Json::object();
+
+        while (i < lines_.size() && lines_[i].indent == indent && !isSequenceLine(lines_[i])) {
+            const std::string line = lines_[i].text;
+            const std::size_t colon = findMappingColon(line);
+            if (colon == std::string::npos) {
+                throw FormatError("Yaml: mapping line me ':' nahi mila: " + line);
+            }
+
+            std::string key = trim(line.substr(0, colon));
+            if (key.size() >= 2 && ((key.front() == '"' && key.back() == '"') ||
+                                    (key.front() == '\'' && key.back() == '\''))) {
+                key = key.substr(1, key.size() - 2);
+            }
+            std::string rest = trim(line.substr(colon + 1));
+            ++i;
+
+            if (rest.empty() || rest[0] == '#') {
+                if (i < lines_.size() && lines_[i].indent > indent) {
+                    object[key] = parseNode(i, lines_[i].indent);
+                } else if (i < lines_.size() && lines_[i].indent == indent && isSequenceLine(lines_[i])) {
+                    // YAML me sequence same indent par bhi ho sakti hai
+                    object[key] = parseSequence(i, indent);
+                } else {
+                    object[key] = Json();
+                }
+                continue;
+            }
+
+            // block scalar: | ya >
+            if (rest == "|" || rest == ">" || rest == "|-" || rest == ">-" || rest == "|+" || rest == ">+") {
+                object[key] = parseBlockScalar(i, indent, rest);
+                continue;
+            }
+
+            object[key] = parseScalarText(rest);
+        }
+        return object;
+    }
+
+    Json parseBlockScalar(std::size_t& i, int indent, const std::string& style)
+    {
+        const bool folded = style[0] == '>';
+        const bool strip = style.size() > 1 && style[1] == '-';
+
+        std::vector<std::string> parts;
+        int blockIndent = -1;
+
+        while (i < lines_.size() && lines_[i].indent > indent) {
+            if (blockIndent < 0) blockIndent = lines_[i].indent;
+            std::string content = lines_[i].text;
+            // original indent se blockIndent tak ke spaces hata do
+            const int extra = lines_[i].indent - blockIndent;
+            parts.push_back(std::string(static_cast<std::size_t>(extra > 0 ? extra : 0), ' ') + content);
+            ++i;
+        }
+
+        std::string out;
+        for (std::size_t k = 0; k < parts.size(); ++k) {
+            if (k > 0) out += folded ? " " : "\n";
+            out += parts[k];
+        }
+        if (!strip && !folded) out += '\n';
+        if (!strip && folded) out += '\n';
+        return Json(out);
+    }
+};
+
+// ---- dumper ----
+bool needsQuotes(const std::string& s)
+{
+    if (s.empty()) return true;
+    if (s == "true" || s == "false" || s == "null" || s == "~" || s == "yes" || s == "no") return true;
+    // number jaisa? to quote karo (string hi rehni chahiye)
+    char first = s[0];
+    if (std::isdigit(static_cast<unsigned char>(first)) || first == '-' || first == '+' || first == '.') return true;
+    for (char ch : s) {
+        if (ch == ':' || ch == '#' || ch == '\n' || ch == '\t' || ch == '"' || ch == '\'' || ch == '{' ||
+            ch == '}' || ch == '[' || ch == ']' || ch == ',' || ch == '&' || ch == '*' || ch == '!' ||
+            ch == '|' || ch == '>' || ch == '%' || ch == '@' || ch == '`') {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string quoteYaml(const std::string& s)
+{
+    if (!needsQuotes(s)) return s;
+    std::string out = "\"";
+    for (char ch : s) {
+        switch (ch) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\t': out += "\\t"; break;
+        case '\r': out += "\\r"; break;
+        default: out += ch; break;
+        }
+    }
+    out += '"';
+    return out;
+}
+
+std::string scalarYaml(const Json& value)
+{
+    if (value.isNull()) return "null";
+    if (value.isBoolean()) return value.toBool() ? "true" : "false";
+    if (value.isString()) return quoteYaml(value.asString());
+    if (value.isNumberInteger()) return value.dump();
+    if (value.isNumber()) {
+        std::ostringstream out;
+        out << value.toDouble();
+        return out.str();
+    }
+    return quoteYaml(value.dump());
+}
+
+void dumpNode(const Json& value, int indent, std::string& out)
+{
+    const std::string pad(static_cast<std::size_t>(indent), ' ');
+
+    if (value.isObject()) {
+        if (value.empty()) {
+            out += "{}\n";
+            return;
+        }
+        for (const auto& key : value.keys()) {
+            const Json child = value[key];
+            out += pad + quoteYaml(key) + ":";
+            if (child.isObject() && !child.empty()) {
+                out += "\n";
+                dumpNode(child, indent + 2, out);
+            } else if (child.isArray() && !child.empty()) {
+                out += "\n";
+                dumpNode(child, indent + 2, out);
+            } else if (child.isObject() || child.isArray()) {
+                out += " " + scalarYaml(child) + "\n";
+            } else {
+                out += " " + scalarYaml(child) + "\n";
+            }
+        }
+        return;
+    }
+
+    if (value.isArray()) {
+        if (value.empty()) {
+            out += "[]\n";
+            return;
+        }
+        for (std::size_t i = 0; i < value.size(); ++i) {
+            const Json child = value[i];
+            if (child.isObject() && !child.empty()) {
+                out += pad + "- ";
+                bool first = true;
+                for (const auto& key : child.keys()) {
+                    if (!first) out += pad + "  ";
+                    first = false;
+                    const Json grand = child[key];
+                    out += quoteYaml(key) + ":";
+                    if ((grand.isObject() || grand.isArray()) && grand.size() > 0) {
+                        out += "\n";
+                        dumpNode(grand, indent + 4, out);
+                    } else {
+                        out += " " + scalarYaml(grand) + "\n";
+                    }
+                }
+            } else if (child.isArray() && !child.empty()) {
+                out += pad + "-\n";
+                dumpNode(child, indent + 2, out);
+            } else {
+                out += pad + "- " + scalarYaml(child) + "\n";
+            }
+        }
+        return;
+    }
+
+    out += pad + scalarYaml(value) + "\n";
+}
+
+} // namespace
+
+Json Yaml::parse(std::string_view text)
+{
+    Parser parser(text);
+    return parser.parse();
+}
+
+Json Yaml::parseFile(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw FormatError("Yaml::parseFile: file nahi khuli: " + path);
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return parse(buffer.str());
+}
+
+std::string Yaml::dump(const Json& value)
+{
+    std::string out;
+    dumpNode(value, 0, out);
+    return out;
+}
+
+} // namespace nova

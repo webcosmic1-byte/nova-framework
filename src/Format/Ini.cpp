@@ -1,0 +1,220 @@
+// ============================================================
+//  nova::Ini — implementation
+// ============================================================
+
+#include <nova/Format/Ini.hpp>
+#include <nova/Format/FormatError.hpp>
+
+#include <fstream>
+#include <sstream>
+
+namespace nova {
+
+namespace {
+
+std::string trim(std::string_view text)
+{
+    std::size_t start = 0;
+    std::size_t end = text.size();
+    while (start < end && (text[start] == ' ' || text[start] == '\t' || text[start] == '\r')) ++start;
+    while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) --end;
+    return std::string(text.substr(start, end - start));
+}
+
+// line ke '#' / ';' comment ko hata do (quoted value ke andar wale ko chhodo)
+std::string stripComment(std::string_view line)
+{
+    bool inSingle = false;
+    bool inDouble = false;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char ch = line[i];
+        if (ch == '"' && !inSingle) inDouble = !inDouble;
+        else if (ch == '\'' && !inDouble) inSingle = !inSingle;
+        else if (!inSingle && !inDouble && (ch == '#' || ch == ';')) {
+            return std::string(line.substr(0, i));
+        }
+    }
+    return std::string(line);
+}
+
+std::string unquote(const std::string& value)
+{
+    if (value.size() >= 2) {
+        const char first = value.front();
+        const char last = value.back();
+        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+            return value.substr(1, value.size() - 2);
+        }
+    }
+    return value;
+}
+
+} // namespace
+
+Ini Ini::parse(std::string_view text)
+{
+    Ini ini;
+    std::string currentSection;
+
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        std::size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        const std::string rawLine = stripComment(text.substr(pos, end - pos));
+        const std::string line = trim(rawLine);
+        pos = end + 1;
+
+        if (line.empty()) {
+            if (end == text.size()) break;
+            continue;
+        }
+
+        if (line.front() == '[') {
+            if (line.back() != ']') throw FormatError("Ini::parse: section ka ']' missing: " + line);
+            currentSection = trim(line.substr(1, line.size() - 2));
+            if (currentSection.empty()) throw FormatError("Ini::parse: khaali section naam");
+            if (ini.find(currentSection) == nullptr) ini.sections_.push_back(Section{currentSection, {}});
+            if (end == text.size()) break;
+            continue;
+        }
+
+        const std::size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            throw FormatError("Ini::parse: '=' missing: " + line);
+        }
+        const std::string key = trim(line.substr(0, eq));
+        const std::string value = unquote(trim(line.substr(eq + 1)));
+        if (key.empty()) throw FormatError("Ini::parse: khaali key");
+
+        ini.set(currentSection, key, value);
+
+        if (end == text.size()) break;
+    }
+
+    return ini;
+}
+
+Ini Ini::parseFile(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw FormatError("Ini::parseFile: file nahi khuli: " + path);
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return parse(buffer.str());
+}
+
+Ini::Section* Ini::find(std::string_view name)
+{
+    for (auto& section : sections_) {
+        if (section.name == name) return &section;
+    }
+    return nullptr;
+}
+
+const Ini::Section* Ini::find(std::string_view name) const
+{
+    for (const auto& section : sections_) {
+        if (section.name == name) return &section;
+    }
+    return nullptr;
+}
+
+bool Ini::has(std::string_view section, std::string_view key) const
+{
+    const Section* found = find(section);
+    if (found == nullptr) return false;
+    for (const auto& entry : found->entries) {
+        if (entry.first == key) return true;
+    }
+    return false;
+}
+
+std::string Ini::get(std::string_view section, std::string_view key, const std::string& fallback) const
+{
+    const Section* found = find(section);
+    if (found == nullptr) return fallback;
+    for (const auto& entry : found->entries) {
+        if (entry.first == key) return entry.second;
+    }
+    return fallback;
+}
+
+void Ini::set(std::string_view section, std::string_view key, const std::string& value)
+{
+    Section* found = find(section);
+    if (found == nullptr) {
+        sections_.push_back(Section{std::string(section), {}});
+        found = &sections_.back();
+    }
+    for (auto& entry : found->entries) {
+        if (entry.first == key) {
+            entry.second = value;
+            return;
+        }
+    }
+    found->entries.emplace_back(std::string(key), value);
+}
+
+bool Ini::remove(std::string_view section, std::string_view key)
+{
+    Section* found = find(section);
+    if (found == nullptr) return false;
+    for (std::size_t i = 0; i < found->entries.size(); ++i) {
+        if (found->entries[i].first == key) {
+            found->entries.erase(found->entries.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Ini::hasSection(std::string_view section) const { return find(section) != nullptr; }
+
+std::vector<std::string> Ini::sections() const
+{
+    std::vector<std::string> names;
+    names.reserve(sections_.size());
+    for (const auto& section : sections_) names.push_back(section.name);
+    return names;
+}
+
+std::vector<std::string> Ini::keys(std::string_view section) const
+{
+    std::vector<std::string> names;
+    const Section* found = find(section);
+    if (found == nullptr) return names;
+    for (const auto& entry : found->entries) names.push_back(entry.first);
+    return names;
+}
+
+std::vector<Ini::Entry> Ini::entries(std::string_view section) const
+{
+    const Section* found = find(section);
+    if (found == nullptr) return {};
+    return found->entries;
+}
+
+std::string Ini::dump() const
+{
+    std::string out;
+    for (const auto& section : sections_) {
+        if (!section.name.empty()) {
+            out += '[' + section.name + "]\n";
+        }
+        for (const auto& entry : section.entries) {
+            out += entry.first + " = " + entry.second + "\n";
+        }
+        if (!section.entries.empty()) out += "\n";
+    }
+    return out;
+}
+
+bool Ini::save(const std::string& path) const
+{
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out << dump();
+    return static_cast<bool>(out);
+}
+
+} // namespace nova

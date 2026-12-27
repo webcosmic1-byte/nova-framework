@@ -128,6 +128,22 @@ add_library(nova
         src/Thread/Semaphore.cpp
         src/Thread/Latch.cpp
         src/Thread/Barrier.cpp
+        src/Format/Csv.cpp
+        src/Format/Ini.cpp
+        src/Format/Toml.cpp
+        src/Format/Yaml.cpp
+        src/Format/Xml.cpp
+        src/Format/HtmlParser.cpp
+        src/Format/Uri.cpp
+        src/Format/QueryString.cpp
+        src/Format/Mime.cpp
+        src/Format/Deflate.cpp
+        src/Format/Gzip.cpp
+        src/Format/Zip.cpp
+        src/Format/Tar.cpp
+        src/Format/Protobuf.cpp
+        src/Format/Sql.cpp
+        src/Format/Diff.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

@@ -87,6 +87,7 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `crypto_example.cpp` | `nova::Sha256`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `AesGcm`, `Password` | `./build/example_crypto_example` |
 | `thread_example.cpp` | `nova::Thread`, `ThreadPool`, `Mutex`, `Atomic`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once` | `./build/example_thread_example` |
 | `result_example.cpp` | `nova::Result` / `nova::Error` | `./build/example_result_example` |
+| `formats_example.cpp` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | `./build/example_formats_example` |
 
 ## Try karo
 

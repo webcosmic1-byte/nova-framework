@@ -29,6 +29,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [crypto.md](crypto.md) | `nova::Sha256` / `Sha1` / `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes*`, `Password`, `Crypto` |
 | [thread.md](thread.md) | `nova::Thread`, `ThreadPool`, `Mutex`/`Lock`, `RWLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` |
 | [result.md](result.md) | `nova::Result<T, E>`, `Result<void, E>`, `nova::Error`, `ResultError` |
+| [formats.md](formats.md) | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

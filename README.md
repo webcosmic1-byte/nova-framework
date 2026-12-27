@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="https://nova-site-7tks.onrender.com/assets/img/nova-logo.png" alt="Nova" width="160">
-</p> 
-
 # nova-framework
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -151,6 +147,7 @@ int main() {
 | `<nova/Crypto.hpp>` | `nova::Sha256`, `Sha1`, `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes`, `AesCbc`, `AesCtr`, `AesGcm`, `Password`, `Crypto` | hashes, HMAC, PBKDF2, bcrypt + Argon2 password hash, AES (CBC / CTR / GCM), `constantTimeEquals`, `wipe` |
 | `<nova/Thread.hpp>` | `nova::Thread`, `ThreadPool`, `Mutex`, `Lock`, `RWLock`, `ReadLock`, `WriteLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` | concurrency: threads, thread pool with futures, mutex/lock, reader-writer lock, condition variable, semaphore, latch, barrier, once, atomic helpers |
 | `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
+| `<nova/Format.hpp>` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | data formats: CSV/INI/TOML/YAML parsers, XML + XPath, HTML + CSS selector, URI + query string, MIME lookup, gzip/zip/tar, protobuf wire, basic SQL parser, text diff/patch/merge |
 
 ## Folder layout
 
