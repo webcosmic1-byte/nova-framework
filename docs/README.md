@@ -24,6 +24,9 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [config.md](config.md) | `nova::Config` — config JSON files + `.env`, dot notation |
 | [regex.md](regex.md) | `nova::Regex` — match, groups, find, replace, split |
 | [testing.md](testing.md) | `nova::Test` — `NOVA_CHECK*` macros aur `NOVA_TEST_MAIN` |
+| [random.md](random.md) | `nova::Random` — OS entropy, ranges, choice, shuffle, token, uuid |
+| [encoding.md](encoding.md) | `nova::Base64`, `Base64Url`, `Hex`, `Url`, `Html`, `Punycode` |
+| [crypto.md](crypto.md) | `nova::Sha256` / `Sha1` / `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes*`, `Password`, `Crypto` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

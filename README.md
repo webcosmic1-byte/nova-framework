@@ -142,6 +142,9 @@ int main() {
 | `<nova/Config.hpp>` | `nova::Config` | config JSON files (dot notation) + `.env` load/env helpers |
 | `<nova/Regex.hpp>` | `nova::Regex` | regex wrapper: matches, find, findAll, groups, replace, split |
 | `<nova/Test.hpp>` | `nova::Test` | chhote assert macros: `NOVA_CHECK`, `NOVA_CHECK_EQ`, `NOVA_CHECK_THROWS`, `NOVA_TEST_MAIN` |
+| `<nova/Random.hpp>` | `nova::Random` | random: OS-entropy seed, `nextInt(1,6)`, `nextDouble`, `bytes`, `hex`, `token`, `choice`, `shuffle`, `sample`, `uuid()` |
+| `<nova/Encoding.hpp>` | `nova::Base64`, `Base64Url`, `Hex`, `Url`, `Html`, `Punycode` | encode/decode: Base64 (RFC 4648), hex, URL percent-encoding, HTML escape, Punycode / IDN (`xn--`) |
+| `<nova/Crypto.hpp>` | `nova::Sha256`, `Sha1`, `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes`, `AesCbc`, `AesCtr`, `AesGcm`, `Password`, `Crypto` | hashes, HMAC, PBKDF2, bcrypt + Argon2 password hash, AES (CBC / CTR / GCM), `constantTimeEquals`, `wipe` |
 
 ## Folder layout
 

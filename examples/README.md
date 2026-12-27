@@ -82,6 +82,9 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `uuid_example.cpp` | `nova::Uuid`: v3 / v4 / v5, parse, text forms, compare | `./build/example_uuid_example` |
 | `version_example.cpp` | `nova::Version`: parse, bump, compare, ranges | `./build/example_version_example` |
 | `test_example.cpp` | `nova::Test`: `NOVA_CHECK*` macros aur `NOVA_TEST_MAIN` | `./build/example_test_example` |
+| `random_example.cpp` | `nova::Random`: nextInt, nextDouble, choice, shuffle, sample, token, uuid | `./build/example_random_example` |
+| `encoding_example.cpp` | `nova::Base64`, `Hex`, `Url`, `Html`, `Punycode` | `./build/example_encoding_example` |
+| `crypto_example.cpp` | `nova::Sha256`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `AesGcm`, `Password` | `./build/example_crypto_example` |
 
 ## Try karo
 

@@ -99,6 +99,22 @@ add_library(nova
         src/Config.cpp
         src/Regex.cpp
         src/Test.cpp
+        src/Random.cpp
+        src/Encoding/Base64.cpp
+        src/Encoding/Hex.cpp
+        src/Encoding/Url.cpp
+        src/Encoding/Html.cpp
+        src/Encoding/Punycode.cpp
+        src/Crypto/Sha256.cpp
+        src/Crypto/Sha1.cpp
+        src/Crypto/Md5.cpp
+        src/Crypto/Hmac.cpp
+        src/Crypto/Pbkdf2.cpp
+        src/Crypto/Bcrypt.cpp
+        src/Crypto/Argon2.cpp
+        src/Crypto/Aes.cpp
+        src/Crypto/Crypto.cpp
+        src/Crypto/Password.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
