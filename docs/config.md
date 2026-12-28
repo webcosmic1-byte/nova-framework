@@ -52,6 +52,9 @@ nova::Config::setEnv("KEY", "value");
 nova::Config::unsetEnv("KEY");
 ```
 
+Khali value (`KEY=`) ka matlab "set nahi hai" hai — `Config::setEnv` use unset kar deta hai,
+Windows aur POSIX dono par same.
+
 Example file: `examples/config_example.cpp`
 
 ## NOVA_* defaults (.env.example)

@@ -419,6 +419,13 @@ bool Config::hasEnv(const std::string& key)
 
 void Config::setEnv(const std::string& key, const std::string& value)
 {
+    // Khali value = "set nahi hai" — Windows par _putenv_s(key, "") variable ko
+    // hata deta hai, POSIX par setenv khali value rakhta hai. Dono par ek jaisa
+    // behaviour rakhne ke liye khali value ko unset maano.
+    if (value.empty()) {
+        unsetEnv(key);
+        return;
+    }
 #if defined(_WIN32)
     _putenv_s(key.c_str(), value.c_str());
 #else

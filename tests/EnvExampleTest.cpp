@@ -1,15 +1,20 @@
 // ============================================================
 //  .env.example self-check — repo ka template file load hota hai
 //  aur uski values Server / Session / ThreadPool / Log par lagti hain
+//
+//  Note: khali value (KEY=) env me "set" nahi hoti — Windows aur POSIX
+//  dono par wahi behaviour (Config::setEnv khali value ko unset karta hai).
 // ============================================================
 
 #include <nova/Test.hpp>
 #include <nova/Config.hpp>
+#include <nova/File/FileSystem.hpp>
 #include <nova/Http/Server.hpp>
 #include <nova/Http/Session.hpp>
 #include <nova/Log.hpp>
 #include <nova/Thread/ThreadPool.hpp>
 
+#include <map>
 #include <string>
 
 using namespace nova;
@@ -24,16 +29,19 @@ NOVA_TEST_MAIN("nova .env.example")
     {
         NOVA_CHECK_TRUE(Config::loadEnv(NOVA_ENV_EXAMPLE_FILE));
 
-        // file me jo keys likhi hain, sab env me aa gayi
+        // file me jo non-empty keys likhi hain, sab env me aa gayi
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_HOST"));
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_PORT"));
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_SERVER_HEADER"));
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_TLS_MODE"));
-        NOVA_CHECK_TRUE(Config::hasEnv("NOVA_TLS_CERT"));
-        NOVA_CHECK_TRUE(Config::hasEnv("NOVA_TLS_KEY"));
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_SESSION_LIFETIME"));
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_CLIENT_TIMEOUT"));
         NOVA_CHECK_TRUE(Config::hasEnv("NOVA_LOG_LEVEL"));
+
+        // khali value wali keys env me set nahi hoti (dono OS par same)
+        NOVA_CHECK_FALSE(Config::hasEnv("NOVA_TLS_CERT"));
+        NOVA_CHECK_FALSE(Config::hasEnv("NOVA_TLS_KEY"));
+        NOVA_CHECK_FALSE(Config::hasEnv("NOVA_BEHIND_PROXY"));
     }
 
     // ---- values wahi hain jo file me likhi hain ----
@@ -67,13 +75,17 @@ NOVA_TEST_MAIN("nova .env.example")
         NOVA_CHECK_FALSE(Config::hasEnv("NOVA_VERSION"));
     }
 
-    // ---- template me har NOVA_* key jo Server padhta hai, maujood hai ----
+    // ---- template me har NOVA_* key maujood hai (file ke text se) ----
     {
+        const std::string text = FileSystem::readAll(NOVA_ENV_EXAMPLE_FILE);
+        const std::map<std::string, std::string> values = Config::parseEnv(text);
         const char* keys[] = {"NOVA_HOST", "NOVA_PORT", "NOVA_SERVER_HEADER", "NOVA_BACKLOG",
                               "NOVA_TIMEOUT", "NOVA_MAX_BODY", "NOVA_THREADS", "NOVA_MAX_CONNECTIONS",
-                              "NOVA_TLS_MODE", "NOVA_TLS_CERT", "NOVA_TLS_KEY", "NOVA_BEHIND_PROXY"};
+                              "NOVA_TLS_MODE", "NOVA_TLS_CERT", "NOVA_TLS_KEY", "NOVA_BEHIND_PROXY",
+                              "NOVA_SESSION_LIFETIME", "NOVA_CLIENT_TIMEOUT",
+                              "NOVA_CLIENT_CONNECT_TIMEOUT", "NOVA_LOG_LEVEL"};
         for (const char* key : keys) {
-            NOVA_CHECK_MSG(Config::hasEnv(key), std::string("template me key: ") + key);
+            NOVA_CHECK_MSG(values.count(key) == 1, std::string("template me key: ") + key);
         }
     }
 

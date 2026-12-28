@@ -6,6 +6,11 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ### Fixed (2026-12-28 audit — ~100 bugs)
 
+- **Windows CI**: `Config::setEnv(key, "")` ab har OS par variable ko unset karta hai
+  (Windows `_putenv_s` khali value par variable hata deta tha, POSIX rakhta tha).
+  Isi wajah se `EnvExampleTest` Windows par fail ho raha tha (khali `NOVA_TLS_CERT` /
+  `NOVA_TLS_KEY` / `NOVA_BEHIND_PROXY`).
+
 - **Memory safety**: Zip local-header offset overflow (OOB read), TZif type index OOB,
   MessagePack `readBig` OOB, CBOR/Protobuf 64-bit length wrap, `BinaryReader::need` overflow,
   `ObjectPool::clear()` iterator invalidation + double destroy, `RingBuffer` push-after-pop,
