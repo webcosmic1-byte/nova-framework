@@ -163,6 +163,8 @@ int main() {
 | `<nova/Game.hpp>` | `nova::PhysicsWorld`, `Body`, `Contact`, `SweepHit`, `Physics::*`, `NavGrid`, `PathResult`, `PathOptions` | 2D physics: circle/AABB bodies, gravity, impulse resolution, swept collision, raycast; pathfinding: A* / Dijkstra / BFS on a tile grid, line of sight, path smoothing |
 | `<nova/Game.hpp>` | `nova::Input`, `Key`, `MouseButton`, `GamepadButton`, `GamepadAxis`, `InputMap`, `Binding`, `AssetManager`, `AssetHandle<T>` | input system: keyboard/mouse/gamepad state, actions + bindings, deadzone, typed text; asset manager: load, cache, manifest, ref-counted handles, hot reload, custom loaders |
 | `<nova/Game.hpp>` | `nova::SaveManager`, `SaveInfo` | save game: JSON + binary saves, slots, CRC32 checksum, list/info/remove/clear, safe slot names |
+| `<nova/Game.hpp>` | `nova::Camera2D`, `Camera3D` | cameras: 2D pan/zoom/rotate + follow + bounds, 3D lookAt/perspective + orbit + follow, `worldToScreen`/`screenToWorld`/`screenToRay` |
+| `<nova/Game.hpp>` | `nova::KeyframeTrack<T>`, `AnimationClip`, `AnimationPose`, `AnimationPlayer`, `AnimationStateMachine` | animation: float/Vec3 keyframe tracks, clips, pose blending, clip player, state machine with transitions + blend |
 
 ## .env (version + defaults)
 
