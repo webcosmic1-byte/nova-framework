@@ -1,0 +1,86 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <nova/Cache/CacheDriver.hpp>
+#include <nova/Json/Json.hpp>
+
+namespace nova {
+
+// ============================================================
+//  nova::Cache — Laravel jaisa cache (memory ya file driver)
+//
+//  Usage:
+//      nova::Cache cache;                          // memory (RAM)
+//      nova::Cache cache = nova::Cache::file("cache");   // disk
+//
+//      cache.put("name", nova::Json("Nova"), 60);  // 60s TTL (0 = forever)
+//      cache.get("name").asString();               // "Nova"
+//      cache.has("name");                          // true
+//      cache.forget("name");
+//
+//      cache.remember("price", 300, [] { return nova::Json(42); });  // cache miss par chalao
+//      cache.increment("hits");                    // 1, 2, 3 ...
+//      cache.pull("name");                         // get + forget
+//      cache.add("once", nova::Json(1), 60);       // sirf agar pehle se na ho
+//
+//      // tags
+//      cache.put("user:1", nova::Json(1), 60, {"users"});
+//      cache.flushTag("users");                    // us tag ke saare keys saaf
+//
+//  Value Json hai (string, number, object, array, bool).
+//  TTL seconds me hai; expire hone par entry miss ho jaati hai.
+// ============================================================
+class Cache {
+public:
+    Cache();                                              // memory driver
+    explicit Cache(std::shared_ptr<CacheDriver> driver);
+
+    static Cache memory();
+    static Cache file(const std::string& directory);
+
+    // ---- basic ----
+    void put(const std::string& key, const Json& value, int ttlSeconds = 0,
+             const std::vector<std::string>& tags = {});
+    bool add(const std::string& key, const Json& value, int ttlSeconds = 0);   // false = pehle se hai
+    Json get(const std::string& key, const Json& defaultValue = Json());
+    std::string getString(const std::string& key, const std::string& defaultValue = "");
+    int getInt(const std::string& key, int defaultValue = 0);
+    bool has(const std::string& key);
+
+    // ---- hatana ----
+    bool forget(const std::string& key);
+    Json pull(const std::string& key, const Json& defaultValue = Json());   // get + forget
+    void flush();                                                           // sab saaf
+    void flushTag(const std::string& tag);                                  // us tag ke keys saaf
+
+    // ---- counters ----
+    long long increment(const std::string& key, long long by = 1);
+    long long decrement(const std::string& key, long long by = 1);
+
+    // ---- info ----
+    std::vector<std::string> keys();
+    std::size_t count();
+    std::string driverName() const { return driver_ ? driver_->name() : std::string(); }
+    CacheDriver& driver() { return *driver_; }
+
+    // ---- remember: miss par fn chalao, value cache me daal do ----
+    template <typename Fn>
+    Json remember(const std::string& key, int ttlSeconds, Fn fn)
+    {
+        if (has(key)) return get(key);
+        Json value = fn();
+        put(key, value, ttlSeconds);
+        return value;
+    }
+
+private:
+    static std::string tagKey(const std::string& tag);
+
+    std::shared_ptr<CacheDriver> driver_;
+};
+
+} // namespace nova

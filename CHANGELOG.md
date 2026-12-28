@@ -39,6 +39,7 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 - New test: `tests/EnvExampleTest.cpp` — repo ka `.env.example` load karke keys + defaults check karta hai (36 checks).
 
 ### Added
+- **Cache**: `Cache` (memory + file driver, TTL, tags + `flushTag`, `remember`, `add`, `pull`, `increment`/`decrement`, `keys`, `count`), `CacheDriver`, `MemoryCache`, `FileCache`
 - **`.env.example`** — apne project me copy karke `.env` banao (Laravel jaisa); docs: `docs/env.md`; `NOVA_PORT` na ho to platform ka `PORT` (Render) use hota hai
 - **Auth / Jwt**: `Jwt::create`, `sign`, `verify`, `tryVerify`, `decode`, `decodeHeader`, `refresh` (HS256, `exp`/`nbf` check, `JwtError`)
 - **`.env` defaults**: `Server` (`NOVA_HOST`, `NOVA_PORT`, `NOVA_SERVER_HEADER`, `NOVA_BACKLOG`, `NOVA_TIMEOUT`, `NOVA_MAX_BODY`, `NOVA_THREADS`, `NOVA_MAX_CONNECTIONS`, `NOVA_TLS_MODE`, `NOVA_TLS_CERT`, `NOVA_TLS_KEY`, `NOVA_BEHIND_PROXY`), `Session` (`NOVA_SESSION_LIFETIME`), `Http::Client` (`NOVA_CLIENT_TIMEOUT`, `NOVA_CLIENT_CONNECT_TIMEOUT`), `ThreadPool` (`NOVA_THREADS`), `Log` (`NOVA_LOG_LEVEL`) — sab `.env` se, code defaults fallback

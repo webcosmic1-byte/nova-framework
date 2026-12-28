@@ -158,6 +158,9 @@ add_library(nova
         src/File/FileWatcher.cpp
         src/Async/EventLoop.cpp
         src/Auth/Jwt.cpp
+        src/Cache/MemoryCache.cpp
+        src/Cache/FileCache.cpp
+        src/Cache/Cache.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
