@@ -28,6 +28,10 @@ namespace nova {
 //  Andar poll hota hai (mtime + size compare) — koi OS API nahi,
 //  isliye har platform par chalta hai. poll() ko apne loop me bulao
 //  (ya pollFor(ms) se wait karo).
+//
+//  NOTE: mtime+size par based hai — Windows par system clock ka tick ~15.6ms
+//  hai, isliye ek hi tick me hui same-size change (aur filesystem jiski mtime
+//  resolution moti ho) pakdi nahi ja sakti.
 // ============================================================
 class FileWatcher {
 public:

@@ -6,8 +6,10 @@
 #include <nova/File/FileWatcher.hpp>
 #include <nova/Test.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 using namespace nova;
 
@@ -76,6 +78,9 @@ NOVA_TEST_MAIN("nova::FileWatcher")
         watcher.add(file);
         NOVA_CHECK_FALSE(watcher.hasChanged(file));
 
+        // Windows ka system clock ~15.6ms tick me chalta hai: usi tick me ki gayi
+        // same-size write ka mtime wahi rehta hai, isliye thoda wait karke likho.
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
         FileSystem::writeAll(file, "2");
         NOVA_CHECK_TRUE(watcher.hasChanged(file));
 
