@@ -208,7 +208,7 @@ public:
     int duplicatePackets() const { return duplicatePackets_; }
     int droppedPackets() const { return droppedPackets_; }
     int ackedMessages() const { return ackedMessages_; }
-    float time() const { return now_; }
+    float time() const { return static_cast<float>(now_); }
 
     void reset();   // sab state khaali (send callback waisa hi rehta hai)
 

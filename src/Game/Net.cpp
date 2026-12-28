@@ -12,6 +12,10 @@
 #include <vector>
 
 #if defined(_WIN32)
+// windows.h ke min/max macro std::min / std::max ko tod dete hain -> pehle NOMINMAX
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
 #  include <winsock2.h>
 #  include <ws2tcpip.h>
 #else

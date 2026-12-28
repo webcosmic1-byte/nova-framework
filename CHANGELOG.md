@@ -4,6 +4,15 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — Net.cpp `min`/`max` macro)
+
+- **Net**: `src/Game/Net.cpp` me `winsock2.h` se pehle `NOMINMAX` define hota hai.
+  Windows par `windows.h` ke `min`/`max` macro `std::min(...)` ko tod dete the
+  (`error C2589: '(': illegal token on right side of '::'`) — isi wajah se Windows
+  CI library build par fail ho raha tha.
+- **Net**: `ReliableChannel::time()` ab `static_cast<float>(now_)` deta hai
+  (MSVC ka C4244 double -> float warning khatam).
+
 ### Fixed (2026-12-28 CI — Ubuntu NoiseTest)
 
 - **Noise** (`PerlinNoise` / `SimplexNoise`): permutation table ab har platform par
