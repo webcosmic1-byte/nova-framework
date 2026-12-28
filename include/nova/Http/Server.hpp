@@ -145,8 +145,11 @@ private:
     Handler handler_;
     std::string serverHeader_ = "nova";
 
+    void applyEnvDefaults();   // NOVA_HOST / NOVA_PORT / ... (.env) se defaults
+
     std::string certFile_;
     std::string keyFile_;
+    bool tlsRequired_ = false;   // NOVA_TLS_MODE=on -> certificate ke bina start() fail
     std::string tlsError_;
     std::unique_ptr<TlsState> tls_;
     std::vector<std::pair<std::string, WebSocketHandler>> wsHandlers_;

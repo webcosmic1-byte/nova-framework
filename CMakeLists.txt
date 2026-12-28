@@ -157,6 +157,7 @@ add_library(nova
         src/Argv.cpp
         src/File/FileWatcher.cpp
         src/Async/EventLoop.cpp
+        src/Auth/Jwt.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

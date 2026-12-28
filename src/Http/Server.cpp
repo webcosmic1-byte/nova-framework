@@ -5,6 +5,8 @@
 
 #include <nova/Http/Server.hpp>
 
+#include <nova/Config.hpp>
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -13,6 +15,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -35,6 +38,45 @@
 namespace nova {
 
 namespace {
+
+// "8388608" jaisi env value -> size_t; galat / khaali ho to fallback.
+std::size_t envSize(const char* name, std::size_t fallback)
+{
+    const std::string raw = Config::env(name);
+    if (raw.empty()) return fallback;
+    try {
+        std::size_t used = 0;
+        const unsigned long long value = std::stoull(raw, &used);
+        if (used == 0) return fallback;
+        return static_cast<std::size_t>(value);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+// khaali env value ko "set nahi hai" maano
+std::string envText(const char* name, const std::string& fallback)
+{
+    const std::string raw = Config::env(name);
+    return raw.empty() ? fallback : raw;
+}
+
+// "1" / "true" / koi bhi non-empty value (0/false chhod kar)
+bool envFlag(const char* name)
+{
+    const std::string raw = Config::env(name);
+    if (raw.empty()) return false;
+    return raw != "0" && raw != "false" && raw != "False" && raw != "FALSE" && raw != "no" && raw != "off";
+}
+
+// HTTPS pehle se upar kisi proxy/platform ne sambhala hua hai?
+// Render (RENDER / RENDER_EXTERNAL_URL), Railway (RAILWAY_PUBLIC_DOMAIN),
+// ya khud NOVA_BEHIND_PROXY=1 set karke batao.
+bool behindHttpsProxy()
+{
+    return envFlag("NOVA_BEHIND_PROXY") || envFlag("RENDER") || envFlag("RENDER_EXTERNAL_URL") ||
+           envFlag("RAILWAY_PUBLIC_DOMAIN");
+}
 
 // RFC 6455: WebSocket text frames (aur close reason) valid UTF-8 hone chahiye
 bool isValidUtf8(const std::string& s)
@@ -305,9 +347,47 @@ struct Server::Loop {
 //  construction
 // ============================================================
 
-Server::Server() = default;
+Server::Server() { applyEnvDefaults(); }
 
-Server::Server(Router& router) : router_(&router) {}
+Server::Server(Router& router) : router_(&router) { applyEnvDefaults(); }
+
+// .env se aane wale defaults. Env set na ho to upar wale code defaults hi rehte hain.
+// (Config::loadEnv(".env") pehle call karna hoga, tab hi env milta hai.)
+void Server::applyEnvDefaults()
+{
+    host_ = envText("NOVA_HOST", host_);
+    port_ = Config::envInt("NOVA_PORT", Config::envInt("PORT", port_));   // NOVA_PORT -> PORT (Render) -> 8080
+    backlog_ = Config::envInt("NOVA_BACKLOG", backlog_);
+    timeout_ = Config::envInt("NOVA_TIMEOUT", timeout_);
+    maxBodySize_ = envSize("NOVA_MAX_BODY", maxBodySize_);
+    threads_ = envSize("NOVA_THREADS", threads_);
+
+    const std::size_t connections = envSize("NOVA_MAX_CONNECTIONS", maxConnections_);
+    if (connections > 0) maxConnections_ = connections;
+
+    serverHeader_ = envText("NOVA_SERVER_HEADER", serverHeader_);
+
+    certFile_ = envText("NOVA_TLS_CERT", certFile_);
+    keyFile_ = envText("NOVA_TLS_KEY", keyFile_);
+
+    // NOVA_TLS_MODE:
+    //   auto (default) -> certificate ho to HTTPS; Render/Railway jaise HTTPS proxy
+    //                     ke peeche ho to TLS off (wahan HTTPS pehle se hai)
+    //   on             -> HTTPS hi (certificate nahi to start() fail)
+    //   off            -> TLS band, plain HTTP
+    const std::string tlsMode = envText("NOVA_TLS_MODE", "auto");
+    if (tlsMode == "off") {
+        certFile_.clear();
+        keyFile_.clear();
+        tlsRequired_ = false;
+    } else if (tlsMode == "on") {
+        tlsRequired_ = true;
+    } else if (behindHttpsProxy()) {
+        certFile_.clear();
+        keyFile_.clear();
+        tlsRequired_ = false;
+    }
+}
 
 Server::~Server()
 {
@@ -465,6 +545,10 @@ bool Server::start()
     // TLS context (agar certificate diya gaya hai)
     tls_.reset();
     tlsError_.clear();
+    if (tlsRequired_ && (certFile_.empty() || keyFile_.empty())) {
+        setLastError("NOVA_TLS_MODE=on lekin NOVA_TLS_CERT / NOVA_TLS_KEY nahi diye");
+        return false;
+    }
     if (!certFile_.empty() || !keyFile_.empty()) {
         if (certFile_.empty() || keyFile_.empty()) {
             setLastError("setCertificate: certificate aur key dono chahiye");

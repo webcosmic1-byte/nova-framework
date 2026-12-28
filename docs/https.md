@@ -45,3 +45,20 @@ req.port();              // Host header ka port, warna 443
 - `startAsync()` false hone par `server.tlsError()` me asli reason hota hai
   (cert file nahi mili / key load nahi hui / key match nahi karti).
 - `isTls()` batata hai ki server TLS par chalega ya nahi.
+
+## .env se TLS on/off (NOVA_TLS_MODE)
+
+`Config::loadEnv(".env")` ke baad `Server` ye keys khud padhta hai:
+
+| Key | Default | Matlab |
+| --- | --- | --- |
+| `NOVA_TLS_MODE` | `auto` | `auto` = cert ho to HTTPS, HTTPS proxy ke peeche HTTP · `on` = HTTPS hi · `off` = plain HTTP |
+| `NOVA_TLS_CERT` / `NOVA_TLS_KEY` | khali | certificate aur key file |
+| `NOVA_BEHIND_PROXY` | khali | `1` = HTTPS pehle se upar sambhala hua hai |
+
+- `auto` + cert diya + koi proxy nahi -> HTTPS
+- `auto` + Render/Railway (ya `NOVA_BEHIND_PROXY=1`) -> TLS off, plain HTTP (HTTPS upar hi hai)
+- `on` + certificate nahi -> `start()` `false`, lastError: `NOVA_TLS_MODE=on lekin NOVA_TLS_CERT / NOVA_TLS_KEY nahi diye`
+- `off` -> cert ho to bhi plain HTTP
+
+`server.setCertificate("cert.pem", "key.pem")` env ko override karta hai.

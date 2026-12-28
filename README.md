@@ -147,6 +147,7 @@ int main() {
 | `<nova/Crypto.hpp>` | `nova::Sha256`, `Sha1`, `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes`, `AesCbc`, `AesCtr`, `AesGcm`, `Password`, `Crypto` | hashes, HMAC, PBKDF2, bcrypt + Argon2 password hash, AES (CBC / CTR / GCM), `constantTimeEquals`, `wipe` |
 | `<nova/Thread.hpp>` | `nova::Thread`, `ThreadPool`, `Mutex`, `Lock`, `RWLock`, `ReadLock`, `WriteLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` | concurrency: threads, thread pool with futures, mutex/lock, reader-writer lock, condition variable, semaphore, latch, barrier, once, atomic helpers |
 | `<nova/Async.hpp>` | `nova::Future<T>`, `Promise<T>`, `Task`, `EventLoop`, `async`, `whenAll`, `whenAny` | async: future/promise (shared state, `then`, `catchError`), `async()` on a thread, `whenAll`/`whenAny`, cancellable `Task`, single-threaded `EventLoop` with `post` + timers |
+| `<nova/Auth.hpp>` | `nova::Jwt`, `JwtError` | JWT (HS256): `create`, `sign`, `verify`, `tryVerify`, `decode`, `decodeHeader`, `refresh` — `exp`/`nbf` check, `alg:none` reject |
 | `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
 | `<nova/Format.hpp>` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | data formats: CSV/INI/TOML/YAML parsers, XML + XPath, HTML + CSS selector, URI + query string, MIME lookup, gzip/zip/tar, protobuf wire, basic SQL parser, text diff/patch/merge |
 | `<nova/Time.hpp>` | `nova::Duration`, `Timer`, `Clock`, `Timezone` | time: durations, stopwatch, system/mock clock, timezone (fixed / local / IANA tzdata) |
@@ -154,6 +155,39 @@ int main() {
 | `<nova/Serial.hpp>` | `nova::BinaryWriter`, `BinaryReader`, `MessagePack`, `Cbor`, `Bson` | serialization: binary format + MessagePack / CBOR / BSON <-> `Json` |
 | `<nova/Argv.hpp>` | `nova::Argv` | command line arguments parser (`--flag`, `--key=value`, `-k value`, positional) |
 | `<nova/File/FileWatcher.hpp>` | `nova::FileWatcher` | polling based file change detection (Created / Modified / Deleted) |
+
+## .env (version + defaults)
+
+Repo ka `.env` sirf is framework ke build/tests ke liye hai — aapke project me iski zarurat nahi.
+Nova har value **process env** se padhta hai, isliye aapke paas 3 tarike hain:
+
+- apne project ki root me `.env` rakho (`NOVA_PORT=3000`) aur `main()` ke shuru me `nova::Config::loadEnv(".env");`
+- ya OS / shell me set karo (`export NOVA_PORT=3000`)
+- ya platform ke dashboard me daalo (Render → Environment → `NOVA_PORT`, `NOVA_TLS_MODE` ...)
+
+Template: repo root ka `.env.example` apne project me `.env` naam se copy karo (Laravel jaisa),
+phir jo key nahi chahiye hata do — jo set nahi karte uske liye code ka default chalta hai.
+FetchContent wala project framework ke repo ka `.env` kabhi nahi padhta, sirf aapka env.
+`NOVA_PORT` na ho to platform ka standard `PORT` (Render/Heroku/Railway khud dete hain) utha liya jaata hai.
+
+| Key | Default | Kahan lagta hai |
+| --- | --- | --- |
+| `NOVA_VERSION` | `0.2.2` | CMake `project(VERSION)`, `nova::Version` |
+| `NOVA_HOST` | `127.0.0.1` | `Server` host |
+| `NOVA_PORT` | `8080` | `Server` port (`NOVA_PORT` na ho to platform ka `PORT`, phir 8080) |
+| `NOVA_SERVER_HEADER` | `nova` | `Server:` header |
+| `NOVA_BACKLOG` | `1024` | listen backlog |
+| `NOVA_TIMEOUT` | `30` | idle connection timeout (seconds) |
+| `NOVA_MAX_BODY` | `8388608` | max request body (bytes) |
+| `NOVA_THREADS` | `0` | `Server` + `ThreadPool` worker threads (0 = auto) |
+| `NOVA_MAX_CONNECTIONS` | `4096` | `Server` max connections |
+| `NOVA_TLS_MODE` | `auto` | `auto` = cert ho to HTTPS, HTTPS proxy ke peeche HTTP · `on` = HTTPS hi · `off` = plain HTTP |
+| `NOVA_TLS_CERT`, `NOVA_TLS_KEY` | khali | `Server` TLS cert / key file |
+| `NOVA_BEHIND_PROXY` | khali | `1` = HTTPS pehle se upar hai (Render/Railway khud detect hote hain) |
+| `NOVA_SESSION_LIFETIME` | `1800` | `Session` lifetime (seconds) |
+| `NOVA_CLIENT_TIMEOUT` | `10` | `Http::Client` read timeout (seconds) |
+| `NOVA_CLIENT_CONNECT_TIMEOUT` | `10` | `Http::Client` connect timeout (seconds) |
+| `NOVA_LOG_LEVEL` | `info` | `Log` level (`trace`/`debug`/`info`/`warn`/`error`/`fatal`) |
 
 ## Folder layout
 

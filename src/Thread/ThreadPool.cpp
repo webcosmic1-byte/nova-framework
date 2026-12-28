@@ -4,10 +4,17 @@
 
 #include <nova/Thread/ThreadPool.hpp>
 
+#include <nova/Config.hpp>
+
 namespace nova {
 
 ThreadPool::ThreadPool(std::size_t threads)
 {
+    // NOVA_THREADS (.env) set ho to wahi default; 0 / na ho to hardware_concurrency.
+    if (threads == 0) {
+        const int fromEnv = Config::envInt("NOVA_THREADS", 0);
+        if (fromEnv > 0) threads = static_cast<std::size_t>(fromEnv);
+    }
     if (threads == 0) threads = std::thread::hardware_concurrency();
     if (threads == 0) threads = 1;
 

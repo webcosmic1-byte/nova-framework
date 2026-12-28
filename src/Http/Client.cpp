@@ -9,6 +9,8 @@
 
 #include <nova/Http/Client.hpp>
 
+#include <nova/Config.hpp>
+
 #include <nova/Http/Request.hpp>
 
 #include <cctype>
@@ -156,7 +158,11 @@ bool ClientResponse::tryJson(Json& out) const
 //  Client
 // ============================================================
 
-Client::Client(const std::string& baseUrl) : baseUrl_(baseUrl) {}
+Client::Client(const std::string& baseUrl) : baseUrl_(baseUrl)
+{
+    timeout_ = Config::envInt("NOVA_CLIENT_TIMEOUT", timeout_);
+    connectTimeout_ = Config::envInt("NOVA_CLIENT_CONNECT_TIMEOUT", connectTimeout_);
+}
 
 Client& Client::setBaseUrl(const std::string& url)
 {

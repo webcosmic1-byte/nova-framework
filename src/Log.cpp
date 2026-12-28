@@ -464,6 +464,11 @@ Logger& Logger::get(const std::string& name)
 
     auto logger = std::make_unique<Logger>(name);
     logger->addSink(std::make_shared<ConsoleSink>());
+    // NOVA_LOG_LEVEL (.env) set ho to naye logger ka level wahi se
+    const char* envLevel = std::getenv("NOVA_LOG_LEVEL");
+    if (envLevel != nullptr && *envLevel != '\0') {
+        logger->setLevel(logLevelFromString(envLevel, logger->level()));
+    }
     Logger& ref = *logger;
     reg[name] = std::move(logger);
     return ref;

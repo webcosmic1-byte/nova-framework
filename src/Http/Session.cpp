@@ -4,6 +4,8 @@
 
 #include <nova/Http/Session.hpp>
 
+#include <nova/Config.hpp>
+
 #include <cstdlib>
 #include <ctime>
 
@@ -56,6 +58,7 @@ Session::Session()
       createdAt_(nowSeconds()),
       lastActivity_(createdAt_)
 {
+    lifetime_ = Config::envInt("NOVA_SESSION_LIFETIME", lifetime_);
     expiresAt_ = createdAt_ + lifetime_;
 }
 
@@ -64,6 +67,7 @@ Session::Session(const std::string& id)
       createdAt_(nowSeconds()),
       lastActivity_(createdAt_)
 {
+    lifetime_ = Config::envInt("NOVA_SESSION_LIFETIME", lifetime_);
     expiresAt_ = createdAt_ + lifetime_;
 }
 
