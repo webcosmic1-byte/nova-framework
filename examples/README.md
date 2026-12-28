@@ -104,6 +104,8 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `game_tilemap_example.cpp` | `nova::Tilemap`: layers, solid, world<->tile, `toNavGrid()` + A*, `.tmx` load | `./build/example_game_tilemap_example` |
 | `game_sprite_example.cpp` | `nova::Image` / `Sprite` / `SpriteAtlas` / `SpriteAnimation`: flip + tint + scale, `Canvas::blit`, grid + JSON atlas, 4 fps animation, PPM load | `./build/example_game_sprite_example` |
 | `game_font_example.cpp` | `nova::BitmapFont`: measure, draw, left/centre/right align, word wrap, custom glyph; `nova::TtfFont` metrics jab `.ttf` ka path do | `./build/example_game_font_example` |
+| `game_ui_example.cpp` | `nova::UiContext`: panel + label, button hover/press/click, checkbox, slider drag, text field typing, progress bar, menu — sab software `Canvas` par | `./build/example_game_ui_example` |
+| `game_net_example.cpp` | `nova::UdpSocket` loopback (port 0), `nova::ReliableChannel` (in-order delivery + packet loss resend), `nova::SnapshotBuffer` lerp / clamp / extrapolation | `./build/example_game_net_example` |
 
 ## Try karo
 

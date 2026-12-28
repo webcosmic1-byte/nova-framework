@@ -54,6 +54,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [tilemap.md](tilemap.md) | `nova::Tilemap` — layers, solid grid, world<->tile, `toNavGrid()`, Tiled `.tmx` loader |
 | [sprite.md](sprite.md) | `nova::Image`, `Sprite`, `Canvas`, `SpriteAtlas`, `SpriteAnimation` — RGBA8 pixels, flip/tint/origin/scale, `blit` + clipping, atlas (grid + JSON), fps animation |
 | [font.md](font.md) | `nova::BitmapFont`, `TtfFont` — 8x8 bitmap text (measure, align, wrap) aur TTF metrics (unitsPerEm, advance, cmap format 4, line height) |
+| [ui.md](ui.md) | `nova::UiContext` — immediate-mode UI `Canvas` par: `label`, `button`, `checkbox`, `slider`, `textField`, `progressBar`, `panel`, `menu`, hot/active/focus, `UiTheme`, `UiRect` |
+| [net.md](net.md) | `nova::NetAddress`, `UdpSocket`, `ReliableChannel` (seq + ack bitfield + resend), `Snapshot` + `SnapshotBuffer` interpolation — UDP socket, reliable-ordered channel, snapshot lerp |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

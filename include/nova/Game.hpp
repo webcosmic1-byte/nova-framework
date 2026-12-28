@@ -21,6 +21,7 @@
 #include <nova/Game/Input.hpp>
 #include <nova/Game/Mat3.hpp>
 #include <nova/Game/Mat4.hpp>
+#include <nova/Game/Net.hpp>
 #include <nova/Game/Noise.hpp>
 #include <nova/Game/Particles.hpp>
 #include <nova/Game/Pathfinding.hpp>
@@ -33,6 +34,7 @@
 #include <nova/Game/Tilemap.hpp>
 #include <nova/Game/Transform.hpp>
 #include <nova/Game/Tween.hpp>
+#include <nova/Game/Ui.hpp>
 #include <nova/Game/Vec2.hpp>
 #include <nova/Game/Vec3.hpp>
 #include <nova/Game/Vec4.hpp>
