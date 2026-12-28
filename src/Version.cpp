@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <istream>
+#include <limits>
 #include <ostream>
 
 namespace nova {

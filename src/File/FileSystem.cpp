@@ -11,7 +11,9 @@
 #include <system_error>
 
 #if defined(_WIN32)
-#include <io.h>
+#include <fcntl.h>     // _O_CREAT / _O_EXCL / _O_WRONLY / _O_BINARY
+#include <io.h>        // _open / _close
+#include <sys/stat.h>  // _S_IREAD / _S_IWRITE
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
