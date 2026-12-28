@@ -494,5 +494,30 @@ RouteMiddleware apiKey(const std::string& headerName, const std::string& key)
     };
 }
 
+RouteMiddleware rateLimit(int maxAttempts, int decaySeconds, std::shared_ptr<RateLimiter> limiter)
+{
+    if (!limiter) {
+        static const std::shared_ptr<RateLimiter> shared = std::make_shared<RateLimiter>();
+        limiter = shared;
+    }
+
+    return [maxAttempts, decaySeconds, limiter](const Http::Request& req, Http::Response& res) {
+        const std::string ip = req.remoteAddress().empty() ? "global" : req.remoteAddress();
+        const RateLimitResult result = limiter->attempt(ip, maxAttempts, decaySeconds);
+
+        res.setHeader("X-RateLimit-Limit", std::to_string(result.limit));
+        res.setHeader("X-RateLimit-Remaining", std::to_string(result.remaining));
+
+        if (!result.allowed) {
+            res = error("Too many requests", 429);
+            res.setHeader("Retry-After", std::to_string(result.retryAfter));
+            res.setHeader("X-RateLimit-Limit", std::to_string(result.limit));
+            res.setHeader("X-RateLimit-Remaining", "0");
+            return false;
+        }
+        return true;
+    };
+}
+
 } // namespace Api
 } // namespace nova

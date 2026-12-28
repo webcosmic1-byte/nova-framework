@@ -161,6 +161,7 @@ add_library(nova
         src/Cache/MemoryCache.cpp
         src/Cache/FileCache.cpp
         src/Cache/Cache.cpp
+        src/RateLimiter.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

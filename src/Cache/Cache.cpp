@@ -103,6 +103,16 @@ bool Cache::has(const std::string& key)
     return driver_->fetch(key, value, expiresAt);
 }
 
+int Cache::ttl(const std::string& key)
+{
+    Json value;
+    std::int64_t expiresAt = 0;
+    if (!driver_->fetch(key, value, expiresAt)) return -1;
+    if (expiresAt == 0) return 0;   // kabhi expire nahi hoga
+    const std::int64_t left = expiresAt - nowSeconds();
+    return left > 0 ? static_cast<int>(left) : 0;
+}
+
 bool Cache::forget(const std::string& key)
 {
     return driver_->remove(key);

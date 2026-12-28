@@ -50,6 +50,7 @@ public:
     std::string getString(const std::string& key, const std::string& defaultValue = "");
     int getInt(const std::string& key, int defaultValue = 0);
     bool has(const std::string& key);
+    int ttl(const std::string& key);   // bache hue seconds (-1 = key nahi hai, 0 = forever)
 
     // ---- hatana ----
     bool forget(const std::string& key);

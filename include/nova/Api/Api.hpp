@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include <nova/Http/Response.hpp>
 #include <nova/Http/Router.hpp>
 #include <nova/Json/Json.hpp>
+#include <nova/RateLimiter.hpp>
 
 namespace nova {
 namespace Api {
@@ -114,6 +116,13 @@ RouteMiddleware bearerAuth(const std::string& token);
 
 // Ek custom header me API key (nahi to 401 JSON)
 RouteMiddleware apiKey(const std::string& headerName, const std::string& key);
+
+// Rate limit per client IP: maxAttempts per decaySeconds (nahi to 429 JSON + Retry-After).
+// X-RateLimit-Limit / X-RateLimit-Remaining headers har response par lagte hain.
+// limiter nullptr -> ek shared internal limiter (memory cache); apna cache dena ho to
+// std::make_shared<nova::RateLimiter>(nova::Cache::file("cache")) pass karo.
+RouteMiddleware rateLimit(int maxAttempts, int decaySeconds = 60,
+                          std::shared_ptr<RateLimiter> limiter = nullptr);
 
 } // namespace Api
 } // namespace nova

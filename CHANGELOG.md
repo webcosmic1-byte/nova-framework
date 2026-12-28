@@ -39,6 +39,7 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 - New test: `tests/EnvExampleTest.cpp` — repo ka `.env.example` load karke keys + defaults check karta hai (36 checks).
 
 ### Added
+- **RateLimiter**: `RateLimiter` (per-key `attempt`, `hit`, `attempts`, `remaining`, `tooManyAttempts`, `availableIn`, `clear`) Cache ke upar, `RateLimitResult`, aur `Api::rateLimit(max, decay, limiter)` middleware (429 + `Retry-After`, `X-RateLimit-*` headers); `Cache::ttl(key)` bhi add hua
 - **Cache**: `Cache` (memory + file driver, TTL, tags + `flushTag`, `remember`, `add`, `pull`, `increment`/`decrement`, `keys`, `count`), `CacheDriver`, `MemoryCache`, `FileCache`
 - **`.env.example`** — apne project me copy karke `.env` banao (Laravel jaisa); docs: `docs/env.md`; `NOVA_PORT` na ho to platform ka `PORT` (Render) use hota hai
 - **Auth / Jwt**: `Jwt::create`, `sign`, `verify`, `tryVerify`, `decode`, `decodeHeader`, `refresh` (HS256, `exp`/`nbf` check, `JwtError`)
