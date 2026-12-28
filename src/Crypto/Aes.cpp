@@ -280,8 +280,9 @@ std::string AesCbc::encrypt(std::string_view plaintext, std::string_view key, st
     if (padding) {
         const std::size_t pad = 16 - (data.size() % 16);
         data.append(pad, static_cast<char>(pad));
-    } else if (data.size() % 16 != 0) {
-        throw CryptoError("AesCbc: plaintext is not a multiple of 16 bytes (padding=false)");
+    } else if (data.empty() || data.size() % 16 != 0) {
+        // khaali plaintext -> khaali ciphertext, par decrypt("") throw karta hai — pair symmetric rakho
+        throw CryptoError("AesCbc: plaintext must be a non-empty multiple of 16 bytes (padding=false)");
     }
 
     std::string out;

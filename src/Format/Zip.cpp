@@ -55,7 +55,12 @@ std::string Zip::writeBytes(const std::vector<Entry>& entries)
     for (const auto& entry : entries) {
         offsets.push_back(static_cast<std::uint32_t>(out.size()));
 
+        if (entry.name.size() > 0xFFFFu) throw FormatError("Zip::writeBytes: naam bahut lamba (>65535)");
+        if (entry.data.size() > 0xFFFFFFFEu) throw FormatError("Zip::writeBytes: file 4 GiB se badi hai (ZIP64 support nahi)");
+        if (entries.size() > 0xFFFFu) throw FormatError("Zip::writeBytes: 65535 se zyada entries (ZIP64 support nahi)");
+
         const std::string compressed = format_detail::deflateRaw(entry.data);
+        if (compressed.size() > 0xFFFFFFFEu) throw FormatError("Zip::writeBytes: compressed data 4 GiB se badi hai");
         const std::uint32_t crc = format_detail::crc32(entry.data.data(), entry.data.size());
 
         // local file header
@@ -129,13 +134,13 @@ std::vector<Zip::Entry> Zip::readBytes(std::string_view bytes)
     const std::uint32_t centralSize = get32(data, eocd + 12);
     const std::uint32_t centralOffset = get32(data, eocd + 16);
 
-    if (centralOffset + centralSize > data.size()) throw FormatError("Zip::readBytes: central directory range se bahar");
+    if (static_cast<std::size_t>(centralOffset) + centralSize > data.size()) throw FormatError("Zip::readBytes: central directory range se bahar");
 
     std::vector<Entry> entries;
     std::size_t pos = centralOffset;
 
     for (std::uint32_t i = 0; i < total; ++i) {
-        if (pos + 46 > data.size() || get32(data, pos) != 0x02014b50u) {
+        if (pos > data.size() || data.size() - pos < 46 || get32(data, pos) != 0x02014b50u) {
             throw FormatError("Zip::readBytes: central directory entry galat");
         }
         const std::uint32_t method = get16(data, pos + 10);
@@ -145,20 +150,22 @@ std::vector<Zip::Entry> Zip::readBytes(std::string_view bytes)
         const std::uint32_t extraLen = get16(data, pos + 30);
         const std::uint32_t commentLen = get16(data, pos + 32);
         const std::uint32_t localOffset = get32(data, pos + 42);
+        const std::uint32_t storedCrc = get32(data, pos + 16);
 
-        if (pos + 46 + nameLen > data.size()) throw FormatError("Zip::readBytes: name range se bahar");
+        if (nameLen > data.size() - pos - 46) throw FormatError("Zip::readBytes: name range se bahar");
         const std::string name = data.substr(pos + 46, nameLen);
         pos += 46 + nameLen + extraLen + commentLen;
 
         // local file header se data ka offset nikaalo
-        if (localOffset + 30 > data.size() || get32(data, localOffset) != 0x04034b50u) {
+        if (static_cast<std::size_t>(localOffset) > data.size() || data.size() - localOffset < 30 ||
+            get32(data, localOffset) != 0x04034b50u) {
             throw FormatError("Zip::readBytes: local header galat");
         }
         const std::uint32_t localNameLen = get16(data, localOffset + 26);
         const std::uint32_t localExtraLen = get16(data, localOffset + 28);
-        const std::size_t dataStart = localOffset + 30 + localNameLen + localExtraLen;
+        const std::size_t dataStart = static_cast<std::size_t>(localOffset) + 30 + localNameLen + localExtraLen;
 
-        if (dataStart + compressedSize > data.size()) throw FormatError("Zip::readBytes: file data range se bahar");
+        if (dataStart > data.size() || compressedSize > data.size() - dataStart) throw FormatError("Zip::readBytes: file data range se bahar");
 
         const std::string raw = data.substr(dataStart, compressedSize);
         std::string content;
@@ -173,6 +180,12 @@ std::vector<Zip::Entry> Zip::readBytes(std::string_view bytes)
 
         if (uncompressedSize != 0 && content.size() != uncompressedSize) {
             throw FormatError("Zip::readBytes: size match nahi kiya: " + name);
+        }
+
+        // CRC-32 central directory me hai — payload se match karo
+        const std::uint32_t actualCrc = format_detail::crc32(content.data(), content.size());
+        if (storedCrc != actualCrc) {
+            throw FormatError("Zip::readBytes: CRC match nahi kiya: " + name);
         }
 
         entries.push_back(Entry{name, content});

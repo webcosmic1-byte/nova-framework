@@ -4,6 +4,8 @@
 
 #include <nova/View/View.hpp>
 
+#include <mutex>
+
 namespace nova {
 
 Template& View::engine()
@@ -17,6 +19,15 @@ Json& View::sharedData()
     static Json instance = Json::object();
     return instance;
 }
+
+namespace {
+// sharedData() process-global hai aur worker pool se padha jata hai -> lock
+std::mutex& viewDataMutex()
+{
+    static std::mutex m;
+    return m;
+}
+} // namespace
 
 // ============================================================
 //  construction
@@ -110,6 +121,7 @@ View& View::setName(const std::string& name)
 
 void View::share(const std::string& key, const Json& value)
 {
+    std::lock_guard<std::mutex> lock(viewDataMutex());
     if (!sharedData().isObject()) sharedData() = Json::object();
     sharedData()[key] = value;
 }
@@ -122,6 +134,7 @@ void View::share(const Json& data)
 
 void View::clearShared()
 {
+    std::lock_guard<std::mutex> lock(viewDataMutex());
     sharedData() = Json::object();
 }
 
@@ -174,8 +187,11 @@ std::string View::render() const
 std::string View::render(const Template& templateEngine) const
 {
     Json data = Json::object();
-    if (sharedData().isObject()) {
-        for (const auto& item : sharedData().items()) data[item.first] = item.second;
+    {
+        std::lock_guard<std::mutex> lock(viewDataMutex());
+        if (sharedData().isObject()) {
+            for (const auto& item : sharedData().items()) data[item.first] = item.second;
+        }
     }
     if (data_.isObject()) {
         for (const auto& item : data_.items()) data[item.first] = item.second;

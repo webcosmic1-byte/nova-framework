@@ -84,6 +84,13 @@ std::map<std::string, Template::Helper>& helperRegistry()
     return registry;
 }
 
+// helper registry process-global hai aur server worker pool se padha jata hai — lock zaroori
+std::mutex& helperMutex()
+{
+    static std::mutex m;
+    return m;
+}
+
 // @include recursion se bachne ke liye (thread-safe depth)
 thread_local int gIncludeDepth = 0;
 
@@ -356,11 +363,13 @@ private:
             return Json(static_cast<long long>(valueToNumber(first)));
         }
         // user ke C++ helpers (Template::helper se register kiye hue)
-        const auto& registry = helperRegistry();
-        const auto it = registry.find(name);
-        if (it != registry.end() && it->second) {
-            return it->second(args);
+        Template::Helper helperFn;
+        {
+            std::lock_guard<std::mutex> lock(helperMutex());
+            const auto it = helperRegistry().find(name);
+            if (it != helperRegistry().end()) helperFn = it->second;
         }
+        if (helperFn) return helperFn(args);   // lock ke bahar call (helper khud register kar sake)
         throw TemplateError("Template: aisa function nahi hai: " + name + "()");
     }
 
@@ -466,12 +475,20 @@ private:
             bool isFloat = false;
             while (pos_ < s_.size() &&
                    (std::isdigit(static_cast<unsigned char>(s_[pos_])) || s_[pos_] == '.')) {
-                if (s_[pos_] == '.') isFloat = true;
+                if (s_[pos_] == '.') {
+                    if (isFloat) throw TemplateError("Template: galat number literal (do '.')");
+                    isFloat = true;
+                }
                 ++pos_;
             }
             const std::string text = s_.substr(start, pos_ - start);
-            if (isFloat) return Json(std::stod(text));
-            return Json(static_cast<long long>(std::stoll(text)));
+            try {
+                if (isFloat) return Json(std::stod(text));
+                return Json(static_cast<long long>(std::stoll(text)));
+            } catch (const std::exception&) {
+                // std::out_of_range / invalid_argument TemplateError contract se bahar tha
+                throw TemplateError("Template: number literal range se bahar: " + text);
+            }
         }
 
         if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
@@ -1601,7 +1618,9 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                     replaceAll(value, kParentMarker, "");
                     out += value;
                 } else if (!node.text2.empty()) {
-                    out += valueToString(evaluateExpression(node.text2, ctx));
+                    // default value bhi Echo ki tarah escape (pehle raw XSS sink tha)
+                    const std::string text = valueToString(evaluateExpression(node.text2, ctx));
+                    out += tpl.escapeEnabled() ? escapeHtml(text) : text;
                 }
                 break;
             }
@@ -1639,7 +1658,8 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 break;
             }
             case Node::Kind::Dump: {
-                out += evaluateExpression(node.text, ctx).dump();
+                // @json ki tarah HTML-safe JSON (pehle raw dump XSS sink tha)
+                out += escapeJsonForHtml(evaluateExpression(node.text, ctx).dump());
                 break;
             }
             case Node::Kind::Method: {
@@ -1648,7 +1668,13 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 break;
             }
             case Node::Kind::Csrf: {
-                out += "<input type=\"hidden\" name=\"_token\" value=\"" + escapeHtml(Template::csrfToken()) + "\">";
+                // per-request token: render data me "_token" do (session se), warna static fallback
+                std::string token = Template::csrfToken();
+                if (ctx.isObject() && ctx.contains("_token") && ctx["_token"].isString() &&
+                    !ctx["_token"].asString().empty()) {
+                    token = ctx["_token"].asString();
+                }
+                out += "<input type=\"hidden\" name=\"_token\" value=\"" + escapeHtml(token) + "\">";
                 break;
             }
             case Node::Kind::ErrorDir: {
@@ -1941,16 +1967,19 @@ std::string Template::csrfToken()
 
 void Template::helper(const std::string& name, Helper fn)
 {
+    std::lock_guard<std::mutex> lock(helperMutex());
     helperRegistry()[name] = std::move(fn);
 }
 
 bool Template::hasHelper(const std::string& name)
 {
+    std::lock_guard<std::mutex> lock(helperMutex());
     return helperRegistry().find(name) != helperRegistry().end();
 }
 
 void Template::clearHelpers()
 {
+    std::lock_guard<std::mutex> lock(helperMutex());
     helperRegistry().clear();
 }
 

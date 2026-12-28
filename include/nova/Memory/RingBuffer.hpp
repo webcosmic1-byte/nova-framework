@@ -30,12 +30,19 @@ public:
     void push(const T& value)
     {
         if (capacity_ == 0) return;
+        if (buffer_.size() < capacity_) {
+            // pehli baar bhar rahe hain (head_ 0 hi hai)
+            buffer_.push_back(value);
+            ++size_;
+            return;
+        }
         if (size_ == capacity_) {
             buffer_[head_] = value;          // purana overwrite
             head_ = (head_ + 1) % capacity_;
             return;
         }
-        buffer_.push_back(value);
+        // pop ke baad wapas push: agla free slot (head_ + size_) % capacity_
+        buffer_[(head_ + size_) % capacity_] = value;
         ++size_;
     }
 

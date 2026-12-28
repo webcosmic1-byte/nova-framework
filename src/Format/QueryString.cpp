@@ -3,6 +3,7 @@
 // ============================================================
 
 #include <nova/Format/QueryString.hpp>
+#include <nova/Format/FormatError.hpp>
 
 #include <nova/Encoding/Url.hpp>
 
@@ -24,10 +25,15 @@ std::vector<QueryString::Pair> QueryString::parse(std::string_view query)
         if (piece.empty()) continue;
 
         const std::size_t eq = piece.find('=');
-        if (eq == std::string_view::npos) {
-            pairs.emplace_back(Url::decodeForm(piece), std::string());
-        } else {
-            pairs.emplace_back(Url::decodeForm(piece.substr(0, eq)), Url::decodeForm(piece.substr(eq + 1)));
+        try {
+            if (eq == std::string_view::npos) {
+                pairs.emplace_back(Url::decodeForm(piece), std::string());
+            } else {
+                pairs.emplace_back(Url::decodeForm(piece.substr(0, eq)), Url::decodeForm(piece.substr(eq + 1)));
+            }
+        } catch (const std::exception& e) {
+            // "?q=100%" jaise input par EncodingError nahi — Format contract ke hisaab se FormatError
+            throw FormatError(std::string("QueryString::parse: galat percent-encoding: ") + e.what());
         }
     }
     return pairs;

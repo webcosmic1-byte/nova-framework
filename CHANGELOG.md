@@ -4,6 +4,34 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (2026-12-28 audit — ~100 bugs)
+
+- **Memory safety**: Zip local-header offset overflow (OOB read), TZif type index OOB,
+  MessagePack `readBig` OOB, CBOR/Protobuf 64-bit length wrap, `BinaryReader::need` overflow,
+  `ObjectPool::clear()` iterator invalidation + double destroy, `RingBuffer` push-after-pop,
+  `SmallVector::pop_back` on empty heap, `PoolAllocator` block alignment, `ArenaAllocator`
+  non-power-of-two alignment + overflow, `TempFile` random race.
+- **Security**: `Sql::escape` now escapes `\`, `Timezone::iana` path traversal rejected,
+  `Random::uuid/token/digits` use the OS CSPRNG, `@csrf` accepts per-request `_token`,
+  `@yield` default and `@dump` escaped, `Request::parse` rejects bare CR / conflicting
+  `Content-Length` / `Transfer-Encoding`, `Request::setHeader` sanitises CR/LF,
+  `Response::setProtocol` and `Server::setServerHeader` sanitised, `Api` auth uses
+  constant-time compare, Argon2/Bcrypt parameter caps, Regex `std::regex_error` caught.
+- **Format**: Base64 `decodedSize` + padding validation, Yaml/Toml float precision,
+  Yaml empty containers, Toml `\u` validation, Ini dump quoting + comment parsing,
+  Xml whitespace-preserving dump, Csv empty-row round-trip, HtmlParser implicit close,
+  Tar checksum verify, Uri port validation, QueryString malformed `%` -> `FormatError`,
+  Diff hunk positions + 3-way merge rewrite, Zip CRC verify.
+- **Http**: header terminator order, `maxBodySize` overflow, 204/304 body suppression,
+  `startAsync` race, Session `touch()` dirty flag, WebSocket minimal-length/close codes.
+- **Time/Version**: Duration saturating arithmetic + `µs` parse + sub-second `toString`,
+  Version bump overflow, Timezone `toUtc` fixed point, fixed() name minutes, Clock floor.
+- **Misc**: Config/Map `getInt`/`getBool` defaults, Argv negative numbers and `--name=`,
+  Test float-safe macros, Log JSON level + duration clamp, Array::min missing key,
+  Math harmonic/geometric overflow, ThreadPool shutdown/ctor, ConditionVariable
+  exception-safe wait, File seek after EOF, FileWatcher event buffering.
+- New test: `tests/AuditRegressionTest.cpp` (73 checks).
+
 ### Added
 - **Crypto**: `Sha256`, `Sha1`, `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes` + `AesCbc` / `AesCtr` / `AesGcm`, `Password`, `Crypto` helpers
 - **Encoding**: `Base64`, `Base64Url`, `Hex`, `Url`, `Html`, `Punycode`

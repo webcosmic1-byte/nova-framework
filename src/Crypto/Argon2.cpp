@@ -438,7 +438,7 @@ bool parseEncoded(std::string_view text, Encoded& out)
 
     if (parts[1].rfind("v=", 0) != 0) return false;
     if (!parseUInt(parts[1].substr(2), out.version)) return false;
-    if (out.version != 0x10 && out.version != kVersion) return false;
+    if (out.version != kVersion) return false;   // v=16 (0x10) verify() me pehle se reject hota tha -> dead branch
 
     // m=...,t=...,p=...
     std::size_t p1 = parts[2].find(',');
@@ -455,6 +455,12 @@ bool parseEncoded(std::string_view text, Encoded& out)
     if (!parseUInt(mPart.substr(2), out.params.memoryKiB)) return false;
     if (!parseUInt(tPart.substr(2), out.params.iterations)) return false;
     if (!parseUInt(pPart.substr(2), out.params.parallelism)) return false;
+
+    // attacker-supplied hash string se memory/CPU DoS se bachao
+    if (out.params.memoryKiB > 1048576u) return false;     // 1 GiB se zyada
+    if (out.params.iterations > 64u) return false;
+    if (out.params.parallelism == 0 || out.params.parallelism > 16u) return false;
+    if (out.params.hashLength > 1024u) return false;
 
     if (!b64Decode(parts[3], out.salt)) return false;
     if (!b64Decode(parts[4], out.hash)) return false;
@@ -608,6 +614,8 @@ bool Argon2::verify(std::string_view password, std::string_view encoded)
         const std::string expected(parsed.hash.begin(), parsed.hash.end());
         return Hmac::equals(actual, expected);
     } catch (const CryptoError&) {
+        return false;
+    } catch (const std::bad_alloc&) {
         return false;
     }
 }

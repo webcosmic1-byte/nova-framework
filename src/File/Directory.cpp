@@ -10,7 +10,8 @@ Directory::Directory(const std::string& path) : path_(path) {}
 
 bool Directory::exists() const
 {
-    return std::filesystem::is_directory(path_);
+    std::error_code ec;
+    return std::filesystem::is_directory(path_, ec);   // throwing overload FileError hierarchy se bahar tha
 }
 
 bool Directory::isEmpty() const

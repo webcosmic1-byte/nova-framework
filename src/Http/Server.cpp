@@ -363,7 +363,14 @@ Server& Server::onRequest(Handler handler)
 
 Server& Server::setServerHeader(const std::string& name)
 {
-    serverHeader_ = name;
+    // CR / LF / NUL wale naam se header injection hota tha (101 handshake me raw jata hai)
+    std::string clean;
+    clean.reserve(name.size());
+    for (char ch : name) {
+        if (ch == '\r' || ch == '\n' || ch == '\0') continue;
+        clean += ch;
+    }
+    serverHeader_ = clean;
     return *this;
 }
 
@@ -567,12 +574,19 @@ bool Server::start()
 bool Server::startAsync()
 {
     if (running_.load()) return false;
+    // do threads ek saath startAsync() bulaye to dusra join me hang ho jata tha
+    bool expected = false;
+    if (!starting_.compare_exchange_strong(expected, true)) return false;
     // stop() ke baad bina wait() ke dobara start: purana loop thread abhi
     // khatam ho raha ho sakta hai -> pehle join karo (warna thread_ assignment
     // joinable thread par std::terminate karta hai aur loop_ par race hoti hai)
     if (thread_.joinable()) thread_.join();
     boundPort_.store(0);                 // pichhle run ka port galti se na mile
     thread_ = std::thread([this] { start(); });
+    struct StartGuard {
+        std::atomic<bool>& flag;
+        ~StartGuard() { flag.store(false); }
+    } startGuard{starting_};
 
     // listen shuru hone tak thoda ruk jao (max 2 second)
     for (int i = 0; i < 2000; ++i) {
@@ -1137,10 +1151,14 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
     if (c->inFlight.load()) return;
 
     if (!c->headersDone) {
+        // dono terminators dhoondo aur JO PEHLE aaye use lo
+        // (pehle \r\n\r\n ko kahin bhi pehle prefer karte the -> LF headers + CRLF body me
+        //  headerEnd body ke andar chala jata tha)
         std::size_t pos = c->in.find("\r\n\r\n");
         std::size_t sepLen = 4;
-        if (pos == std::string::npos) {
-            pos = c->in.find("\n\n");
+        const std::size_t posLf = c->in.find("\n\n");
+        if (posLf != std::string::npos && (pos == std::string::npos || posLf < pos)) {
+            pos = posLf;
             sepLen = 2;
         }
         if (pos == std::string::npos) {
@@ -1177,7 +1195,9 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
         return;
     }
 
-    if (c->in.size() < c->headerEnd + c->contentLength) return;
+    // overflow-safe: headerEnd + contentLength size_t wrap kar sakta hai
+    if (c->headerEnd > c->in.size()) return;
+    if (c->contentLength > c->in.size() - c->headerEnd) return;
 
     const std::size_t total = c->headerEnd + c->contentLength;
     std::string raw = c->in.substr(0, total);
@@ -1223,7 +1243,14 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
         }
         const std::size_t length = response.bodySize();
         if (request.isHead()) response.clearBody();
-        response.setHeader("Content-Length", std::to_string(length));
+        const int status = response.status();
+        if (status == 204 || status == 304 || (status >= 100 && status < 200)) {
+            // RFC 7230: 1xx/204/304 me body nahi, 204/1xx me Content-Length bhi nahi
+            response.clearBody();
+            response.removeHeader("Content-Length");
+        } else {
+            response.setHeader("Content-Length", std::to_string(length));
+        }
         response.setHeader("Connection", "close");
         if (!serverHeader_.empty()) response.setHeader("Server", serverHeader_);
         queueOutput(c, response.toRaw());

@@ -13,8 +13,14 @@ ThreadPool::ThreadPool(std::size_t threads)
 
     threadCount_ = threads;
     workers_.reserve(threads);
-    for (std::size_t i = 0; i < threads; ++i) {
-        workers_.emplace_back([this] { workerLoop(); });
+    try {
+        for (std::size_t i = 0; i < threads; ++i) {
+            workers_.emplace_back([this] { workerLoop(); });
+        }
+    } catch (...) {
+        // aadhe bane joinable threads ka destructor std::terminate karta — pehle band karo
+        shutdown();
+        throw;
     }
 }
 
@@ -77,9 +83,10 @@ void ThreadPool::waitAll()
 
 void ThreadPool::shutdown()
 {
+    std::lock_guard<std::mutex> joinLock(joinMutex_);   // dusra shutdown() join khatam hone tak ruke
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (stopping_) return;
+        if (joined_) return;
         stopping_ = true;
     }
     cv_.notify_all();
@@ -88,6 +95,7 @@ void ThreadPool::shutdown()
         if (worker.joinable()) worker.join();
     }
     workers_.clear();
+    joined_ = true;
 }
 
 } // namespace nova

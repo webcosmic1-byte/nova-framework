@@ -290,7 +290,8 @@ bool parseHash(std::string_view text, ParsedHash& out)
 
     if (text[4] < '0' || text[4] > '9' || text[5] < '0' || text[5] > '9') return false;
     const int cost = (text[4] - '0') * 10 + (text[5] - '0');
-    if (cost < 4 || cost > 31) return false;
+    // untrusted hash me cost 31 tak ho sakta hai -> 2^31 rounds = DoS. Cap 20 (1M rounds).
+    if (cost < 4 || cost > 20) return false;
 
     std::vector<std::uint8_t> saltBytes;
     if (!decodeBase64(std::string(text.substr(7, 22)), saltBytes)) return false;

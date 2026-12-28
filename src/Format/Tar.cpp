@@ -111,6 +111,19 @@ std::vector<Tar::Entry> Tar::readBytes(std::string_view bytes)
         const std::uint64_t size = parseOctal(data, pos + 124, 12);
         const char typeflag = data[pos + 156];
 
+        // header checksum (offset 148): checksum field ko 8 spaces maan kar saare bytes ka sum
+        {
+            const std::uint64_t stored = parseOctal(data, pos + 148, 8);
+            std::uint64_t sum = 0;
+            for (std::size_t i = 0; i < kBlock; ++i) {
+                const unsigned char b = (i >= 148 && i < 156)
+                                            ? static_cast<unsigned char>(' ')
+                                            : static_cast<unsigned char>(data[pos + i]);
+                sum += b;
+            }
+            if (sum != stored) throw FormatError("Tar: header checksum galat: " + name);
+        }
+
         pos += kBlock;
         if (pos + size > data.size()) throw FormatError("Tar: file data adhura: " + name);
 

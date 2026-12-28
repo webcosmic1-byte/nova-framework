@@ -421,13 +421,15 @@ std::string Xml::dump(const XmlNode& node, bool pretty)
             out += " " + a.first + "=\"" + escapeXml(a.second, true) + "\"";
         }
 
-        const std::string trimmedText = trimCopy(n.text);
-        if (n.children.empty() && trimmedText.empty()) {
+        // pretty=false par text ko chhoona nahi (whitespace data hai);
+        // pretty=true par bhi sirf tab trim karo jab element children ho
+        const std::string shownText = (pretty && !n.children.empty()) ? trimCopy(n.text) : n.text;
+        if (n.children.empty() && shownText.empty()) {
             out += "/>" + newline;
             return;
         }
         out += ">";
-        if (!trimmedText.empty()) out += escapeXml(trimmedText, false);
+        if (!shownText.empty()) out += escapeXml(shownText, false);
         if (!n.children.empty()) {
             out += newline;
             for (const auto& child : n.children) write(child, depth + 1);

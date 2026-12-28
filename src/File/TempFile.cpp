@@ -10,21 +10,34 @@
 #if defined(_WIN32)
 #include <fcntl.h>
 #include <io.h>
+#include <process.h>
 #include <sys/stat.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
 #endif
 
+#include <nova/File/FileError.hpp>
 #include <nova/File/FileSystem.hpp>
 
 namespace nova {
 namespace {
 
+unsigned long pidValue()
+{
+#if defined(_WIN32)
+    return static_cast<unsigned long>(_getpid());
+#else
+    return static_cast<unsigned long>(::getpid());
+#endif
+}
+
 std::uint64_t randomNumber()
 {
-    static std::mt19937_64 engine(static_cast<std::uint64_t>(
-        std::chrono::system_clock::now().time_since_epoch().count()));
+    // thread_local: shared engine par concurrent call data race thi
+    static thread_local std::mt19937_64 engine(static_cast<std::uint64_t>(
+        std::chrono::system_clock::now().time_since_epoch().count()) ^
+        (static_cast<std::uint64_t>(pidValue()) << 32));
     return engine();
 }
 
@@ -75,7 +88,12 @@ TempFile::TempFile(const std::string& prefix)
     }
     // 1000 tries ke baad bhi na mile: koi fallback naam (exclusive create phir bhi)
     const std::string fallback = FileSystem::join(dir, prefix + "-" + std::to_string(randomNumber()) + "-fallback.tmp");
-    if (createExclusive(fallback)) path_ = fallback;
+    if (createExclusive(fallback)) {
+        path_ = fallback;
+        return;
+    }
+    // pehle chupchap khaali path_ reh jata tha — ab saaf error
+    throw FileAccessError("nova::TempFile: temp file nahi ban payi (dir=" + dir + ")");
 }
 
 TempFile::~TempFile()

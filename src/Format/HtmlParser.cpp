@@ -175,12 +175,9 @@ public:
                     node.attributes.emplace_back(attrName, attrValue);
                 }
 
-                // auto close (p, li, td...)
-                if (!stack.empty() && autoCloses(name, stack.back()->tag)) {
-                    // matching parent tak pop
-                    for (std::size_t i = stack.size(); i-- > 1;) {
-                        if (stack[i]->tag == name) { stack.resize(i); break; }
-                    }
+                // auto close (p, li, td...): jo parent implied-end-tag se band hota hai use pop karo
+                while (stack.size() > 1 && autoCloses(name, stack.back()->tag)) {
+                    stack.pop_back();
                 }
 
                 HtmlNode* parent = stack.back();

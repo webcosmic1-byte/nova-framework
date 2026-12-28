@@ -252,6 +252,9 @@ void File::seek(std::int64_t offset, SeekFrom from)
     if (from == SeekFrom::Current) dir = std::ios_base::cur;
     else if (from == SeekFrom::End) dir = std::ios_base::end;
 
+    // getline EOF par failbit|eofbit chhod deta hai — us state me seek no-op hota hai
+    // (f.lines(); f.rewind(); pehle throw karta tha)
+    if (stream_.eof() || stream_.fail()) stream_.clear();
     if (hasFlag(mode_, OpenMode::Read)) stream_.seekg(offset, dir);
     if (hasFlag(mode_, OpenMode::Write) || hasFlag(mode_, OpenMode::Append)) stream_.seekp(offset, dir);
     if (stream_.fail()) throw FileSeekError("nova::File::seek: seek failed: " + path_);

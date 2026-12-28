@@ -15,7 +15,8 @@ char StringView::back() const { return view.empty() ? '\0' : view.back(); }
 
 StringView StringView::substr(std::size_t pos, std::size_t len) const
 {
-    if (pos >= view.size()) return StringView();
+    // out-of-range: khaali view jo string_view ke andar hi point kare (data() null nahi)
+    if (pos >= view.size()) return StringView(view.substr(view.size(), 0));
     return StringView(view.substr(pos, len));
 }
 

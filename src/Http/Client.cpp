@@ -261,7 +261,12 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
     cli.set_connection_timeout(connectTimeout_, 0);
     cli.set_read_timeout(timeout_, 0);
     cli.set_write_timeout(timeout_, 0);
-    cli.set_follow_location(followRedirects_);
+    // Authorization ho to redirect khud follow mat karo (dusre host par credential jata hai)
+    bool hasAuth = false;
+    for (const auto& item : headers_) {
+        if (item.first.size() == 13 && (item.first == "Authorization" || item.first == "authorization")) hasAuth = true;
+    }
+    cli.set_follow_location(followRedirects_ && !hasAuth);
 #if defined(NOVA_HAS_TLS)
     cli.enable_server_certificate_verification(verifyTls_);
 #endif
@@ -314,8 +319,13 @@ ClientResponse Client::get(const std::string& path, const std::map<std::string, 
 {
     std::string full = path;
     if (!query.empty()) {
+        // fragment (#...) ke pehle query lagao, warna query fragment ke andar chali jati hai
+        const std::size_t hash = full.find('#');
+        const std::string frag = (hash == std::string::npos) ? std::string() : full.substr(hash);
+        if (hash != std::string::npos) full = full.substr(0, hash);
         full += (full.find('?') == std::string::npos) ? "?" : "&";
         full += buildQuery(query);
+        full += frag;
     }
     return send("GET", full, "", "");
 }

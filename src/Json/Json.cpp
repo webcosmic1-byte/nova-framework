@@ -62,6 +62,45 @@ auto guarded(Fn&& fn) -> decltype(fn())
     }
 }
 
+// RFC 6902 patch ke har op ka parent (path ka aakhri token chhod kar) object/array
+// hona chahiye — warna nlohmann operation_add me JSON_ASSERT(false) (abort) ya
+// operation_remove me silent no-op hota hai. Remove/replace/test ka target bhi hona chahiye.
+void validatePatchOps(const nlohmann::json& doc, const nlohmann::json& patch)
+{
+    if (!patch.is_array()) throw JsonTypeError("nova::Json::patch: patch must be an array of objects");
+    for (const auto& op : patch) {
+        if (!op.is_object()) throw JsonTypeError("nova::Json::patch: patch entry object hona chahiye");
+        if (!op.contains("op") || !op["op"].is_string()) throw JsonTypeError("nova::Json::patch: op missing");
+        if (!op.contains("path") || !op["path"].is_string()) throw JsonTypeError("nova::Json::patch: path missing");
+        const std::string kind = op["op"].get<std::string>();
+        const nlohmann::json::json_pointer ptr(op["path"].get<std::string>());
+        if (!ptr.empty()) {
+            const nlohmann::json::json_pointer parent = ptr.parent_pointer();
+            const nlohmann::json& pnode = parent.empty() ? doc : doc.at(parent);
+            if (!pnode.is_object() && !pnode.is_array()) {
+                throw JsonTypeError("nova::Json::patch: op '" + kind + "' ka parent object/array nahi hai");
+            }
+        }
+        if (kind == "remove" || kind == "replace" || kind == "test") {
+            if (!doc.contains(ptr)) throw JsonRangeError("nova::Json::patch: path maujood nahi: " + ptr.to_string());
+        }
+        if (kind == "move" || kind == "copy") {
+            if (!op.contains("from") || !op["from"].is_string()) throw JsonTypeError("nova::Json::patch: from missing");
+            const nlohmann::json::json_pointer from(op["from"].get<std::string>());
+            if (!from.empty()) {
+                const nlohmann::json::json_pointer fromParent = from.parent_pointer();
+                const nlohmann::json& fnode = fromParent.empty() ? doc : doc.at(fromParent);
+                if (!fnode.is_object() && !fnode.is_array()) {
+                    throw JsonTypeError("nova::Json::patch: op '" + kind + "' ka from-parent object/array nahi hai");
+                }
+            }
+            if (kind == "move" && !doc.contains(from)) {
+                throw JsonRangeError("nova::Json::patch: from path maujood nahi: " + from.to_string());
+            }
+        }
+    }
+}
+
 } // namespace
 
 // ============================================================
@@ -473,14 +512,10 @@ void Json::mergePatch(const Json& patch)
 void Json::patch(const Json& patch)
 {
     // nlohmann's patch() is const: it returns the patched copy.
-    // Primitive document par nlohmann JSON_ASSERT(false) karta hai -> pehle khud reject karo.
+    // Root replace (path "") scalar document par bhi valid RFC 6902 hai;
+    // har op ka parent pehle validate karo (warna nlohmann abort / silent no-op karta hai).
     guarded([&] {
-        if (!impl->j.is_array() && !impl->j.is_object()) {
-            throw JsonRangeError("nova::Json::patch: target document must be an object or array");
-        }
-        if (!patch.impl->j.is_array()) {
-            throw JsonTypeError("nova::Json::patch: patch must be an array of objects");
-        }
+        validatePatchOps(impl->j, patch.impl->j);
         impl->j = impl->j.patch(patch.impl->j);
     });
 }
@@ -899,7 +934,11 @@ JsonRef& JsonRef::mergePatch(const Json& patch)
 
 JsonRef& JsonRef::patch(const Json& patch)
 {
-    guarded([&] { *nodeOf(node) = nodeOf(node)->patch(patch.impl->j); });
+    guarded([&] {
+        nlohmann::json& target = *nodeOf(node);
+        validatePatchOps(target, patch.impl->j);
+        target = target.patch(patch.impl->j);
+    });
     return *this;
 }
 

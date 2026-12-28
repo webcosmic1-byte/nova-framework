@@ -6,6 +6,7 @@
 
 #include <nova/Format/FormatError.hpp>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -350,8 +351,12 @@ std::string inflateRaw(const std::string& data)
 
         if (type == 0) {
             r.alignByte();
-            const std::uint16_t len = static_cast<std::uint16_t>(r.byte() | (r.byte() << 8));
-            const std::uint16_t nlen = static_cast<std::uint16_t>(r.byte() | (r.byte() << 8));
+            const std::uint16_t lenLo = static_cast<std::uint16_t>(r.byte());
+            const std::uint16_t lenHi = static_cast<std::uint16_t>(r.byte());
+            const std::uint16_t len = static_cast<std::uint16_t>(lenLo | (lenHi << 8));
+            const std::uint16_t nlenLo = static_cast<std::uint16_t>(r.byte());
+            const std::uint16_t nlenHi = static_cast<std::uint16_t>(r.byte());
+            const std::uint16_t nlen = static_cast<std::uint16_t>(nlenLo | (nlenHi << 8));
             if (static_cast<std::uint16_t>(len ^ 0xFFFF) != nlen) throw FormatError("Deflate: stored block galat");
             for (int i = 0; i < len; ++i) out += static_cast<char>(r.byte());
         } else if (type == 1) {
@@ -373,17 +378,16 @@ std::string inflateRaw(const std::string& data)
 
 std::uint32_t crc32(const void* data, std::size_t size)
 {
-    static std::uint32_t table[256];
-    static bool ready = false;
-
-    if (!ready) {
+    // magic static: C++11 se thread-safe init
+    static const auto table = [] {
+        std::array<std::uint32_t, 256> t{};
         for (std::uint32_t i = 0; i < 256; ++i) {
             std::uint32_t c = i;
             for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            table[i] = c;
+            t[i] = c;
         }
-        ready = true;
-    }
+        return t;
+    }();
 
     std::uint32_t crc = 0xFFFFFFFFu;
     const auto* bytes = static_cast<const std::uint8_t*>(data);

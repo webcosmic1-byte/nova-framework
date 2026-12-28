@@ -426,7 +426,14 @@ const std::string& Response::protocol() const
 
 Response& Response::setProtocol(const std::string& protocol)
 {
-    protocol_ = protocol;
+    // status line me CR/LF/NUL se response splitting ho sakta tha (headers already clean hote hain)
+    std::string clean;
+    clean.reserve(protocol.size());
+    for (char ch : protocol) {
+        if (ch == '\r' || ch == '\n' || ch == '\0') continue;
+        clean += ch;
+    }
+    protocol_ = clean;
     return *this;
 }
 

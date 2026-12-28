@@ -49,6 +49,7 @@ private:
     std::vector<std::string> tokens_;        // program ke bina
     std::vector<std::string> positional_;
     std::vector<std::pair<std::string, std::string>> options_;   // name -> value (value khaali ho sakti hai)
+    std::vector<std::string> explicitEmpty_;                      // "--name=" se diye gaye (khaali value jaan-boojh kar)
 };
 
 } // namespace nova

@@ -383,9 +383,10 @@ std::string CppTemplate::compileFileToCpp(const std::string& file, const CppTemp
     }
     CppTemplateOptions opts = options;
     if (opts.sourceName.empty()) opts.sourceName = file;
-    if (opts.namespaceName.empty() && options.namespaceName.empty() && !options.sourceName.empty()) {
-        // caller ne sourceName diya tha, namespace khali chhoda -> usi se banao
-        opts.namespaceName = namespaceFromPath(options.sourceName);
+    if (opts.namespaceName.empty() && !opts.sourceName.empty()) {
+        // sourceName (caller ka ya file se bhara) -> namespace (pehle options.sourceName dekhta tha,
+        // isliye sirf file dene par namespace banta hi nahi tha)
+        opts.namespaceName = namespaceFromPath(opts.sourceName);
     }
     return compileToCpp(FileSystem::readAll(file), opts);
 }

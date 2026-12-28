@@ -33,6 +33,9 @@ void writeUInt64BE(std::string& out, std::uint64_t v)
 
 std::uint64_t readBig(std::string_view data, std::size_t& pos, int bytes)
 {
+    if (bytes < 0 || static_cast<std::size_t>(bytes) > data.size() - pos) {
+        throw FormatError("MessagePack: data adhura");
+    }
     std::uint64_t v = 0;
     for (int i = 0; i < bytes; ++i) v = (v << 8) | static_cast<std::uint8_t>(data[pos++]);
     return v;
@@ -186,7 +189,7 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     if (byte >= 0xE0) return Json(static_cast<long long>(static_cast<std::int8_t>(byte)));   // negative fixint
     if ((byte & 0xE0) == 0xA0) {                                          // fixstr
         const std::size_t n = byte & 0x1Fu;
-        if (pos + n > data.size()) throw FormatError("MessagePack: string adhura");
+        if (n > data.size() - pos) throw FormatError("MessagePack: string adhura");
         const std::string text(data.substr(pos, n));
         pos += n;
         return Json(text);
@@ -233,21 +236,21 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     }
     case 0xD9: {
         const std::size_t n = static_cast<std::size_t>(readBig(data, pos, 1));
-        if (pos + n > data.size()) throw FormatError("MessagePack: string adhura");
+        if (n > data.size() - pos) throw FormatError("MessagePack: string adhura");
         const std::string text(data.substr(pos, n));
         pos += n;
         return Json(text);
     }
     case 0xDA: {
         const std::size_t n = static_cast<std::size_t>(readBig(data, pos, 2));
-        if (pos + n > data.size()) throw FormatError("MessagePack: string adhura");
+        if (n > data.size() - pos) throw FormatError("MessagePack: string adhura");
         const std::string text(data.substr(pos, n));
         pos += n;
         return Json(text);
     }
     case 0xDB: {
         const std::size_t n = static_cast<std::size_t>(readBig(data, pos, 4));
-        if (pos + n > data.size()) throw FormatError("MessagePack: string adhura");
+        if (n > data.size() - pos) throw FormatError("MessagePack: string adhura");
         const std::string text(data.substr(pos, n));
         pos += n;
         return Json(text);
@@ -257,7 +260,7 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     case 0xC6: {
         const int sizeBytes = (byte == 0xC4) ? 1 : (byte == 0xC5 ? 2 : 4);
         const std::size_t n = static_cast<std::size_t>(readBig(data, pos, sizeBytes));
-        if (pos + n > data.size()) throw FormatError("MessagePack: binary adhura");
+        if (n > data.size() - pos) throw FormatError("MessagePack: binary adhura");
         std::vector<std::uint8_t> bytes(data.begin() + static_cast<std::ptrdiff_t>(pos),
                                         data.begin() + static_cast<std::ptrdiff_t>(pos + n));
         pos += n;

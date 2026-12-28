@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <iomanip>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -473,7 +474,14 @@ private:
 bool needsQuotes(const std::string& s)
 {
     if (s.empty()) return true;
-    if (s == "true" || s == "false" || s == "null" || s == "~" || s == "yes" || s == "no") return true;
+    if (s.front() == ' ' || s.back() == ' ') return true;
+    {
+        // parser True/TRUE/Null/NULL bhi maanta hai — wahi case-insensitive check
+        std::string low;
+        low.reserve(s.size());
+        for (char ch : s) low += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (low == "true" || low == "false" || low == "null" || low == "~" || low == "yes" || low == "no") return true;
+    }
     // number jaisa? to quote karo (string hi rehni chahiye)
     char first = s[0];
     if (std::isdigit(static_cast<unsigned char>(first)) || first == '-' || first == '+' || first == '.') return true;
@@ -513,9 +521,12 @@ std::string scalarYaml(const Json& value)
     if (value.isNumberInteger()) return value.dump();
     if (value.isNumber()) {
         std::ostringstream out;
-        out << value.toDouble();
+        out << std::setprecision(17) << value.toDouble();   // 6 digits se precision udd jati thi
         return out.str();
     }
+    // khaali object/array: quote nahi (pehle "{}" quoted string ban jata tha)
+    if (value.isObject() && value.empty()) return "{}";
+    if (value.isArray() && value.empty()) return "[]";
     return quoteYaml(value.dump());
 }
 

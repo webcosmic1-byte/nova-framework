@@ -100,10 +100,13 @@ std::string Hmac::sha1Hex(std::string_view key, std::string_view message)
 
 bool Hmac::equals(std::string_view a, std::string_view b)
 {
-    if (a.size() != b.size()) return false;
-    unsigned char diff = 0;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+    // length mismatch par early return timing leak tha — size xor ko bhi accumulate karo
+    const std::size_t n = a.size() > b.size() ? a.size() : b.size();
+    unsigned char diff = (a.size() == b.size()) ? 0u : 1u;
+    for (std::size_t i = 0; i < n; ++i) {
+        const unsigned char ca = i < a.size() ? static_cast<unsigned char>(a[i]) : 0u;
+        const unsigned char cb = i < b.size() ? static_cast<unsigned char>(b[i]) : 0u;
+        diff |= static_cast<unsigned char>(ca ^ cb);
     }
     return diff == 0;
 }

@@ -113,7 +113,9 @@ int Map::getInt(const std::string& key, int defaultValue) const
 {
     const auto it = items_.find(key);
     if (it == items_.end()) return defaultValue;
-    if (it->second.isNumber()) return it->second.toInt();
+    if (it->second.isNumber()) {
+        try { return it->second.toInt(); } catch (...) { return defaultValue; }   // out-of-range -> default
+    }
     if (it->second.isString()) {
         // strict: "42abc" -> default (Str::toInt jaisa)
         try {
@@ -155,7 +157,9 @@ bool Map::getBool(const std::string& key, bool defaultValue) const
     if (it->second.isString()) {
         // case-insensitive: "TRUE"/"Yes"/"ON" bhi true (Config/queryBool jaisa)
         const std::string text = lowerCopy(it->second.asString());
-        return text == "1" || text == "true" || text == "yes" || text == "on";
+        if (text == "1" || text == "true" || text == "yes" || text == "on") return true;
+        if (text == "0" || text == "false" || text == "no" || text == "off" || text.empty()) return false;
+        return defaultValue;
     }
     return defaultValue;
 }

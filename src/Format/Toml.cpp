@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <iomanip>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -26,14 +27,23 @@ struct Current {
 // isliye navigation recursion se hoti hai, assignment se nahi.
 JsonRef descend(JsonRef node, const std::vector<std::string>& path, std::size_t index)
 {
-    if (index + 1 == path.size()) return node[path[index]];
-    return descend(node[path[index]], path, index + 1);
+    try {
+        if (index + 1 == path.size()) return node[path[index]];
+        return descend(node[path[index]], path, index + 1);
+    } catch (const JsonError& e) {
+        // scalar ke andar table path -> JsonTypeError nahi, FormatError chahiye
+        throw FormatError(std::string("Toml::parse: galat table path: ") + e.what());
+    }
 }
 
 JsonRef at(Json& root, const std::vector<std::string>& path)
 {
-    if (path.size() == 1) return root[path[0]];
-    return descend(root[path[0]], path, 1);
+    try {
+        if (path.size() == 1) return root[path[0]];
+        return descend(root[path[0]], path, 1);
+    } catch (const JsonError& e) {
+        throw FormatError(std::string("Toml::parse: galat table path: ") + e.what());
+    }
 }
 
 // nested key path ki value set karo (value copy nahi, asli jagah par)
@@ -199,14 +209,16 @@ private:
                 case '\\': out += '\\'; break;
                 case 'u': {
                     if (pos_ + 4 > text_.size()) throw FormatError("Toml::parse: \\u escape adhura");
-                    unsigned long cp = std::stoul(std::string(text_.substr(pos_, 4)), nullptr, 16);
+                    unsigned long cp = 0;
+                    if (!parseHex4(text_.substr(pos_, 4), cp)) throw FormatError("Toml::parse: galat \\u escape");
                     pos_ += 4;
                     appendUtf8(out, cp);
                     break;
                 }
                 case 'U': {
                     if (pos_ + 8 > text_.size()) throw FormatError("Toml::parse: \\U escape adhura");
-                    unsigned long cp = std::stoul(std::string(text_.substr(pos_, 8)), nullptr, 16);
+                    unsigned long cp = 0;
+                    if (!parseHex4(text_.substr(pos_, 8), cp)) throw FormatError("Toml::parse: galat \\U escape");
                     pos_ += 8;
                     appendUtf8(out, cp);
                     break;
@@ -222,8 +234,27 @@ private:
         throw FormatError("Toml::parse: string band nahi hua");
     }
 
+    // hex digits parse karo (std::stoul "ZZZZ" par std::invalid_argument throw karta tha)
+    static bool parseHex4(std::string_view hex, unsigned long& out)
+    {
+        if (hex.empty() || hex.size() > 8) return false;
+        unsigned long v = 0;
+        for (char ch : hex) {
+            int d;
+            if (ch >= '0' && ch <= '9') d = ch - '0';
+            else if (ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+            else if (ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+            else return false;
+            v = (v << 4) | static_cast<unsigned long>(d);
+        }
+        out = v;
+        return true;
+    }
+
     static void appendUtf8(std::string& out, unsigned long cp)
     {
+        // surrogates / range se bahar -> U+FFFD (invalid UTF-8 nahi)
+        if (cp > 0x10FFFFul || (cp >= 0xD800ul && cp <= 0xDFFFul)) cp = 0xFFFDul;
         if (cp < 0x80) {
             out += static_cast<char>(cp);
         } else if (cp < 0x800) {
@@ -509,7 +540,7 @@ std::string scalarToToml(const Json& value)
     if (value.isNumberInteger()) return value.dump();
     if (value.isNumber()) {
         std::ostringstream out;
-        out << value.toDouble();
+        out << std::setprecision(17) << value.toDouble();   // 6 digits se precision udd jati thi
         return out.str();
     }
     return value.dump();

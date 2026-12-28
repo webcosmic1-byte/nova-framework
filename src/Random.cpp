@@ -189,7 +189,9 @@ float Random::nextFloat() { return static_cast<float>(nextDouble()); }
 double Random::uniform(double min, double max)
 {
     if (min > max) throw std::invalid_argument("Random::uniform: min > max");
-    return min + nextDouble() * (max - min);
+    // (max - min) overflow karta hai bade range par (e.g. -1e308..1e308)
+    const double t = nextDouble();
+    return min * (1.0 - t) + max * t;
 }
 
 // ============================================================
@@ -198,6 +200,7 @@ double Random::uniform(double min, double max)
 
 void Random::fill(void* buffer, std::size_t count)
 {
+    if (count == 0 || buffer == nullptr) return;
     auto* out = static_cast<std::uint8_t*>(buffer);
     for (std::size_t i = 0; i < count; ++i) out[i] = nextByte();
 }
@@ -226,9 +229,30 @@ std::string Random::token(std::size_t length, std::string_view alphabet)
     if (alphabet.empty()) throw std::invalid_argument("Random::token: alphabet is empty");
     std::string out;
     out.reserve(length);
-    const std::uint64_t size = alphabet.size();
+    const std::size_t size = alphabet.size();
+    if (size > 256) {
+        // bade alphabet ke liye engine-based draw (ye secrets ke liye nahi)
+        for (std::size_t i = 0; i < length; ++i) out += alphabet[static_cast<std::size_t>(nextBounded(size))];
+        return out;
+    }
+    // token/digits OTP jaise secrets ke liye — OS CSPRNG + rejection sampling (modulo bias nahi)
+    const unsigned limit = static_cast<unsigned>(256 - (256 % size));
+    std::uint8_t buf[64];
+    std::size_t have = 0;
+    std::size_t at = 0;
     for (std::size_t i = 0; i < length; ++i) {
-        out += alphabet[static_cast<std::size_t>(nextBounded(size))];
+        for (;;) {
+            if (at >= have) {
+                secureFill(buf, sizeof(buf));
+                have = sizeof(buf);
+                at = 0;
+            }
+            const unsigned b = buf[at++];
+            if (b < limit) {
+                out += alphabet[b % size];
+                break;
+            }
+        }
     }
     return out;
 }
@@ -240,8 +264,9 @@ std::string Random::alphanumeric(std::size_t length) { return token(length, defa
 Uuid Random::uuid()
 {
     // 16 random bytes -> v4 bits (version 4, variant RFC 4122) -> text -> Uuid
+    // OS CSPRNG (mt19937_64 predictable hai — UUID session id / CSRF me use hota hai)
     std::array<std::uint8_t, 16> raw{};
-    fill(raw.data(), raw.size());
+    secureFill(raw.data(), raw.size());
     raw[6] = static_cast<std::uint8_t>((raw[6] & 0x0Fu) | 0x40u);   // version 4
     raw[8] = static_cast<std::uint8_t>((raw[8] & 0x3Fu) | 0x80u);   // variant RFC 4122
 

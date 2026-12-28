@@ -68,6 +68,7 @@ bool decodeWith(const std::string_view& text, std::string& out)
     std::uint32_t buffer = 0;
     int bits = 0;
     std::size_t digits = 0;
+    std::size_t padding = 0;
     bool sawPadding = false;
 
     for (char ch : text) {
@@ -76,6 +77,7 @@ bool decodeWith(const std::string_view& text, std::string& out)
         const int value = decodeValue(ch);
         if (value == -2) {
             sawPadding = true;
+            ++padding;
             continue;
         }
         if (value < 0) return false;       // galat character
@@ -92,6 +94,9 @@ bool decodeWith(const std::string_view& text, std::string& out)
 
     // Bacha hua 6-bit group '=' se poora hona chahiye (1 char = 6 bits galat)
     if (digits % 4 == 1) return false;
+    // '=' sirf 1 ya 2 ho sakta hai aur tabhi jab group poora ho (RFC 4648 §4)
+    if (padding > 2) return false;
+    if (padding > 0 && (digits + padding) % 4 != 0) return false;
     // RFC 4648 strict: last group ke unused bits zero hone chahiye (canonical form).
     // Pehle ye check khaali if-block tha (dead code) -> non-canonical base64 pass ho jata tha.
     if (bits > 0 && (buffer & ((1u << bits) - 1u)) != 0) return false;
@@ -140,29 +145,16 @@ std::size_t Base64::encodedSize(std::size_t size) { return (size + 2) / 3 * 4; }
 std::size_t Base64::decodedSize(std::string_view text)
 {
     std::size_t count = 0;
-    std::size_t padding = 0;
     for (char ch : text) {
-        if (isSpace(ch)) continue;
-        if (ch == '=') {
-            ++padding;
-        } else {
-            ++count;
-        }
+        if (isSpace(ch) || ch == '=') continue;
+        ++count;
     }
-    (void)count;
-    // poore 4-char groups = 3 bytes; '=' ek group ko 1 byte kam karta hai
-    const std::size_t total = count + padding;
-    if (total < 4) {
-        // Adhoora group: padding ke saath valid nahi. '=' wale input par
-        // pehle unsigned underflow ho jata tha (SIZE_MAX).
-        if (padding > 0) return 0;
-        return (count * 6) / 8;   // 1 char -> 0, 2 -> 1, 3 -> 2 bytes
-    }
-    std::size_t bytes = total / 4 * 3;
-    if (padding >= 1) {
-        const std::size_t drop = padding == 1 ? 1 : 2;
-        bytes = bytes > drop ? bytes - drop : 0;
-    }
+    // poore 4-char groups = 3 bytes, bacha hua 2-char group = 1 byte, 3-char = 2 bytes
+    // (pehle '=' ko total me jodkar /4*3 karte the -> adhoora group kat jata tha)
+    std::size_t bytes = (count / 4) * 3;
+    const std::size_t rest = count % 4;
+    if (rest == 2) bytes += 1;
+    else if (rest == 3) bytes += 2;
     return bytes;
 }
 

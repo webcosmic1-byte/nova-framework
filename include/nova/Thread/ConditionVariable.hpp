@@ -66,7 +66,13 @@ template <typename Predicate>
 void ConditionVariable::wait(Mutex& mutex, Predicate predicate)
 {
     std::unique_lock<std::mutex> lock(mutex.native(), std::adopt_lock);
-    cv_.wait(lock, predicate);
+    try {
+        cv_.wait(lock, predicate);
+    } catch (...) {
+        // predicate throw kare to bhi mutex wapas locked hai -> caller ke paas chhodo
+        lock.release();
+        throw;
+    }
     lock.release();   // unlock caller ka Lock karega
 }
 
@@ -74,7 +80,13 @@ template <typename Rep, typename Period>
 bool ConditionVariable::waitFor(Mutex& mutex, const std::chrono::duration<Rep, Period>& timeout)
 {
     std::unique_lock<std::mutex> lock(mutex.native(), std::adopt_lock);
-    const bool woke = (cv_.wait_for(lock, timeout) == std::cv_status::no_timeout);
+    bool woke = false;
+    try {
+        woke = (cv_.wait_for(lock, timeout) == std::cv_status::no_timeout);
+    } catch (...) {
+        lock.release();
+        throw;
+    }
     lock.release();
     return woke;
 }
@@ -83,7 +95,13 @@ template <typename Clock, typename Duration>
 bool ConditionVariable::waitUntil(Mutex& mutex, const std::chrono::time_point<Clock, Duration>& timePoint)
 {
     std::unique_lock<std::mutex> lock(mutex.native(), std::adopt_lock);
-    const bool woke = (cv_.wait_until(lock, timePoint) == std::cv_status::no_timeout);
+    bool woke = false;
+    try {
+        woke = (cv_.wait_until(lock, timePoint) == std::cv_status::no_timeout);
+    } catch (...) {
+        lock.release();
+        throw;
+    }
     lock.release();
     return woke;
 }

@@ -98,6 +98,9 @@ bool Mime::isImage(std::string_view mimeType) { return mimeType.rfind("image/", 
 
 bool Mime::isText(std::string_view mimeType)
 {
+    std::string lower(mimeType);
+    for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    mimeType = lower;
     if (mimeType.rfind("text/", 0) == 0) return true;
     return mimeType == "application/json" || mimeType == "application/xml" || mimeType == "application/yaml" ||
            mimeType == "application/toml" || mimeType == "application/javascript" ||

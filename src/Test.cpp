@@ -35,7 +35,7 @@ void Test::begin(const std::string& name)
     reset();
     started() = true;
     std::printf("%s self-check\n", name.c_str());
-    std::printf("%s\n\n", std::string(name.size() + 12, '=').c_str());
+    std::printf("%s\n\n", std::string(name.size() + 11, '=').c_str());
 }
 
 void Test::check(bool ok, const std::string& label, const std::string& detail)
@@ -84,7 +84,8 @@ void Test::checkBool(const std::string& label, bool got, bool expected)
 
 void Test::checkNear(const std::string& label, double got, double expected, double epsilon)
 {
-    const bool ok = std::fabs(got - expected) <= epsilon;
+    // inf - inf = NaN -> pehle equality dekho
+    const bool ok = (got == expected) || std::fabs(got - expected) <= epsilon;
     if (ok) {
         check(true, label, "");
     } else {

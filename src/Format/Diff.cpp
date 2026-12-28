@@ -20,17 +20,21 @@ std::vector<Hunk> toHunks(const std::vector<nova::Diff::Change>& changes)
 {
     std::vector<Hunk> hunks;
     std::size_t i = 0;
+    std::size_t oldPos = 0;   // is point tak base ki kitni lines consume hui
     while (i < changes.size()) {
         if (changes[i].op == nova::Diff::Op::Equal) {
+            ++oldPos;
             ++i;
             continue;
         }
         Hunk hunk;
-        hunk.start = changes[i].oldLine == 0 ? 0 : changes[i].oldLine - 1;
+        // Insert change ka oldLine == 0 hota hai — base position oldPos se aata hai
+        // (pehle insert-only hunk ka start 0 ho jata tha -> merge galat jagah daalta tha)
+        hunk.start = oldPos;
 
         // is hunk me saari consecutive non-equal changes
         while (i < changes.size() && changes[i].op != nova::Diff::Op::Equal) {
-            if (changes[i].op == nova::Diff::Op::Delete) ++hunk.count;
+            if (changes[i].op == nova::Diff::Op::Delete) { ++hunk.count; ++oldPos; }
             else hunk.lines.push_back(changes[i].line);
             ++i;
         }
@@ -265,67 +269,72 @@ std::string Diff::merge(std::string_view base, std::string_view ours, std::strin
     const std::vector<Hunk> ourHunks = toHunks(diff(baseLines, splitLines(ours)));
     const std::vector<Hunk> theirHunks = toHunks(diff(baseLines, splitLines(theirs)));
 
+    const std::size_t kNone = static_cast<std::size_t>(-1);
     std::string out;
     std::size_t pos = 0;     // base line index
     std::size_t a = 0;       // ours hunks index
     std::size_t b = 0;       // theirs hunks index
 
+    // ek region [regionStart, regionEnd) me ek taraf ke saare hunks lagao
+    auto buildRegion = [&](const std::vector<const Hunk*>& hs, std::size_t regionStart, std::size_t regionEnd) {
+        std::string r;
+        std::size_t p = regionStart;
+        for (const Hunk* h : hs) {
+            while (p < h->start) r += baseLines[p++] + "\n";
+            for (const auto& l : h->lines) r += l + "\n";
+            p = h->start + h->count;
+        }
+        while (p < regionEnd) r += baseLines[p++] + "\n";
+        return r;
+    };
+
     while (pos < baseLines.size() || a < ourHunks.size() || b < theirHunks.size()) {
-        const bool hasA = a < ourHunks.size();
-        const bool hasB = b < theirHunks.size();
-        const std::size_t nextA = hasA ? ourHunks[a].start : static_cast<std::size_t>(-1);
-        const std::size_t nextB = hasB ? theirHunks[b].start : static_cast<std::size_t>(-1);
+        const std::size_t nextA = (a < ourHunks.size()) ? ourHunks[a].start : kNone;
+        const std::size_t nextB = (b < theirHunks.size()) ? theirHunks[b].start : kNone;
+        const std::size_t next = (nextA < nextB) ? nextA : nextB;
 
-        // dono hunks ek hi jagah?
-        if (hasA && hasB && nextA == nextB) {
-            const Hunk& ha = ourHunks[a];
-            const Hunk& hb = theirHunks[b];
-
-            // dono ne same cheez ki -> ek hi baar likho
-            if (ha.count == hb.count && ha.lines == hb.lines) {
-                for (const auto& l : ha.lines) out += l + "\n";
-                pos = ha.start + ha.count;
-                ++a;
-                ++b;
-                continue;
-            }
-
-            // conflict markers
-            if (conflict != nullptr) *conflict = true;
-            out += "<<<<<<< ours\n";
-            for (const auto& l : ha.lines) out += l + "\n";
-            out += "=======\n";
-            for (const auto& l : hb.lines) out += l + "\n";
-            out += ">>>>>>> theirs\n";
-
-            pos = ha.start + (ha.count > hb.count ? ha.count : hb.count);
-            ++a;
-            ++b;
-            continue;
-        }
-
-        if (hasA && nextA <= pos) {
-            const Hunk& ha = ourHunks[a];
-            for (const auto& l : ha.lines) out += l + "\n";
-            pos = ha.start + ha.count;
-            ++a;
-            continue;
-        }
-
-        if (hasB && nextB <= pos) {
-            const Hunk& hb = theirHunks[b];
-            for (const auto& l : hb.lines) out += l + "\n";
-            pos = hb.start + hb.count;
-            ++b;
-            continue;
-        }
-
-        if (pos < baseLines.size()) {
-            out += baseLines[pos] + "\n";
-            ++pos;
-        } else {
+        if (next == kNone) {
+            if (pos < baseLines.size()) { out += baseLines[pos++] + "\n"; continue; }
             break;
         }
+        // hunk se pehle ki unchanged base lines
+        while (pos < next && pos < baseLines.size()) out += baseLines[pos++] + "\n";
+        if (pos < next) pos = next;   // (next base ke baad kabhi nahi hota)
+
+        // is region me dono taraf ke touch/overlap karte hunks jama karo
+        const std::size_t regionStart = pos;
+        std::size_t regionEnd = regionStart;
+        std::vector<const Hunk*> as;
+        std::vector<const Hunk*> bs;
+        bool grew = true;
+        while (grew) {
+            grew = false;
+            while (a < ourHunks.size() && ourHunks[a].start <= regionEnd) {
+                if (ourHunks[a].start + ourHunks[a].count > regionEnd) regionEnd = ourHunks[a].start + ourHunks[a].count;
+                as.push_back(&ourHunks[a]);
+                ++a;
+                grew = true;
+            }
+            while (b < theirHunks.size() && theirHunks[b].start <= regionEnd) {
+                if (theirHunks[b].start + theirHunks[b].count > regionEnd) regionEnd = theirHunks[b].start + theirHunks[b].count;
+                bs.push_back(&theirHunks[b]);
+                ++b;
+                grew = true;
+            }
+        }
+
+        const std::string ourText = buildRegion(as, regionStart, regionEnd);
+        const std::string theirText = buildRegion(bs, regionStart, regionEnd);
+
+        if (as.empty()) {
+            out += theirText;
+        } else if (bs.empty() || ourText == theirText) {
+            out += ourText;
+        } else {
+            if (conflict != nullptr) *conflict = true;
+            out += "<<<<<<< ours\n" + ourText + "=======\n" + theirText + ">>>>>>> theirs\n";
+        }
+        pos = regionEnd;
     }
 
     return out;

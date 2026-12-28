@@ -1,5 +1,6 @@
 #include <nova/File/FileSystem.hpp>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -12,6 +13,7 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -44,6 +46,8 @@ FileType toFileType(fs::file_type t)
         case fs::file_type::fifo: return FileType::Fifo;
         case fs::file_type::socket: return FileType::Socket;
         case fs::file_type::none: return FileType::None;
+        case fs::file_type::not_found: return FileType::None;   // missing path "exists() == true" nahi dikhaye
+        case fs::file_type::unknown: return FileType::Unknown;
         default: return FileType::Unknown;
     }
 }
@@ -383,9 +387,22 @@ void FileSystem::writeBytes(const std::string& path, const void* data, std::size
 
 void FileSystem::create(const std::string& path)
 {
-    if (exists(path)) throw FileExistsError("nova::FileSystem::create: already exists: " + path);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) throw FileAccessError("nova::FileSystem::create: cannot create: " + path);
+    // atomic O_CREAT|O_EXCL (pehle exists() + trunc -> TOCTOU me maujood file khaali ho jati thi)
+#if defined(_WIN32)
+    const int fd = ::_open(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
+    if (fd < 0) {
+        if (errno == EEXIST) throw FileExistsError("nova::FileSystem::create: already exists: " + path);
+        throw FileAccessError("nova::FileSystem::create: cannot create: " + path);
+    }
+    ::_close(fd);
+#else
+    const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0644);
+    if (fd < 0) {
+        if (errno == EEXIST) throw FileExistsError("nova::FileSystem::create: already exists: " + path);
+        throw FileAccessError("nova::FileSystem::create: cannot create: " + path);
+    }
+    ::close(fd);
+#endif
 }
 
 void FileSystem::touch(const std::string& path)
@@ -522,7 +539,9 @@ std::uintmax_t FileSystem::directorySize(const std::string& path)
     std::uintmax_t total = 0;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->is_regular_file(ec)) total += it->file_size(ec);
+        // per-entry error ke liye alag ec — pehle ek bad entry poora walk rok deta tha
+        std::error_code entryEc;
+        if (it->is_regular_file(entryEc)) total += it->file_size(entryEc);
     }
     if (ec) fail("directorySize", ec, path);
     return total;

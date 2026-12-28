@@ -45,6 +45,7 @@ std::int64_t Timer::elapsedMillis() const
 
 double Timer::lap()
 {
+    if (!running_) return 0.0;   // ruka hua timer ka lap samay count nahi karta
     const auto now = Clock::now();
     const double seconds = std::chrono::duration<double>(now - lastLap_).count();
     lastLap_ = now;

@@ -1162,13 +1162,16 @@ Math& Math::euclideanMod(double v) {
 }
 
 Math& Math::harmonic(double v) {
-    const double s = value + v;
-    value = (s == 0.0) ? 0.0 : 2.0 * value * v / s;
+    // 2*a*b/(a+b) bade operands par overflow karta tha -> reciprocal form
+    if (value == 0.0 || v == 0.0) { value = 0.0; return *this; }
+    const double inv = 1.0 / value + 1.0 / v;
+    value = (inv == 0.0) ? 0.0 : 2.0 / inv;
     return *this;
 }
 
 Math& Math::geometric(double v) {
-    value = std::sqrt(value * v);
+    // sqrt(a*b) overflow -> sqrt(a)*sqrt(b)
+    value = std::sqrt(std::fabs(value)) * std::sqrt(std::fabs(v));
     return *this;
 }
 

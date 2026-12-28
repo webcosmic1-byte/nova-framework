@@ -457,13 +457,20 @@ Str& Str::replaceAt(std::size_t pos, std::size_t len, const std::string& s)
 
 Str& Str::regexReplace(const std::string& pattern, const std::string& repl)
 {
-    value = std::regex_replace(value, std::regex(pattern), repl);
+    try {
+        value = std::regex_replace(value, std::regex(pattern), repl);
+    } catch (const std::regex_error&) {
+        // galat pattern -> value waisi hi (pehle exception bahar nikal jati thi)
+    }
     return *this;
 }
 
 Str& Str::removeRegex(const std::string& pattern)
 {
-    value = std::regex_replace(value, std::regex(pattern), "");
+    try {
+        value = std::regex_replace(value, std::regex(pattern), "");
+    } catch (const std::regex_error&) {
+    }
     return *this;
 }
 
@@ -1099,7 +1106,11 @@ bool Str::isBinaryString() const
 
 bool Str::matchesRegex(const std::string& pattern) const
 {
-    return std::regex_match(value, std::regex(pattern));
+    try {
+        return std::regex_match(value, std::regex(pattern));
+    } catch (const std::regex_error&) {
+        return false;
+    }
 }
 
 std::vector<std::string> Str::split(const std::string& delim) const

@@ -87,6 +87,8 @@ std::string formatDuration(double seconds)
         std::snprintf(buf, sizeof(buf), "%.2fs", seconds);
         return std::string(buf);
     }
+    // double -> long long out of range UB (ProgressBar::eta() inf/NaN de sakta hai)
+    if (!(seconds < 9.0e18)) seconds = 9.0e18;
     const long long total = static_cast<long long>(seconds);
     const long long h = total / 3600;
     const long long m = (total % 3600) / 60;
@@ -256,7 +258,9 @@ std::string formatLogRecordJson(const LogRecord& record)
         return out;
     };
 
-    std::string out = "{\"time\":\"" + escape(record.time) + "\",\"level\":\"" + escape(logLevelName(record.level)) +
+    std::string levelName = logLevelName(record.level);
+    for (char& ch : levelName) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    std::string out = "{\"time\":\"" + escape(record.time) + "\",\"level\":\"" + escape(levelName) +
                       "\",\"logger\":\"" + escape(record.logger) + "\",\"msg\":\"" + escape(record.message) + "\"";
     if (!record.file.empty()) {
         out += ",\"file\":\"" + escape(record.file) + "\"";

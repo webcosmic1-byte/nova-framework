@@ -4,15 +4,18 @@
 
 #include <nova/Time/Timezone.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <stdexcept>
 
 #if !defined(_WIN32)
 #include <dirent.h>
+#include <sys/stat.h>
 #endif
 
 namespace nova {
@@ -49,7 +52,17 @@ Timezone Timezone::utc() { return fixed(0, "UTC"); }
 Timezone Timezone::fixed(int offsetMinutes, const std::string& name)
 {
     Timezone tz;
-    tz.name_ = name.empty() ? (std::string("UTC") + (offsetMinutes >= 0 ? "+" : "") + std::to_string(offsetMinutes / 60)) : name;
+    if (name.empty()) {
+        const int absMin = offsetMinutes < 0 ? -offsetMinutes : offsetMinutes;
+        std::string n = std::string("UTC") + (offsetMinutes < 0 ? "-" : "+") + std::to_string(absMin / 60);
+        if (absMin % 60 != 0) {
+            const int mm = absMin % 60;
+            n += ":" + (mm < 10 ? std::string("0") : std::string()) + std::to_string(mm);
+        }
+        tz.name_ = n;
+    } else {
+        tz.name_ = name;
+    }
     tz.fixedOffsetSeconds_ = offsetMinutes * 60;
     return tz;
 }
@@ -65,6 +78,11 @@ Timezone Timezone::local()
 
 Timezone Timezone::iana(const std::string& name)
 {
+    // path traversal se bachao: sirf relative IANA naam allowed
+    if (name.empty() || name.front() == '/' || name.find("..") != std::string::npos ||
+        name.find('\\') != std::string::npos || name.find('\0') != std::string::npos) {
+        throw std::runtime_error("Timezone::iana: galat zone naam: " + name);
+    }
     const std::string path = tzDataDir() + "/" + name;
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("Timezone::iana: tzdata nahi mila: " + name);
@@ -125,6 +143,12 @@ Timezone Timezone::iana(const std::string& name)
         pos += 6;                                     // gmtoff(4) + isdst(1) + abbrind(1)
     }
 
+    for (std::uint32_t i = 0; i < timeCnt; ++i) {
+        if (typeIndex[i] >= typeCnt) {
+            throw std::runtime_error("Timezone::iana: galat TZif type index: " + name);
+        }
+    }
+
     tz.transitions_.reserve(timeCnt + 1);
     for (std::uint32_t i = 0; i < timeCnt; ++i) {
         tz.transitions_.push_back(Transition{times[i], typeOffset[typeIndex[i]]});
@@ -171,24 +195,49 @@ std::int64_t Timezone::toLocal(std::int64_t epochSeconds) const { return epochSe
 
 std::int64_t Timezone::toUtc(std::int64_t localSeconds) const
 {
-    return localSeconds - offsetAt(localSeconds - fixedOffsetSeconds_);
+    if (!hasTransitions_ || name_ == "local") return localSeconds - offsetAt(localSeconds - fixedOffsetSeconds_);
+    // DST boundary par ek guess galat ho sakta hai — fixed point tak iterate karo
+    int offset = offsetAt(localSeconds - fixedOffsetSeconds_);
+    for (int i = 0; i < 3; ++i) {
+        const int next = offsetAt(localSeconds - offset);
+        if (next == offset) break;
+        offset = next;
+    }
+    return localSeconds - offset;
 }
 
 std::vector<std::string> Timezone::availableIana()
 {
     std::vector<std::string> names;
 #if !defined(_WIN32)
-    DIR* dir = opendir(tzDataDir().c_str());
-    if (dir == nullptr) return names;
-    while (dirent* entry = readdir(dir)) {
-        const std::string name = entry->d_name;
-        if (name == "." || name == ".." || name == "posix" || name == "right" || name == "leapseconds" ||
-            name == "iso3166.tab" || name == "zone.tab" || name == "zone1970.tab" || name == "tzdata.zi") {
-            continue;
+    std::function<void(const std::string&, const std::string&)> walk = [&](const std::string& dirPath, const std::string& prefix) {
+        DIR* dir = opendir(dirPath.c_str());
+        if (dir == nullptr) return;
+        while (dirent* entry = readdir(dir)) {
+            const std::string name = entry->d_name;
+            if (name == "." || name == ".." || name == "posix" || name == "right" || name == "leapseconds" ||
+                name == "iso3166.tab" || name == "zone.tab" || name == "zone1970.tab" || name == "tzdata.zi") {
+                continue;
+            }
+            const std::string full = dirPath + "/" + name;
+            const std::string rel = prefix.empty() ? name : prefix + "/" + name;
+            struct stat st {};
+            if (::stat(full.c_str(), &st) != 0) continue;
+            if (S_ISDIR(st.st_mode)) {
+                walk(full, rel);
+                continue;
+            }
+            if (!S_ISREG(st.st_mode)) continue;
+            // sirf asli TZif files (magic "TZif")
+            std::ifstream in(full, std::ios::binary);
+            char magic[4] = {};
+            in.read(magic, 4);
+            if (in.gcount() == 4 && std::memcmp(magic, "TZif", 4) == 0) names.push_back(rel);
         }
-        names.push_back(name);
-    }
-    closedir(dir);
+        closedir(dir);
+    };
+    walk(tzDataDir(), "");
+    std::sort(names.begin(), names.end());
 #endif
     return names;
 }

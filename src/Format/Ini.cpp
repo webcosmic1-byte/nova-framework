@@ -24,12 +24,22 @@ std::string trim(std::string_view text)
 // line ke '#' / ';' comment ko hata do (quoted value ke andar wale ko chhodo)
 std::string stripComment(std::string_view line)
 {
+    // quote sirf tab quoted string kholta hai jab wo value ka pehla non-space char ho
+    // (pehle "don't # comment" me apostrophe ne inSingle on kar diya -> comment reh jata tha)
+    std::size_t start = 0;
+    while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) ++start;
     bool inSingle = false;
     bool inDouble = false;
-    for (std::size_t i = 0; i < line.size(); ++i) {
+    if (start < line.size() && (line[start] == '"' || line[start] == '\'')) {
+        inDouble = line[start] == '"';
+        inSingle = line[start] == '\'';
+        ++start;
+    }
+    for (std::size_t i = start; i < line.size(); ++i) {
         const char ch = line[i];
-        if (ch == '"' && !inSingle) inDouble = !inDouble;
-        else if (ch == '\'' && !inDouble) inSingle = !inSingle;
+        if (inDouble && ch == '\\' && i + 1 < line.size()) { ++i; continue; }   // escaped char skip
+        if (ch == '"' && inDouble) inDouble = false;
+        else if (ch == '\'' && inSingle) inSingle = false;
         else if (!inSingle && !inDouble && (ch == '#' || ch == ';')) {
             return std::string(line.substr(0, i));
         }
@@ -202,7 +212,21 @@ std::string Ini::dump() const
             out += '[' + section.name + "]\n";
         }
         for (const auto& entry : section.entries) {
-            out += entry.first + " = " + entry.second + "\n";
+            // value me # ; quote newline ho to quote karke likho (warna re-read par toot jata hai)
+            std::string value = entry.second;
+            bool needQuote = value.find('#') != std::string::npos || value.find(';') != std::string::npos ||
+                             value.find('\n') != std::string::npos || value.find('"') != std::string::npos ||
+                             (!value.empty() && (value.front() == ' ' || value.back() == ' '));
+            if (needQuote) {
+                std::string q = "\"";
+                for (char ch : value) {
+                    if (ch == '\\' || ch == '"') q += '\\';
+                    q += ch;
+                }
+                q += '"';
+                value = q;
+            }
+            out += entry.first + " = " + value + "\n";
         }
         if (!section.entries.empty()) out += "\n";
     }

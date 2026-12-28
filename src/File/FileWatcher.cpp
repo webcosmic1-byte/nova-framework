@@ -67,8 +67,7 @@ void FileWatcher::scanDirectory(const std::string& directory, bool recursive)
 
 void FileWatcher::addDirectory(const std::string& directory, bool recursive)
 {
-    directories_.push_back(directory);
-    recursive_ = recursive;
+    directories_.emplace_back(directory, recursive);
     scanDirectory(directory, recursive);
 }
 
@@ -83,11 +82,13 @@ void FileWatcher::clear()
 std::vector<FileWatcher::Event> FileWatcher::poll()
 {
     // naye files jo directory me aaye
-    for (const auto& directory : directories_) {
+    for (const auto& entry : directories_) {
+        const std::string& directory = entry.first;
+        const bool recursive = entry.second;
         std::error_code ec;
         if (!fs::exists(directory, ec) || !fs::is_directory(directory, ec)) continue;
 
-        if (recursive_) {
+        if (recursive) {
             for (auto it = fs::recursive_directory_iterator(directory, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (!it->is_regular_file(ec)) continue;
                 const std::string path = normalizePath(it->path().string());
@@ -129,10 +130,22 @@ std::vector<FileWatcher::Event> FileWatcher::pollFor(std::chrono::milliseconds i
 bool FileWatcher::hasChanged(const std::string& filePath)
 {
     const std::string key = normalizePath(filePath);
-    for (const auto& event : poll()) {
-        if (event.path == key) return true;
+    bool changed = false;
+
+    // pehle pending events dekho (poll() ke baad bache hue)
+    std::vector<Event> keep;
+    for (const auto& event : pending_) {
+        if (event.path == key) changed = true;
+        else keep.push_back(event);
     }
-    return false;
+    pending_.swap(keep);
+
+    // naye events poll() se lo — baaki files ke events pending me rakh do (pehle discard ho jate the)
+    for (const auto& event : poll()) {
+        if (event.path == key) changed = true;
+        else pending_.push_back(event);
+    }
+    return changed;
 }
 
 } // namespace nova

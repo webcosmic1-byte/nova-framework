@@ -80,7 +80,7 @@ BinaryReader::BinaryReader(std::string_view data) : data_(data) {}
 
 void BinaryReader::need(std::size_t count) const
 {
-    if (pos_ + count > data_.size()) throw FormatError("BinaryReader: data adhura");
+    if (count > data_.size() - pos_) throw FormatError("BinaryReader: data adhura");
 }
 
 void BinaryReader::seek(std::size_t pos)

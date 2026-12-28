@@ -127,7 +127,12 @@ bool Regex::matches(const std::string& text) const
     std::string error;
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return false;
-    return std::regex_match(text, re);
+    // libc++/libstdc++ match ke dauraan regex_error throw kar sakte hain (complexity limit)
+    try {
+        return std::regex_match(text, re);
+    } catch (const std::regex_error&) {
+        return false;
+    }
 }
 
 bool Regex::contains(const std::string& text) const
@@ -137,7 +142,11 @@ bool Regex::contains(const std::string& text) const
     std::string error;
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return false;
-    return std::regex_search(text, re);
+    try {
+        return std::regex_search(text, re);
+    } catch (const std::regex_error&) {
+        return false;
+    }
 }
 
 bool Regex::search(const std::string& text) const
@@ -154,7 +163,11 @@ RegexMatch Regex::find(const std::string& text) const
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return out;
     std::smatch result;
-    if (!std::regex_search(text, result, re)) return out;
+    try {
+        if (!std::regex_search(text, result, re)) return out;
+    } catch (const std::regex_error&) {
+        return out;
+    }
     out.matched = true;
     out.position = static_cast<std::size_t>(result.position(0));
     out.length = static_cast<std::size_t>(result.length(0));
@@ -171,7 +184,11 @@ RegexMatch Regex::match(const std::string& text) const
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return out;
     std::smatch result;
-    if (!std::regex_match(text, result, re)) return out;
+    try {
+        if (!std::regex_match(text, result, re)) return out;
+    } catch (const std::regex_error&) {
+        return out;
+    }
     out.matched = true;
     out.position = 0;
     out.length = text.size();
@@ -187,15 +204,19 @@ std::vector<RegexMatch> Regex::findAllImpl(const std::string& text) const
     std::string error;
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return out;
-    auto begin = std::sregex_iterator(text.begin(), text.end(), re);
-    auto end = std::sregex_iterator();
-    for (auto it = begin; it != end; ++it) {
-        RegexMatch m;
-        m.matched = true;
-        m.position = static_cast<std::size_t>((*it).position(0));
-        m.length = static_cast<std::size_t>((*it).length(0));
-        for (const auto& group : *it) m.groups.emplace_back(group.str());
-        out.push_back(std::move(m));
+    try {
+        auto begin = std::sregex_iterator(text.begin(), text.end(), re);
+        auto end = std::sregex_iterator();
+        for (auto it = begin; it != end; ++it) {
+            RegexMatch m;
+            m.matched = true;
+            m.position = static_cast<std::size_t>((*it).position(0));
+            m.length = static_cast<std::size_t>((*it).length(0));
+            for (const auto& group : *it) m.groups.emplace_back(group.str());
+            out.push_back(std::move(m));
+        }
+    } catch (const std::regex_error&) {
+        return out;
     }
     return out;
 }
@@ -235,7 +256,11 @@ std::string Regex::replace(const std::string& text, const std::string& replaceme
     std::string error;
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return text;
-    return std::regex_replace(text, re, replacement);
+    try {
+        return std::regex_replace(text, re, replacement);
+    } catch (const std::regex_error&) {
+        return text;
+    }
 }
 
 std::string Regex::replaceFirst(const std::string& text, const std::string& replacement) const
@@ -245,7 +270,11 @@ std::string Regex::replaceFirst(const std::string& text, const std::string& repl
     std::string error;
     const std::regex re = buildRegex(pattern_, ignoreCase_, ok, error);
     if (!ok) return text;
-    return std::regex_replace(text, re, replacement, std::regex_constants::format_first_only);
+    try {
+        return std::regex_replace(text, re, replacement, std::regex_constants::format_first_only);
+    } catch (const std::regex_error&) {
+        return text;
+    }
 }
 
 std::vector<std::string> Regex::split(const std::string& text) const
@@ -262,9 +291,22 @@ std::vector<std::string> Regex::split(const std::string& text) const
         out.push_back(text);
         return out;
     }
-    std::sregex_token_iterator it(text.begin(), text.end(), re, -1);
-    std::sregex_token_iterator end;
-    for (; it != end; ++it) out.emplace_back(it->str());
+    // manual walk: trailing field bhi mile (pehle "a," -> {"a"} tha, ab {"a", ""})
+    std::size_t pos = 0;
+    try {
+        std::sregex_iterator it(text.begin(), text.end(), re);
+        const std::sregex_iterator end;
+        for (; it != end; ++it) {
+            const std::size_t at = static_cast<std::size_t>(it->position(0));
+            out.emplace_back(text.substr(pos, at - pos));
+            pos = at + static_cast<std::size_t>(it->length(0));
+        }
+    } catch (const std::regex_error&) {
+        out.clear();
+        out.push_back(text);
+        return out;
+    }
+    out.emplace_back(text.substr(pos));
     return out;
 }
 

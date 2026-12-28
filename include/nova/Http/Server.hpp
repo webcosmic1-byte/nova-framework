@@ -152,6 +152,7 @@ private:
     std::vector<std::pair<std::string, WebSocketHandler>> wsHandlers_;
 
     std::atomic<bool> running_{false};
+    std::atomic<bool> starting_{false};   // startAsync() ka race guard
     std::atomic<std::intptr_t> listenFd_{-1};
     std::atomic<int> boundPort_{0};
     std::atomic<std::size_t> requestCount_{0};

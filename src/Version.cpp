@@ -363,16 +363,19 @@ bool Version::sameMinor(const Version& other) const
 
 Version Version::bumpMajor() const
 {
+    if (major_ == std::numeric_limits<int>::max()) throw VersionError("Version: major overflow");
     return Version(major_ + 1, 0, 0);
 }
 
 Version Version::bumpMinor() const
 {
+    if (minor_ == std::numeric_limits<int>::max()) throw VersionError("Version: minor overflow");
     return Version(major_, minor_ + 1, 0);
 }
 
 Version Version::bumpPatch() const
 {
+    if (patch_ == std::numeric_limits<int>::max()) throw VersionError("Version: patch overflow");
     return Version(major_, minor_, patch_ + 1);
 }
 

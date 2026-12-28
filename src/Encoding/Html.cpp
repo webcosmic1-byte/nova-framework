@@ -124,6 +124,8 @@ std::string Html::unescape(std::string_view text)
                     if (cp > 0x10FFFF) { ok = false; break; }
                 }
             }
+            // surrogates / NUL / range se bahar -> U+FFFD (invalid UTF-8 ya NUL byte nahi)
+            if (ok && (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF))) cp = 0xFFFD;
             if (ok) {
                 appendCodePoint(out, cp);
                 i = end;

@@ -4,11 +4,29 @@
 
 #include <nova/Api/Api.hpp>
 
+#include <nova/Crypto/Hmac.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <regex>
 
 namespace nova {
+
+namespace {
+// sirf digits, no sign, no trailing junk
+bool parseSizeArg(const std::string& text, std::size_t& out)
+{
+    if (text.empty() || text.size() > 18) return false;
+    std::size_t v = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9') return false;
+        v = v * 10 + static_cast<std::size_t>(ch - '0');
+    }
+    out = v;
+    return true;
+}
+} // namespace
+
 namespace Api {
 
 namespace {
@@ -260,7 +278,7 @@ void Validator::check() const
                 }
             } else if (ruleName == "min" || ruleName == "max" || ruleName == "size") {
                 std::size_t limit = 0;
-                try { limit = static_cast<std::size_t>(std::stoul(arg)); } catch (...) { continue; }
+                if (!parseSizeArg(arg, limit)) continue;   // stoul "-1" ko SIZE_MAX bana deta tha
 
                 // number ko double me compare karo: size_t me cast karne se
                 // negative pe UB hota tha aur 5.9 -> 5 truncate ho jata tha.
@@ -295,10 +313,8 @@ void Validator::check() const
                 const std::size_t comma = arg.find(',');
                 if (comma == std::string::npos) continue;
                 std::size_t low = 0, high = 0;
-                try {
-                    low = static_cast<std::size_t>(std::stoul(arg.substr(0, comma)));
-                    high = static_cast<std::size_t>(std::stoul(arg.substr(comma + 1)));
-                } catch (...) { continue; }
+                if (!parseSizeArg(arg.substr(0, comma), low)) continue;
+                if (!parseSizeArg(arg.substr(comma + 1), high)) continue;
                 if (value.isNumber()) {
                     const double actual = value.toDouble();
                     if (actual < static_cast<double>(low) || actual > static_cast<double>(high)) {
@@ -458,7 +474,8 @@ RouteMiddleware requireJson()
 RouteMiddleware bearerAuth(const std::string& token)
 {
     return [token](const Http::Request& req, Http::Response& res) {
-        if (req.bearerToken() != token) {
+        // timing-safe compare (pehle != short-circuit karta tha)
+        if (token.empty() || !Hmac::equals(req.bearerToken(), token)) {
             res = unauthorized("Invalid or missing bearer token");
             return false;
         }
@@ -469,7 +486,7 @@ RouteMiddleware bearerAuth(const std::string& token)
 RouteMiddleware apiKey(const std::string& headerName, const std::string& key)
 {
     return [headerName, key](const Http::Request& req, Http::Response& res) {
-        if (req.header(headerName) != key) {
+        if (key.empty() || !Hmac::equals(req.header(headerName), key)) {
             res = unauthorized("Invalid or missing API key");
             return false;
         }

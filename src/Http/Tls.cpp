@@ -73,6 +73,11 @@ Conn* connCreate(Context* ctx, std::intptr_t fd)
     if (ctx == nullptr || ctx->ctx == nullptr) return nullptr;
     SSL* ssl = SSL_new(ctx->ctx);
     if (ssl == nullptr) return nullptr;
+    // Windows SOCKET 64-bit hota hai — int me truncate hone se galat socket se jud jata
+    if (fd > 2147483647 || fd < 0) {
+        SSL_free(ssl);
+        return nullptr;
+    }
     if (SSL_set_fd(ssl, static_cast<int>(fd)) != 1) {
         SSL_free(ssl);
         return nullptr;

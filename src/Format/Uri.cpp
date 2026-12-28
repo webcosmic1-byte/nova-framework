@@ -30,6 +30,22 @@ bool validScheme(const std::string& scheme)
 
 } // namespace
 
+namespace {
+// sirf digits, 0..65535 (std::stoi trailing junk / negative leta hai)
+bool parsePort(const std::string& text, int& out)
+{
+    if (text.empty() || text.size() > 5) return false;
+    int v = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9') return false;
+        v = v * 10 + (ch - '0');
+    }
+    if (v < 0 || v > 65535) return false;
+    out = v;
+    return true;
+}
+} // namespace
+
 Uri Uri::parse(std::string_view text)
 {
     Uri uri;
@@ -82,23 +98,15 @@ Uri Uri::parse(std::string_view text)
             const std::string_view tail = authority.substr(close + 1);
             if (!tail.empty()) {
                 if (tail[0] != ':') throw FormatError("Uri::parse: galat host:port");
-                try {
-                    uri.port = std::stoi(std::string(tail.substr(1)));
-                } catch (...) {
-                    throw FormatError("Uri::parse: galat port");
-                }
+                const std::string portText(tail.substr(1));
+                if (!parsePort(portText, uri.port)) throw FormatError("Uri::parse: galat port");
             }
         } else {
             const std::size_t portColon = authority.rfind(':');
             if (portColon != std::string_view::npos) {
                 const std::string portText(authority.substr(portColon + 1));
                 if (!portText.empty()) {
-                    try {
-                        uri.port = std::stoi(portText);
-                    } catch (...) {
-                        throw FormatError("Uri::parse: galat port: " + portText);
-                    }
-                    if (uri.port < 0 || uri.port > 65535) throw FormatError("Uri::parse: port range se bahar");
+                    if (!parsePort(portText, uri.port)) throw FormatError("Uri::parse: galat port: " + portText);
                 }
                 uri.host = std::string(authority.substr(0, portColon));
             } else {

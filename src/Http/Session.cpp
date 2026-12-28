@@ -279,14 +279,17 @@ std::vector<std::string> Session::getList(const std::string& key) const
 
 int Session::increment(const std::string& key, int by)
 {
-    const int value = getInt(key, 0) + by;
-    setInt(key, value);
-    return value;
+    // int overflow UB tha; long long me jodkar clamp karo
+    long long value = static_cast<long long>(getInt(key, 0)) + static_cast<long long>(by);
+    if (value > 2147483647LL) value = 2147483647LL;
+    if (value < -2147483647LL - 1) value = -2147483647LL - 1;
+    setInt(key, static_cast<int>(value));
+    return static_cast<int>(value);
 }
 
 int Session::decrement(const std::string& key, int by)
 {
-    return increment(key, -by);
+    return increment(key, static_cast<int>(-static_cast<long long>(by)));   // -INT_MIN UB se bachao
 }
 
 // ---- flash ----
@@ -369,6 +372,7 @@ Session& Session::touch()
 {
     lastActivity_ = nowSeconds();
     expiresAt_ = lastActivity_ + lifetime_;
+    dirty_ = true;   // slid expiry persist ho (pehle markClean() ke baad ud jati thi)
     return *this;
 }
 

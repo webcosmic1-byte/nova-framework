@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace nova {
@@ -58,8 +59,8 @@ private:
     };
 
     std::unordered_map<std::string, Entry> watched_;
-    std::vector<std::string> directories_;
-    bool recursive_ = true;
+    std::vector<std::pair<std::string, bool>> directories_;   // (dir, recursive) — per-directory flag
+    std::vector<Event> pending_;                               // hasChanged() ne jo events "khaye" hain
 
     Entry snapshot(const std::string& path) const;
     void scanDirectory(const std::string& directory, bool recursive);

@@ -28,10 +28,10 @@ std::string DirectoryEntry::parentPath() const
     return std::filesystem::path(path_).parent_path().string();
 }
 
-bool DirectoryEntry::exists() const { return std::filesystem::exists(path_); }
-bool DirectoryEntry::isDirectory() const { return std::filesystem::is_directory(path_); }
-bool DirectoryEntry::isRegularFile() const { return std::filesystem::is_regular_file(path_); }
-bool DirectoryEntry::isSymlink() const { return std::filesystem::is_symlink(path_); }
+bool DirectoryEntry::exists() const { std::error_code ec; return std::filesystem::exists(path_, ec); }
+bool DirectoryEntry::isDirectory() const { std::error_code ec; return std::filesystem::is_directory(path_, ec); }
+bool DirectoryEntry::isRegularFile() const { std::error_code ec; return std::filesystem::is_regular_file(path_, ec); }
+bool DirectoryEntry::isSymlink() const { std::error_code ec; return std::filesystem::is_symlink(path_, ec); }
 
 std::uintmax_t DirectoryEntry::size() const { return FileSystem::size(path_); }
 std::int64_t DirectoryEntry::lastWriteTime() const { return FileSystem::lastWriteTime(path_); }

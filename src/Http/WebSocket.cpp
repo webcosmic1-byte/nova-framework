@@ -284,6 +284,10 @@ bool WebSocket::parseFrame(const std::string& buffer, WebSocketFrame& out, std::
         payloadLen = (static_cast<std::uint64_t>(static_cast<std::uint8_t>(buffer[pos])) << 8)
                    | static_cast<std::uint64_t>(static_cast<std::uint8_t>(buffer[pos + 1]));
         pos += 2;
+        if (payloadLen < 126) {   // RFC 6455 §5.2: non-minimal length reject
+            if (protocolError != nullptr) *protocolError = true;
+            return false;
+        }
     } else if (payloadLen == 127) {
         if (buffer.size() < pos + 8) return false;
         payloadLen = 0;
@@ -292,6 +296,10 @@ bool WebSocket::parseFrame(const std::string& buffer, WebSocketFrame& out, std::
         }
         pos += 8;
         if ((payloadLen & 0x8000000000000000ULL) != 0) {   // MSB must be 0
+            if (protocolError != nullptr) *protocolError = true;
+            return false;
+        }
+        if (payloadLen <= 0xFFFFu) {   // non-minimal length
             if (protocolError != nullptr) *protocolError = true;
             return false;
         }
@@ -414,11 +422,13 @@ bool WebSocketConnection::sendBinary(const std::string& data)
 
 bool WebSocketConnection::sendPing(const std::string& data)
 {
+    if (data.size() > 125) return false;   // control frame payload max 125 (pehle chupchap kat jata tha)
     return sendRaw(impl_, WebSocket::buildFrame(WebSocketOpcode::Ping, data));
 }
 
 bool WebSocketConnection::sendPong(const std::string& data)
 {
+    if (data.size() > 125) return false;
     return sendRaw(impl_, WebSocket::buildFrame(WebSocketOpcode::Pong, data));
 }
 
@@ -426,6 +436,7 @@ bool WebSocketConnection::close(int code, const std::string& reason)
 {
     if (!impl_ || !impl_->open.load()) return false;
     if (code < 0 || code > 0xFFFF) return false;   // close code 2-byte field hai
+    if (code != 0 && !WebSocket::isValidCloseCode(code)) return false;   // reserved codes peer 1002 deta
     std::string payload;
     payload.push_back(static_cast<char>((code >> 8) & 0xFF));
     payload.push_back(static_cast<char>(code & 0xFF));

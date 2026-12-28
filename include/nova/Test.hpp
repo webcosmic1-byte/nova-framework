@@ -94,21 +94,22 @@ public:
 #define NOVA_CHECK_EQ(got, expected) \
     ::nova::Test::checkInt(#got " == " #expected, static_cast<long long>(got), static_cast<long long>(expected))
 
+// NOTE: ye macros operands ko common type me compare karte hain (long long cast
+// float operands ko truncate kar deta tha: NOVA_CHECK_GT(1.5, 1.2) -> 1 > 1 = fail).
 #define NOVA_CHECK_NE(got, notExpected) \
-    ::nova::Test::check(static_cast<long long>(got) != static_cast<long long>(notExpected), \
-                        std::string(#got " != " #notExpected), "")
+    ::nova::Test::check((got) != (notExpected), std::string(#got " != " #notExpected), "")
 
 #define NOVA_CHECK_LT(a, b) \
-    ::nova::Test::check(static_cast<long long>(a) < static_cast<long long>(b), #a " < " #b, "")
+    ::nova::Test::check((a) < (b), #a " < " #b, "")
 
 #define NOVA_CHECK_LE(a, b) \
-    ::nova::Test::check(static_cast<long long>(a) <= static_cast<long long>(b), #a " <= " #b, "")
+    ::nova::Test::check((a) <= (b), #a " <= " #b, "")
 
 #define NOVA_CHECK_GT(a, b) \
-    ::nova::Test::check(static_cast<long long>(a) > static_cast<long long>(b), #a " > " #b, "")
+    ::nova::Test::check((a) > (b), #a " > " #b, "")
 
 #define NOVA_CHECK_GE(a, b) \
-    ::nova::Test::check(static_cast<long long>(a) >= static_cast<long long>(b), #a " >= " #b, "")
+    ::nova::Test::check((a) >= (b), #a " >= " #b, "")
 
 #define NOVA_CHECK_STR_EQ(got, expected) \
     ::nova::Test::checkStr(#got " == " #expected, (got), (expected))

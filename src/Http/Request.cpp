@@ -251,7 +251,13 @@ Request Request::parse(const std::string& raw)
         }
         if (hasScheme) {
             const std::size_t slash = pathPart.find('/', schemePos + 3);
-            pathPart = (slash == std::string::npos) ? "/" : pathPart.substr(slash);
+            if (slash != std::string::npos) {
+                pathPart = pathPart.substr(slash);
+            } else {
+                // "http://host?x=1" — slash nahi hai to query bacha ke rakho
+                const std::size_t qpos = pathPart.find('?', schemePos + 3);
+                pathPart = (qpos == std::string::npos) ? "/" : ("/" + pathPart.substr(qpos));
+            }
         }
     }
     const std::size_t q = pathPart.find('?');
@@ -300,10 +306,31 @@ Request Request::parse(const std::string& raw)
         }
         const std::string value = trimCopy(lineText.substr(colon + 1));
         if (name.empty()) throw HttpError("Http::Request: empty header name");
-        // header value me NUL / CR nahi
-        if (value.find('\0') != std::string::npos) throw HttpError("Http::Request: bad header value");
+        // header value me NUL / CR / LF nahi (RFC 7230 §3.2.4)
+        if (value.find('\0') != std::string::npos || value.find('\r') != std::string::npos ||
+            value.find('\n') != std::string::npos) {
+            throw HttpError("Http::Request: bad header value");
+        }
         r.headers_.emplace_back(name, value);
     }
+    // smuggling guard: alag-alag duplicate Content-Length, ya Transfer-Encoding
+    {
+        std::string firstCl;
+        bool sawCl = false;
+        for (const auto& h : r.headers_) {
+            if (equalsIgnoreCase(h.first, "Transfer-Encoding")) {
+                throw HttpError("Http::Request: Transfer-Encoding support nahi hai");
+            }
+            if (equalsIgnoreCase(h.first, "Content-Length")) {
+                if (sawCl && h.second != firstCl) {
+                    throw HttpError("Http::Request: conflict duplicate Content-Length");
+                }
+                sawCl = true;
+                firstCl = h.second;
+            }
+        }
+    }
+
     if (bodyStartsNow && pos < raw.size()) {
         r.body_ = raw.substr(pos);
     }
@@ -671,8 +698,20 @@ int Request::headerInt(const std::string& name, int defaultValue) const
     }
 }
 
+namespace {
+// CR / LF / NUL wale header name/value se header injection hota hai
+bool badHeaderText(const std::string& text)
+{
+    return text.find('\r') != std::string::npos || text.find('\n') != std::string::npos ||
+           text.find('\0') != std::string::npos;
+}
+} // namespace
+
 Request& Request::setHeader(const std::string& name, const std::string& value)
 {
+    if (name.empty() || badHeaderText(name) || badHeaderText(value)) {
+        throw HttpError("Http::Request::setHeader: bad header name/value");
+    }
     for (auto& h : headers_) {
         if (equalsIgnoreCase(h.first, name)) {
             h.first = name;
@@ -686,9 +725,13 @@ Request& Request::setHeader(const std::string& name, const std::string& value)
 
 Request& Request::addHeader(const std::string& name, const std::string& value)
 {
+    if (name.empty() || badHeaderText(name) || badHeaderText(value)) {
+        throw HttpError("Http::Request::addHeader: bad header name/value");
+    }
     for (auto& h : headers_) {
         if (equalsIgnoreCase(h.first, name)) {
-            h.second += ", " + value;
+            // Cookie ';' se separate hota hai, baaki ', '
+            h.second += (equalsIgnoreCase(name, "Cookie") ? "; " : ", ") + value;
             return *this;
         }
     }
@@ -709,7 +752,7 @@ Request& Request::removeHeader(const std::string& name)
 std::map<std::string, std::string> Request::headers() const
 {
     std::map<std::string, std::string> out;
-    for (const auto& h : headers_) out[h.first] = h.second;
+    for (const auto& h : headers_) out.emplace(h.first, h.second);   // header() jaisa first-wins
     return out;
 }
 
@@ -738,6 +781,10 @@ std::size_t Request::contentLength() const
     const std::string text = trimCopy(header("Content-Length"));
     if (text.empty()) return 0;
     try {
+        // sirf digits (std::stoll "+5" / " 5" / "5 " bhi leta hai)
+        for (char ch : text) {
+            if (ch < '0' || ch > '9') return 0;
+        }
         std::size_t used = 0;
         const long long value = std::stoll(text, &used);
         if (used != text.size() || value < 0) return 0;

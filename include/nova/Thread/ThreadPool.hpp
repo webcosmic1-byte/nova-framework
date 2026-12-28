@@ -66,6 +66,8 @@ private:
     std::condition_variable cv_;
     std::condition_variable idleCv_;
     bool stopping_ = false;
+    bool joined_ = false;
+    std::mutex joinMutex_;
     std::size_t active_ = 0;
     std::size_t threadCount_ = 0;
 };

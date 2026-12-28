@@ -115,7 +115,7 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     }
     case 2: {
         const std::uint64_t n = readArg(data, pos, additional);
-        if (pos + n > data.size()) throw FormatError("Cbor: bytes adhure");
+        if (n > data.size() - pos) throw FormatError("Cbor: bytes adhure");
         std::vector<std::uint8_t> bytes(data.begin() + static_cast<std::ptrdiff_t>(pos),
                                         data.begin() + static_cast<std::ptrdiff_t>(pos + n));
         pos += static_cast<std::size_t>(n);
@@ -123,7 +123,7 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     }
     case 3: {
         const std::uint64_t n = readArg(data, pos, additional);
-        if (pos + n > data.size()) throw FormatError("Cbor: string adhuri");
+        if (n > data.size() - pos) throw FormatError("Cbor: string adhuri");
         const std::string text(data.substr(pos, static_cast<std::size_t>(n)));
         pos += static_cast<std::size_t>(n);
         return Json(text);

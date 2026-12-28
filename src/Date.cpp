@@ -307,7 +307,7 @@ std::string Date::format(const std::string& pattern) const
 
         std::size_t n = 0;
         if ((n = match("YYYY")) > 0) {
-            char buf[8];
+            char buf[16];   // 8 byte me 7-digit year kat jata tha
             std::snprintf(buf, sizeof(buf), "%04d", y);
             out += buf;
         } else if ((n = match("MMMM")) > 0) {

@@ -175,7 +175,14 @@ Json decodeDocument(std::string_view data, std::size_t& pos)
         case 0x04: {
             const Json doc = decodeDocument(data, pos);
             Json array = Json::array();
-            for (const auto& k : doc.keys()) array.pushBack(doc[k]);
+            // BSON array = document jiske keys "0","1",...,"10","11" hain.
+            // Json object std::map (lexicographic) hai -> keys() se 10,11,2.. order aata tha.
+            // Isliye 0..n-1 numeric order me padho.
+            for (std::size_t i = 0;; ++i) {
+                const std::string k = std::to_string(i);
+                if (!doc.contains(k)) break;
+                array.pushBack(doc[k]);
+            }
             object[key] = array;
             break;
         }

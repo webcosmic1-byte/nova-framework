@@ -30,7 +30,12 @@ std::int64_t Clock::monotonic()
 
 std::int64_t Clock::nowMillis() const { return mock_ ? mockMillis_ : systemMillis(); }
 
-std::int64_t Clock::nowSeconds() const { return nowMillis() / 1000; }
+std::int64_t Clock::nowSeconds() const
+{
+    // truncation toward zero ki jagah floor (pre-1970 / mock negative millis)
+    const std::int64_t ms = nowMillis();
+    return ms >= 0 ? ms / 1000 : (ms - 999) / 1000;
+}
 
 std::int64_t Clock::monotonicMillis() const { return mock_ ? mockMillis_ : monotonic(); }
 

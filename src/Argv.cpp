@@ -29,7 +29,12 @@ std::string stripDashes(const std::string& token)
 
 bool looksLikeOption(const std::string& token)
 {
-    return token.size() > 1 && token[0] == '-' && token != "-";
+    if (token.size() <= 1 || token[0] != '-' || token == "-") return false;
+    // negative number option nahi hai: "-5", "-.5", "-5.25"
+    std::size_t i = 1;
+    if (i < token.size() && token[i] == '.') ++i;
+    if (i < token.size() && token[i] >= '0' && token[i] <= '9') return false;
+    return true;
 }
 
 } // namespace
@@ -62,7 +67,10 @@ void Argv::parse(const std::vector<std::string>& arguments)
 
         const std::size_t eq = token.find('=');
         if (eq != std::string::npos) {
-            options_.emplace_back(stripDashes(token.substr(0, eq)), token.substr(eq + 1));
+            const std::string name = stripDashes(token.substr(0, eq));
+            const std::string val = token.substr(eq + 1);
+            options_.emplace_back(name, val);
+            if (val.empty()) explicitEmpty_.push_back(name);   // "--name=" = khaali value, flag nahi
             continue;
         }
 
@@ -89,7 +97,12 @@ bool Argv::has(const std::string& name) const
 std::string Argv::value(const std::string& name, const std::string& fallback) const
 {
     for (const auto& option : options_) {
-        if (option.first == name) return option.second.empty() ? fallback : option.second;
+        if (option.first != name) continue;
+        if (!option.second.empty()) return option.second;
+        for (const auto& e : explicitEmpty_) {
+            if (e == name) return option.second;   // "--name=" diya tha -> khaali string hi value
+        }
+        return fallback;
     }
     return fallback;
 }
@@ -99,7 +112,9 @@ int Argv::intValue(const std::string& name, int fallback) const
     const std::string text = value(name, "");
     if (text.empty()) return fallback;
     try {
-        return std::stoi(text);
+        std::size_t used = 0;
+        const int v = std::stoi(text, &used);
+        return used == text.size() ? v : fallback;   // "9000abc" -> fallback
     } catch (...) {
         return fallback;
     }

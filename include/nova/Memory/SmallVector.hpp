@@ -52,12 +52,13 @@ public:
 
     void pop_back()
     {
+        if (size_ == 0) return;
         if (heap_) {
             heap_->pop_back();
             --size_;
             return;
         }
-        if (size_ > 0) --size_;
+        --size_;
     }
 
     void clear()

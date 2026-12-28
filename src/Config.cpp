@@ -201,7 +201,10 @@ int Config::getInt(const std::string& key, int defaultValue) const
 {
     Json node;
     if (!lookup(data_, key, node)) return defaultValue;
-    if (node.isNumber()) return node.toInt();
+    if (node.isNumber()) {
+        // out-of-range number par Json::toInt throw karta hai — getter ko default dena chahiye
+        try { return node.toInt(); } catch (...) { return defaultValue; }
+    }
     if (node.isString()) {
         // strict: "42abc" -> default (Str::toInt jaisa), std::stoi 42 de deta tha
         try {
@@ -243,7 +246,9 @@ bool Config::getBool(const std::string& key, bool defaultValue) const
     if (node.isString()) {
         // case-insensitive: "TRUE"/"Yes"/"ON" bhi true (envBool/queryBool jaisa)
         const std::string text = lowerCopy(node.asString());
-        return text == "1" || text == "true" || text == "yes" || text == "on";
+        if (text == "1" || text == "true" || text == "yes" || text == "on") return true;
+        if (text == "0" || text == "false" || text == "no" || text == "off" || text.empty()) return false;
+        return defaultValue;   // pehle "maybe" bhi false de deta tha, default ignore karke
     }
     return defaultValue;
 }
@@ -321,8 +326,28 @@ std::map<std::string, std::string> Config::parseEnv(const std::string& text)
         // strip ho jaye (pehle quote aur comment mutually exclusive the)
         if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'')) {
             const char quote = value.front();
-            const std::size_t close = value.find(quote, 1);
-            value = (close == std::string::npos) ? value.substr(1) : value.substr(1, close - 1);
+            // escaped quote ko skip karte hue closing quote dhoondo (KEY="say \"hi\"")
+            std::size_t close = std::string::npos;
+            for (std::size_t i = 1; i < value.size(); ++i) {
+                if (quote == '"' && value[i] == '\\' && i + 1 < value.size()) { ++i; continue; }
+                if (value[i] == quote) { close = i; break; }
+            }
+            std::string inner = (close == std::string::npos) ? value.substr(1) : value.substr(1, close - 1);
+            // escapes unescape: \" \' \\ \n \t
+            std::string un;
+            un.reserve(inner.size());
+            for (std::size_t i = 0; i < inner.size(); ++i) {
+                if (inner[i] == '\\' && i + 1 < inner.size()) {
+                    const char nx = inner[++i];
+                    if (nx == 'n') un += '\n';
+                    else if (nx == 't') un += '\t';
+                    else if (nx == 'r') un += '\r';
+                    else un += nx;
+                } else {
+                    un += inner[i];
+                }
+            }
+            value = un;
         } else {
             // inline comment: "value # comment"
             const std::size_t hash = value.find(" #");

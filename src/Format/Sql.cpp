@@ -193,6 +193,21 @@ std::vector<nova::Sql::Condition> parseWhere(TokenStream& ts)
 
 } // namespace
 
+namespace {
+// LIMIT/OFFSET ke liye strict non-negative integer (std::stoll "10abc" bhi leta tha)
+long long parseNonNegative(const std::string& text, const char* what)
+{
+    if (text.empty()) throw FormatError(std::string("Sql: ") + what + " khaali hai");
+    long long v = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9') throw FormatError(std::string("Sql: galat ") + what + ": " + text);
+        if (v > 1000000000000LL) throw FormatError(std::string("Sql: ") + what + " bahut bada");
+        v = v * 10 + (ch - '0');
+    }
+    return v;
+}
+} // namespace
+
 Sql::Select Sql::parseSelect(std::string_view sql)
 {
     TokenStream ts(tokenize(sql));
@@ -226,8 +241,8 @@ Sql::Select Sql::parseSelect(std::string_view sql)
     }
 
     if (ts.accept("LIMIT")) {
-        select.limit = std::stoll(ts.next());
-        if (ts.accept("OFFSET")) select.offset = std::stoll(ts.next());
+        select.limit = parseNonNegative(ts.next(), "LIMIT");
+        if (ts.accept("OFFSET")) select.offset = parseNonNegative(ts.next(), "OFFSET");
     }
 
     if (!ts.eof()) throw FormatError("Sql: SELECT ke aakhir me faltu token: " + ts.peek());
@@ -317,8 +332,10 @@ std::string Sql::quote(std::string_view identifier)
 std::string Sql::escape(std::string_view value)
 {
     std::string out;
+    out.reserve(value.size() + 8);
     for (char ch : value) {
-        if (ch == '\'') out += '\'';
+        if (ch == '\\') { out += "\\\\"; continue; }   // MySQL default sql_mode: backslash bhi escape
+        if (ch == '\'') { out += "''"; continue; }       // quote double
         out += ch;
     }
     return out;

@@ -55,6 +55,37 @@ int wireTypeFor(Protobuf::Type type)
     }
 }
 
+// integer field ka value: pehle integer accessor (double se 2^53 ke baad precision udd jati thi)
+std::uint64_t toUInt64Value(const Json& value)
+{
+    if (value.isString()) {
+        const std::string text = value.asString();
+        try {
+            std::size_t used = 0;
+            const unsigned long long v = std::stoull(text, &used);
+            if (used != text.size()) throw FormatError("Protobuf: galat number: " + text);
+            return static_cast<std::uint64_t>(v);
+        } catch (const FormatError&) {
+            throw;
+        } catch (...) {
+            throw FormatError("Protobuf: galat number: " + text);
+        }
+    }
+    if (value.isNumberInteger()) {
+        if (value.isNumberUnsigned()) return static_cast<std::uint64_t>(value.toULongLong());
+        return static_cast<std::uint64_t>(static_cast<std::int64_t>(value.toLong()));
+    }
+    if (value.isNumber()) {
+        const double d = value.toDouble();
+        if (d < -9223372036854775808.0 || d > 18446744073709551615.0) {
+            throw FormatError("Protobuf: number integer range se bahar");
+        }
+        return static_cast<std::uint64_t>(d);
+    }
+    if (value.isBoolean()) return value.toBool() ? 1 : 0;
+    throw FormatError("Protobuf: integer field ko number chahiye");
+}
+
 void encodeSingle(std::string& out, int fieldNumber, Protobuf::Type type, const Json& value)
 {
     const std::uint32_t tag = (static_cast<std::uint32_t>(fieldNumber) << 3) | static_cast<std::uint32_t>(wireTypeFor(type));
@@ -65,13 +96,13 @@ void encodeSingle(std::string& out, int fieldNumber, Protobuf::Type type, const 
     case Protobuf::Type::Int64:
     case Protobuf::Type::UInt32:
     case Protobuf::Type::UInt64: {
-        const std::int64_t v = value.isString() ? std::stoll(value.asString()) : static_cast<std::int64_t>(value.toDouble());
-        writeVarint(out, static_cast<std::uint64_t>(v));
+        const std::uint64_t v = toUInt64Value(value);
+        writeVarint(out, v);
         break;
     }
     case Protobuf::Type::SInt32:
     case Protobuf::Type::SInt64: {
-        const std::int64_t v = value.isString() ? std::stoll(value.asString()) : static_cast<std::int64_t>(value.toDouble());
+        const std::int64_t v = static_cast<std::int64_t>(toUInt64Value(value));
         writeVarint(out, zigzagEncode(v));
         break;
     }
@@ -155,6 +186,7 @@ Json Protobuf::decode(const Schema& schema, std::string_view bytes)
                 pos += 4;
             } else if (wireType == 2) {
                 const std::uint64_t len = readVarint(data, pos);
+                if (len > data.size() - pos) throw FormatError("Protobuf: data adhura");
                 pos += static_cast<std::size_t>(len);
             } else {
                 throw FormatError("Protobuf: galat wire type");
@@ -211,7 +243,7 @@ Json Protobuf::decode(const Schema& schema, std::string_view bytes)
         case Type::String:
         case Type::Bytes: {
             const std::uint64_t len = readVarint(data, pos);
-            if (pos + len > data.size()) throw FormatError("Protobuf: string/bytes data adhura");
+            if (len > data.size() - pos) throw FormatError("Protobuf: string/bytes data adhura");
             value = Json(std::string(data.substr(pos, static_cast<std::size_t>(len))));
             pos += static_cast<std::size_t>(len);
             break;

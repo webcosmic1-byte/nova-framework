@@ -701,12 +701,15 @@ double Array::average(const std::string& key) const
 Json Array::min(const std::string& key) const
 {
     if (items_.empty()) return Json();
-    Json best = fieldOf(items_.front(), key);
+    // missing key (null) ko chhodo — warna null sabse chhota maan kar min null aa jata tha
+    bool have = false;
+    Json best;
     for (const auto& item : items_) {
         const Json value = fieldOf(item, key);
-        if (value < best) best = value;
+        if (value.isNull()) continue;
+        if (!have || value < best) { best = value; have = true; }
     }
-    return best;
+    return have ? best : Json();
 }
 
 Json Array::max(const std::string& key) const
