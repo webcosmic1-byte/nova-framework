@@ -16,6 +16,7 @@
 #include <nova/Game/Camera.hpp>
 #include <nova/Game/ECS.hpp>
 #include <nova/Game/Easing.hpp>
+#include <nova/Game/Font.hpp>
 #include <nova/Game/GameLoop.hpp>
 #include <nova/Game/Input.hpp>
 #include <nova/Game/Mat3.hpp>
@@ -28,6 +29,7 @@
 #include <nova/Game/Scene.hpp>
 #include <nova/Game/SaveGame.hpp>
 #include <nova/Game/Shapes.hpp>
+#include <nova/Game/Sprite.hpp>
 #include <nova/Game/Tilemap.hpp>
 #include <nova/Game/Transform.hpp>
 #include <nova/Game/Tween.hpp>

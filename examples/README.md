@@ -102,6 +102,8 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `game_animation_example.cpp` | `nova::AnimationClip`, `AnimationPlayer`, `blendPoses`, `AnimationStateMachine` | `./build/example_game_animation_example` |
 | `game_particles_example.cpp` | `nova::ParticleEmitter`: fountain, smoke, fire, cap, same-seed determinism | `./build/example_game_particles_example` |
 | `game_tilemap_example.cpp` | `nova::Tilemap`: layers, solid, world<->tile, `toNavGrid()` + A*, `.tmx` load | `./build/example_game_tilemap_example` |
+| `game_sprite_example.cpp` | `nova::Image` / `Sprite` / `SpriteAtlas` / `SpriteAnimation`: flip + tint + scale, `Canvas::blit`, grid + JSON atlas, 4 fps animation, PPM load | `./build/example_game_sprite_example` |
+| `game_font_example.cpp` | `nova::BitmapFont`: measure, draw, left/centre/right align, word wrap, custom glyph; `nova::TtfFont` metrics jab `.ttf` ka path do | `./build/example_game_font_example` |
 
 ## Try karo
 

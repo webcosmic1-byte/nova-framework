@@ -182,6 +182,8 @@ add_library(nova
         src/Game/Animation.cpp
         src/Game/Particles.cpp
         src/Game/Tilemap.cpp
+        src/Game/Sprite.cpp
+        src/Game/Font.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

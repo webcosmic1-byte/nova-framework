@@ -52,6 +52,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [animation.md](animation.md) | `nova::KeyframeTrack<T>`, `AnimationClip`, `AnimationPose`, `AnimationPlayer`, `AnimationStateMachine`, `blendPoses` |
 | [particles.md](particles.md) | `nova::Particle`, `EmitterConfig`, `ParticleEmitter` — spawn rate + burst, gravity, size/colour over life, cap, seed |
 | [tilemap.md](tilemap.md) | `nova::Tilemap` — layers, solid grid, world<->tile, `toNavGrid()`, Tiled `.tmx` loader |
+| [sprite.md](sprite.md) | `nova::Image`, `Sprite`, `Canvas`, `SpriteAtlas`, `SpriteAnimation` — RGBA8 pixels, flip/tint/origin/scale, `blit` + clipping, atlas (grid + JSON), fps animation |
+| [font.md](font.md) | `nova::BitmapFont`, `TtfFont` — 8x8 bitmap text (measure, align, wrap) aur TTF metrics (unitsPerEm, advance, cmap format 4, line height) |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

@@ -18,9 +18,10 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Save game** (`SaveManager`: JSON + binary saves, slots, CRC32 checksum) — `docs/savegame.md`
 - **Camera + animation** (`Camera2D`/`Camera3D` view/projection, world<->screen, orbit, follow; keyframe tracks, clips, player, state machine with blend) — `docs/camera.md`, `docs/animation.md`
 - **Particles + tilemap** (`ParticleEmitter` rate/burst spawn, gravity, size + colour over life, cap, seed; `Tilemap` layers, solid grid, world<->tile, `toNavGrid()`, Tiled `.tmx` loader) — `docs/particles.md`, `docs/tilemap.md`
+- **Sprite + font** (`Image` RGBA8 buffer + PPM, `Sprite` flip/tint/origin/scale, `Canvas` software blit + clipping, `SpriteAtlas` grid + JSON regions, `SpriteAnimation` fps/loop; `BitmapFont` 8x8 ASCII text + align + wrap, `TtfFont` metrics only — `head`/`hhea`/`hmtx`/`cmap` format 4/`maxp`) — `docs/sprite.md`, `docs/font.md`
 
 ## Aage
-- Game: renderer (SDL/OpenGL), sprite, audio, UI, networking, navmesh
+- Game: renderer (SDL/OpenGL), audio, UI, networking, navmesh
 - Database (SQLite/Postgres/MySQL) + Query Builder + Migrations + ORM
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail

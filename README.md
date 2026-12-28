@@ -167,6 +167,8 @@ int main() {
 | `<nova/Game.hpp>` | `nova::KeyframeTrack<T>`, `AnimationClip`, `AnimationPose`, `AnimationPlayer`, `AnimationStateMachine` | animation: float/Vec3 keyframe tracks, clips, pose blending, clip player, state machine with transitions + blend |
 | `<nova/Game.hpp>` | `nova::Particle`, `EmitterConfig`, `ParticleEmitter` | particles: rate + burst spawn, lifetime/speed/spread, gravity, size + colour/alpha over life, rotation, fixed max cap, deterministic seed |
 | `<nova/Game.hpp>` | `nova::Tilemap` | tilemap: named tile layers, solid collision grid, world<->tile coordinates, `toNavGrid()` for pathfinding, Tiled `.tmx` loader (csv / `<tile>` data, objectgroup collision, `collides` property) |
+| `<nova/Game.hpp>` | `nova::Rgba`, `SpriteRect`, `Image`, `Sprite`, `Canvas`, `SpriteAtlas`, `SpriteAnimation` | sprites: RGBA8 image buffer (`pixel`/`setPixel`/`fill`/`subImage`, binary PPM), sprite region + flip/tint/origin/scale, software canvas (`blit`, `fillRect`, source-over alpha, edge clipping), named atlas regions (grid + JSON), frame animation (fps, loop, play/stop/restart, finished) |
+| `<nova/Game.hpp>` | `nova::BitmapFont`, `TtfFont` | font: built-in 8x8 ASCII bitmap font (`glyph`, `measureText`, `drawText` + left/centre/right align, `drawTextWrapped`, newline), TTF metrics only (`head`/`hhea`/`hmtx`/`cmap` format 4/`maxp` — unitsPerEm, ascender/descender/lineGap, advance widths, glyph index, pixel-size helpers, `lastError()`) |
 
 ## .env (version + defaults)
 
