@@ -180,6 +180,8 @@ add_library(nova
         src/Game/SaveGame.cpp
         src/Game/Camera.cpp
         src/Game/Animation.cpp
+        src/Game/Particles.cpp
+        src/Game/Tilemap.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

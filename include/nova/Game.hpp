@@ -21,12 +21,14 @@
 #include <nova/Game/Mat3.hpp>
 #include <nova/Game/Mat4.hpp>
 #include <nova/Game/Noise.hpp>
+#include <nova/Game/Particles.hpp>
 #include <nova/Game/Pathfinding.hpp>
 #include <nova/Game/Physics.hpp>
 #include <nova/Game/Quaternion.hpp>
 #include <nova/Game/Scene.hpp>
 #include <nova/Game/SaveGame.hpp>
 #include <nova/Game/Shapes.hpp>
+#include <nova/Game/Tilemap.hpp>
 #include <nova/Game/Transform.hpp>
 #include <nova/Game/Tween.hpp>
 #include <nova/Game/Vec2.hpp>

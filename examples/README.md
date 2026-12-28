@@ -100,6 +100,8 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `game_save_example.cpp` | `nova::SaveManager`: JSON + binary save, slots, checksum tamper check | `./build/example_game_save_example` |
 | `game_camera_example.cpp` | `nova::Camera2D` (follow, zoom, world<->screen) + `nova::Camera3D` (orbit, ray) | `./build/example_game_camera_example` |
 | `game_animation_example.cpp` | `nova::AnimationClip`, `AnimationPlayer`, `blendPoses`, `AnimationStateMachine` | `./build/example_game_animation_example` |
+| `game_particles_example.cpp` | `nova::ParticleEmitter`: fountain, smoke, fire, cap, same-seed determinism | `./build/example_game_particles_example` |
+| `game_tilemap_example.cpp` | `nova::Tilemap`: layers, solid, world<->tile, `toNavGrid()` + A*, `.tmx` load | `./build/example_game_tilemap_example` |
 
 ## Try karo
 

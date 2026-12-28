@@ -165,6 +165,8 @@ int main() {
 | `<nova/Game.hpp>` | `nova::SaveManager`, `SaveInfo` | save game: JSON + binary saves, slots, CRC32 checksum, list/info/remove/clear, safe slot names |
 | `<nova/Game.hpp>` | `nova::Camera2D`, `Camera3D` | cameras: 2D pan/zoom/rotate + follow + bounds, 3D lookAt/perspective + orbit + follow, `worldToScreen`/`screenToWorld`/`screenToRay` |
 | `<nova/Game.hpp>` | `nova::KeyframeTrack<T>`, `AnimationClip`, `AnimationPose`, `AnimationPlayer`, `AnimationStateMachine` | animation: float/Vec3 keyframe tracks, clips, pose blending, clip player, state machine with transitions + blend |
+| `<nova/Game.hpp>` | `nova::Particle`, `EmitterConfig`, `ParticleEmitter` | particles: rate + burst spawn, lifetime/speed/spread, gravity, size + colour/alpha over life, rotation, fixed max cap, deterministic seed |
+| `<nova/Game.hpp>` | `nova::Tilemap` | tilemap: named tile layers, solid collision grid, world<->tile coordinates, `toNavGrid()` for pathfinding, Tiled `.tmx` loader (csv / `<tile>` data, objectgroup collision, `collides` property) |
 
 ## .env (version + defaults)
 

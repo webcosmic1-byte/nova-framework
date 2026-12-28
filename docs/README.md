@@ -50,6 +50,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [savegame.md](savegame.md) | `nova::SaveManager`, `SaveInfo` — JSON + binary saves, slots, CRC32 checksum |
 | [camera.md](camera.md) | `nova::Camera2D`, `Camera3D` — view/projection, world<->screen, orbit, follow, bounds |
 | [animation.md](animation.md) | `nova::KeyframeTrack<T>`, `AnimationClip`, `AnimationPose`, `AnimationPlayer`, `AnimationStateMachine`, `blendPoses` |
+| [particles.md](particles.md) | `nova::Particle`, `EmitterConfig`, `ParticleEmitter` — spawn rate + burst, gravity, size/colour over life, cap, seed |
+| [tilemap.md](tilemap.md) | `nova::Tilemap` — layers, solid grid, world<->tile, `toNavGrid()`, Tiled `.tmx` loader |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 
