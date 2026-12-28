@@ -186,6 +186,8 @@ add_library(nova
         src/Game/Font.cpp
         src/Game/Ui.cpp
         src/Game/Net.cpp
+        src/Game/EventBus.cpp
+        src/Game/Audio.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

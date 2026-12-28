@@ -56,6 +56,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [font.md](font.md) | `nova::BitmapFont`, `TtfFont` — 8x8 bitmap text (measure, align, wrap) aur TTF metrics (unitsPerEm, advance, cmap format 4, line height) |
 | [ui.md](ui.md) | `nova::UiContext` — immediate-mode UI `Canvas` par: `label`, `button`, `checkbox`, `slider`, `textField`, `progressBar`, `panel`, `menu`, hot/active/focus, `UiTheme`, `UiRect` |
 | [net.md](net.md) | `nova::NetAddress`, `UdpSocket`, `ReliableChannel` (seq + ack bitfield + resend), `Snapshot` + `SnapshotBuffer` interpolation — UDP socket, reliable-ordered channel, snapshot lerp |
+| [eventbus.md](eventbus.md) | `nova::EventBus` — typed game events: `on`/`once`/`off`/`emit`, queued `dispatchQueued()`, dispatch ke beech listener add/remove, `onAny` debug hook |
+| [audio.md](audio.md) | `nova::AudioClip` (`Sound`), `AudioLoader` (WAV decode 8/16/24/32-bit + 16-bit encode), `AudioMixer` — voices, equal-power pan, loop, sample-rate resample, 3D `playAt` + `update3D()` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

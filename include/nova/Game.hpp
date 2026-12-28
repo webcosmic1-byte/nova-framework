@@ -13,9 +13,11 @@
 
 #include <nova/Game/Animation.hpp>
 #include <nova/Game/Assets.hpp>
+#include <nova/Game/Audio.hpp>
 #include <nova/Game/Camera.hpp>
 #include <nova/Game/ECS.hpp>
 #include <nova/Game/Easing.hpp>
+#include <nova/Game/EventBus.hpp>
 #include <nova/Game/Font.hpp>
 #include <nova/Game/GameLoop.hpp>
 #include <nova/Game/Input.hpp>
