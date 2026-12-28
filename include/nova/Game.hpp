@@ -11,9 +11,11 @@
 //      nova::PerlinNoise noise(42);
 // ============================================================
 
+#include <nova/Game/Assets.hpp>
 #include <nova/Game/ECS.hpp>
 #include <nova/Game/Easing.hpp>
 #include <nova/Game/GameLoop.hpp>
+#include <nova/Game/Input.hpp>
 #include <nova/Game/Mat3.hpp>
 #include <nova/Game/Mat4.hpp>
 #include <nova/Game/Noise.hpp>

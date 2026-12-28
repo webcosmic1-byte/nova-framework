@@ -161,6 +161,7 @@ int main() {
 | `<nova/Game.hpp>` | `nova::Vec2`, `Vec3`, `Vec4`, `Mat3`, `Mat4`, `Quaternion`, `Transform`, `AABB`, `Sphere`, `Plane`, `Ray`, `OBB`, `PerlinNoise`, `SimplexNoise` | game math: vectors, 2D/3D matrices, quaternion + slerp, transform (T*R*S), collision shapes (SAT OBB), Perlin/Simplex noise + fbm |
 | `<nova/Game.hpp>` | `nova::World`, `Entity`, `GameLoop`, `Easing`, `Tween`/`TweenVec2`/`TweenVec3`, `CountdownTimer`, `Cooldown`, `SceneNode` | game engine core: ECS (entity + component + system), fixed-timestep loop with alpha, tween + 23 easings, timer/cooldown, scene graph with JSON save/load |
 | `<nova/Game.hpp>` | `nova::PhysicsWorld`, `Body`, `Contact`, `SweepHit`, `Physics::*`, `NavGrid`, `PathResult`, `PathOptions` | 2D physics: circle/AABB bodies, gravity, impulse resolution, swept collision, raycast; pathfinding: A* / Dijkstra / BFS on a tile grid, line of sight, path smoothing |
+| `<nova/Game.hpp>` | `nova::Input`, `Key`, `MouseButton`, `GamepadButton`, `GamepadAxis`, `InputMap`, `Binding`, `AssetManager`, `AssetHandle<T>` | input system: keyboard/mouse/gamepad state, actions + bindings, deadzone, typed text; asset manager: load, cache, manifest, ref-counted handles, hot reload, custom loaders |
 
 ## .env (version + defaults)
 

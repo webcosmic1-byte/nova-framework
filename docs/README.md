@@ -45,6 +45,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [engine.md](engine.md) | `nova::World`/`Entity` (ECS), `GameLoop`, `Tween`/`Easing`, `CountdownTimer`/`Cooldown`, `SceneNode` |
 | [physics.md](physics.md) | `nova::PhysicsWorld`, `Body`, `Contact`, `SweepHit`, `Physics::*` — gravity, collision, swept collision, raycast |
 | [pathfinding.md](pathfinding.md) | `nova::NavGrid`, `astar`, `dijkstra`, `bfs`, `lineOfSight`, `smoothPath`, `reachable` |
+| [input.md](input.md) | `nova::Input` (keys, mouse, gamepad, text), `InputMap` + `Binding` (actions, bindings, deadzone) |
+| [assets.md](assets.md) | `nova::AssetManager`, `AssetHandle<T>` — load, cache, manifest, hot reload, custom loaders |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 
