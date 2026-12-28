@@ -173,6 +173,8 @@ add_library(nova
         src/Game/GameLoop.cpp
         src/Game/ECS.cpp
         src/Game/Scene.cpp
+        src/Game/Physics.cpp
+        src/Game/Pathfinding.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

@@ -17,6 +17,8 @@
 #include <nova/Game/Mat3.hpp>
 #include <nova/Game/Mat4.hpp>
 #include <nova/Game/Noise.hpp>
+#include <nova/Game/Pathfinding.hpp>
+#include <nova/Game/Physics.hpp>
 #include <nova/Game/Quaternion.hpp>
 #include <nova/Game/Scene.hpp>
 #include <nova/Game/Shapes.hpp>

@@ -43,6 +43,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [filewatcher.md](filewatcher.md) | `nova::FileWatcher` — polling based file change events |
 | [game.md](game.md) | `nova::Vec2`/`Vec3`/`Vec4`, `Mat3`, `Mat4`, `Quaternion`, `Transform`, `AABB`/`Sphere`/`Plane`/`Ray`/`OBB`, `PerlinNoise`/`SimplexNoise` |
 | [engine.md](engine.md) | `nova::World`/`Entity` (ECS), `GameLoop`, `Tween`/`Easing`, `CountdownTimer`/`Cooldown`, `SceneNode` |
+| [physics.md](physics.md) | `nova::PhysicsWorld`, `Body`, `Contact`, `SweepHit`, `Physics::*` — gravity, collision, swept collision, raycast |
+| [pathfinding.md](pathfinding.md) | `nova::NavGrid`, `astar`, `dijkstra`, `bfs`, `lineOfSight`, `smoothPath`, `reachable` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 
