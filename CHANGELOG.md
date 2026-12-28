@@ -39,6 +39,7 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 - New test: `tests/EnvExampleTest.cpp` — repo ka `.env.example` load karke keys + defaults check karta hai (36 checks).
 
 ### Added
+- **Game math** (roadmap Section E ka pehla block): `Vec2`, `Vec3`, `Vec4`, `Mat3` (2D affine), `Mat4` (lookAt, perspective, orthographic, inverse), `Quaternion` (axis-angle, euler, slerp, fromTo, toMat4), `Transform` (T*R*S + inverse + combined), collision shapes `AABB`, `Sphere`, `Plane`, `Ray`, `OBB` (SAT, 15 axes) aur `PerlinNoise` / `SimplexNoise` (2D + 3D, fbm, turbulence) — `include/nova/Game.hpp`; docs: `docs/game.md`; example: `examples/game_math_example.cpp`; tests: `GameMathTest` (149 checks), `GameShapesTest` (83), `NoiseTest` (22)
 - **Events**: `EventDispatcher` (`listen`, `once`, wildcard `user.*`, `dispatch`, `forget`, `forgetEvent`, `flush`, `listenerCount`, `totalListeners`, `events`) + `Event` (name + Json payload)
 - **RateLimiter**: `RateLimiter` (per-key `attempt`, `hit`, `attempts`, `remaining`, `tooManyAttempts`, `availableIn`, `clear`) Cache ke upar, `RateLimitResult`, aur `Api::rateLimit(max, decay, limiter)` middleware (429 + `Retry-After`, `X-RateLimit-*` headers); `Cache::ttl(key)` bhi add hua
 - **Cache**: `Cache` (memory + file driver, TTL, tags + `flushTag`, `remember`, `add`, `pull`, `increment`/`decrement`, `keys`, `count`), `CacheDriver`, `MemoryCache`, `FileCache`

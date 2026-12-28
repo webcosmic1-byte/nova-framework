@@ -158,6 +158,7 @@ int main() {
 | `<nova/Serial.hpp>` | `nova::BinaryWriter`, `BinaryReader`, `MessagePack`, `Cbor`, `Bson` | serialization: binary format + MessagePack / CBOR / BSON <-> `Json` |
 | `<nova/Argv.hpp>` | `nova::Argv` | command line arguments parser (`--flag`, `--key=value`, `-k value`, positional) |
 | `<nova/File/FileWatcher.hpp>` | `nova::FileWatcher` | polling based file change detection (Created / Modified / Deleted) |
+| `<nova/Game.hpp>` | `nova::Vec2`, `Vec3`, `Vec4`, `Mat3`, `Mat4`, `Quaternion`, `Transform`, `AABB`, `Sphere`, `Plane`, `Ray`, `OBB`, `PerlinNoise`, `SimplexNoise` | game math: vectors, 2D/3D matrices, quaternion + slerp, transform (T*R*S), collision shapes (SAT OBB), Perlin/Simplex noise + fbm |
 
 ## .env (version + defaults)
 

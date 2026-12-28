@@ -1,0 +1,22 @@
+#pragma once
+
+// ============================================================
+//  <nova/Game.hpp> — ek hi include me poora Game math module
+//
+//      #include <nova/Game.hpp>
+//      nova::Vec3 p(1, 2, 3);
+//      nova::Mat4 m = nova::Mat4::lookAt(eye, target, nova::Vec3::up());
+//      nova::Quaternion q = nova::Quaternion::fromAxisAngle(nova::Vec3::up(), 1.57f);
+//      nova::AABB box(nova::Vec3(-1, -1, -1), nova::Vec3(1, 1, 1));
+//      nova::PerlinNoise noise(42);
+// ============================================================
+
+#include <nova/Game/Mat3.hpp>
+#include <nova/Game/Mat4.hpp>
+#include <nova/Game/Noise.hpp>
+#include <nova/Game/Quaternion.hpp>
+#include <nova/Game/Shapes.hpp>
+#include <nova/Game/Transform.hpp>
+#include <nova/Game/Vec2.hpp>
+#include <nova/Game/Vec3.hpp>
+#include <nova/Game/Vec4.hpp>

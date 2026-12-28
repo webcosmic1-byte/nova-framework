@@ -92,6 +92,7 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `memory_example.cpp` | `nova::ArenaAllocator`, `PoolAllocator`, `ObjectPool`, `SmallVector`, `RingBuffer` | `./build/example_memory_example` |
 | `serial_example.cpp` | `nova::BinaryWriter`, `MessagePack`, `Cbor`, `Bson` | `./build/example_serial_example` |
 | `argv_example.cpp` | `nova::Argv` — command line parsing | `./build/example_argv_example` |
+| `game_math_example.cpp` | `nova::Game`: Vec2/Vec3/Vec4, Mat3/Mat4, Quaternion, Transform, AABB/Sphere/Plane/Ray/OBB, Perlin/Simplex noise | `./build/example_game_math_example` |
 
 ## Try karo
 

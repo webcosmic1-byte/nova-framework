@@ -163,6 +163,11 @@ add_library(nova
         src/Cache/Cache.cpp
         src/RateLimiter.cpp
         src/Events/EventDispatcher.cpp
+        src/Game/Mat.cpp
+        src/Game/Quaternion.cpp
+        src/Game/Transform.cpp
+        src/Game/Shapes.cpp
+        src/Game/Noise.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
