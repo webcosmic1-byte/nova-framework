@@ -21,9 +21,9 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Sprite + font** (`Image` RGBA8 buffer + PPM, `Sprite` flip/tint/origin/scale, `Canvas` software blit + clipping, `SpriteAtlas` grid + JSON regions, `SpriteAnimation` fps/loop; `BitmapFont` 8x8 ASCII text + align + wrap, `TtfFont` metrics only — `head`/`hhea`/`hmtx`/`cmap` format 4/`maxp`) — `docs/sprite.md`, `docs/font.md`
 - **Game UI + networking** (`UiContext` immediate-mode widgets `Canvas` par — label/button/checkbox/slider/textField/progressBar/panel/menu + hot/active/focus + theme; `UdpSocket`, `ReliableChannel` (seq + ack bitfield + resend), `Snapshot` + `SnapshotBuffer` interpolation) — `docs/ui.md`, `docs/net.md`
 - **Game event bus + audio** (`EventBus`: typed events, `on`/`once`/`off`/`emit`, queued `dispatchQueued()`, snapshot dispatch, `onAny`; `AudioClip`/`Sound` float PCM, `AudioLoader` WAV decode 8/16/24/32-bit + 16-bit encode, `AudioMixer` voices + equal-power pan + loop + sample-rate resample, 3D `playAt` + listener attenuation/pan) — `docs/eventbus.md`, `docs/audio.md`
+- **Game renderer + navmesh** (`Renderer` software 2D + 3D — line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, z-buffered flat 3D triangles, `RenderStats`, `RenderTarget` backend interface; `NavMesh` convex polygons + `build()` neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()`) — `docs/renderer.md`, `docs/navmesh.md`
 
 ## Aage
-- Game: renderer (SDL/OpenGL), navmesh
 - Database (SQLite/Postgres/MySQL) + Query Builder + Migrations + ORM
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail

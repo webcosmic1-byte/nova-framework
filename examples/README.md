@@ -108,6 +108,8 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `game_net_example.cpp` | `nova::UdpSocket` loopback (port 0), `nova::ReliableChannel` (in-order delivery + packet loss resend), `nova::SnapshotBuffer` lerp / clamp / extrapolation | `./build/example_game_net_example` |
 | `game_eventbus_example.cpp` | `nova::EventBus`: `on`/`once`/`emit`, `off(id)` + `off<Event>()`, `queue` + `dispatchQueued()`, dispatch ke beech listener add, `onAny` debug hook | `./build/example_game_eventbus_example` |
 | `game_audio_example.cpp` | `nova::AudioClip` (tone/silence), WAV round trip + `lastError()`, `nova::AudioMixer` volume/pan/loop, 3D `playAt` + listener, sample-rate resample | `./build/example_game_audio_example` |
+| `game_renderer_example.cpp` | `nova::Renderer`: line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, 3D z-buffered triangles (nazdeek wala jeetta hai) + 2D HUD upar | `./build/example_game_renderer_example` |
+| `game_navmesh_example.cpp` | `nova::NavMesh`: polygons + `build()`, queries, A* + funnel path, L-shape corridor, hole, `fromTilemap()` deewar ke aas-paas | `./build/example_game_navmesh_example` |
 
 ## Try karo
 

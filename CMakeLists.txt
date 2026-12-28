@@ -188,6 +188,8 @@ add_library(nova
         src/Game/Net.cpp
         src/Game/EventBus.cpp
         src/Game/Audio.cpp
+        src/Game/Renderer.cpp
+        src/Game/NavMesh.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

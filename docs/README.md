@@ -58,6 +58,8 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [net.md](net.md) | `nova::NetAddress`, `UdpSocket`, `ReliableChannel` (seq + ack bitfield + resend), `Snapshot` + `SnapshotBuffer` interpolation — UDP socket, reliable-ordered channel, snapshot lerp |
 | [eventbus.md](eventbus.md) | `nova::EventBus` — typed game events: `on`/`once`/`off`/`emit`, queued `dispatchQueued()`, dispatch ke beech listener add/remove, `onAny` debug hook |
 | [audio.md](audio.md) | `nova::AudioClip` (`Sound`), `AudioLoader` (WAV decode 8/16/24/32-bit + 16-bit encode), `AudioMixer` — voices, equal-power pan, loop, sample-rate resample, 3D `playAt` + `update3D()` |
+| [renderer.md](renderer.md) | `nova::Renderer`, `RenderTarget`, `CanvasTarget`, `RenderStats` — 2D primitives + sprites + text + clip + `Camera2D` + z-buffered 3D triangles, sab `Canvas` par |
+| [navmesh.md](navmesh.md) | `nova::NavMesh` — convex polygons, neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 
