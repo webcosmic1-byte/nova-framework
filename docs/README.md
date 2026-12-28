@@ -22,6 +22,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [array.md](array.md) | `nova::Array` — Laravel Collection jaisa list |
 | [map.md](map.md) | `nova::Map` — key-value map |
 | [config.md](config.md) | `nova::Config` — config JSON files + `.env`, dot notation |
+| [env.md](env.md) | `.env.example` template + saare `NOVA_*` defaults, TLS mode |
 | [regex.md](regex.md) | `nova::Regex` — match, groups, find, replace, split |
 | [testing.md](testing.md) | `nova::Test` — `NOVA_CHECK*` macros aur `NOVA_TEST_MAIN` |
 | [random.md](random.md) | `nova::Random` — OS entropy, ranges, choice, shuffle, token, uuid |

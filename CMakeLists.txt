@@ -281,7 +281,8 @@ if (NOVA_BUILD_TESTS)
         target_link_libraries(${test_name} PRIVATE Nova::nova)
         # tests expected version .env se padhte hain (hardcoded nahi)
         target_compile_definitions(${test_name} PRIVATE
-                NOVA_ENV_FILE="${CMAKE_CURRENT_SOURCE_DIR}/.env")
+                NOVA_ENV_FILE="${CMAKE_CURRENT_SOURCE_DIR}/.env"
+                NOVA_ENV_EXAMPLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/.env.example")
         if (NOVA_TLS_ACTIVE AND test_name STREQUAL "TlsTest")
             # TlsTest ke andar test-client ke liye OpenSSL directly use hota hai
             target_include_directories(${test_name} PRIVATE ${OPENSSL_INCLUDE_DIR})

@@ -31,9 +31,10 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
   Math harmonic/geometric overflow, ThreadPool shutdown/ctor, ConditionVariable
   exception-safe wait, File seek after EOF, FileWatcher event buffering.
 - New test: `tests/AuditRegressionTest.cpp` (73 checks).
+- New test: `tests/EnvExampleTest.cpp` — repo ka `.env.example` load karke keys + defaults check karta hai (36 checks).
 
 ### Added
-- **`.env.example`** — apne project me copy karke `.env` banao (Laravel jaisa); `NOVA_PORT` na ho to platform ka `PORT` (Render) use hota hai
+- **`.env.example`** — apne project me copy karke `.env` banao (Laravel jaisa); docs: `docs/env.md`; `NOVA_PORT` na ho to platform ka `PORT` (Render) use hota hai
 - **Auth / Jwt**: `Jwt::create`, `sign`, `verify`, `tryVerify`, `decode`, `decodeHeader`, `refresh` (HS256, `exp`/`nbf` check, `JwtError`)
 - **`.env` defaults**: `Server` (`NOVA_HOST`, `NOVA_PORT`, `NOVA_SERVER_HEADER`, `NOVA_BACKLOG`, `NOVA_TIMEOUT`, `NOVA_MAX_BODY`, `NOVA_THREADS`, `NOVA_MAX_CONNECTIONS`, `NOVA_TLS_MODE`, `NOVA_TLS_CERT`, `NOVA_TLS_KEY`, `NOVA_BEHIND_PROXY`), `Session` (`NOVA_SESSION_LIFETIME`), `Http::Client` (`NOVA_CLIENT_TIMEOUT`, `NOVA_CLIENT_CONNECT_TIMEOUT`), `ThreadPool` (`NOVA_THREADS`), `Log` (`NOVA_LOG_LEVEL`) — sab `.env` se, code defaults fallback
 - **Async**: `Future<T>` / `Promise<T>` (shared state, `get`, `waitFor`, `then`, `catchError`), `async()` (detached thread), `whenAll()`, `whenAny()`, `Task` (cancellable handle), `EventLoop` (`post`, `setTimeout`, `setInterval`, `run`, `runOnce`, `drain`, `stop`, `onError`)

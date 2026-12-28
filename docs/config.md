@@ -53,3 +53,10 @@ nova::Config::unsetEnv("KEY");
 ```
 
 Example file: `examples/config_example.cpp`
+
+## NOVA_* defaults (.env.example)
+
+Repo root ka `.env.example` apne project me `.env` naam se copy karo, phir
+`nova::Config::loadEnv(".env")` call karo — `Server`, `Session`, `Http::Client`,
+`ThreadPool` aur `Log` ke defaults env se lag jaate hain. Poori list, TLS mode aur
+priority order: [env.md](env.md).
