@@ -33,6 +33,7 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 - New test: `tests/AuditRegressionTest.cpp` (73 checks).
 
 ### Added
+- **Async**: `Future<T>` / `Promise<T>` (shared state, `get`, `waitFor`, `then`, `catchError`), `async()` (detached thread), `whenAll()`, `whenAny()`, `Task` (cancellable handle), `EventLoop` (`post`, `setTimeout`, `setInterval`, `run`, `runOnce`, `drain`, `stop`, `onError`)
 - **Crypto**: `Sha256`, `Sha1`, `Md5`, `Hmac`, `Pbkdf2`, `Bcrypt`, `Argon2`, `Aes` + `AesCbc` / `AesCtr` / `AesGcm`, `Password`, `Crypto` helpers
 - **Encoding**: `Base64`, `Base64Url`, `Hex`, `Url`, `Html`, `Punycode`
 - **Random**: OS-entropy seeded `nova::Random` (ranges, choice, shuffle, token, uuid v4)

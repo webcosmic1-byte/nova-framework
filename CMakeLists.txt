@@ -156,6 +156,7 @@ add_library(nova
         src/Serial/Bson.cpp
         src/Argv.cpp
         src/File/FileWatcher.cpp
+        src/Async/EventLoop.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
