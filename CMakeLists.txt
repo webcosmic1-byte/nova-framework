@@ -162,6 +162,7 @@ add_library(nova
         src/Cache/FileCache.cpp
         src/Cache/Cache.cpp
         src/RateLimiter.cpp
+        src/Events/EventDispatcher.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

@@ -31,6 +31,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [thread.md](thread.md) | `nova::Thread`, `ThreadPool`, `Mutex`/`Lock`, `RWLock`, `ConditionVariable`, `Semaphore`, `Latch`, `Barrier`, `Once`, `Atomic<T>` |
 | [async.md](async.md) | `nova::Future<T>`, `Promise<T>`, `Task`, `EventLoop`, `async`, `whenAll`, `whenAny` |
 | [cache.md](cache.md) | `nova::Cache` — memory/file driver, TTL, tags, `remember`, counters |
+| [events.md](events.md) | `nova::EventDispatcher` — listen, once, wildcard, dispatch |
 | [ratelimiter.md](ratelimiter.md) | `nova::RateLimiter` — per-key rate limit + `Api::rateLimit()` middleware |
 | [jwt.md](jwt.md) | `nova::Jwt` — JWT (HS256) create, verify, refresh |
 | [result.md](result.md) | `nova::Result<T, E>`, `Result<void, E>`, `nova::Error`, `ResultError` |
