@@ -42,6 +42,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [argv.md](argv.md) | `nova::Argv` — command line parser |
 | [filewatcher.md](filewatcher.md) | `nova::FileWatcher` — polling based file change events |
 | [game.md](game.md) | `nova::Vec2`/`Vec3`/`Vec4`, `Mat3`, `Mat4`, `Quaternion`, `Transform`, `AABB`/`Sphere`/`Plane`/`Ray`/`OBB`, `PerlinNoise`/`SimplexNoise` |
+| [engine.md](engine.md) | `nova::World`/`Entity` (ECS), `GameLoop`, `Tween`/`Easing`, `CountdownTimer`/`Cooldown`, `SceneNode` |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 

@@ -168,6 +168,11 @@ add_library(nova
         src/Game/Transform.cpp
         src/Game/Shapes.cpp
         src/Game/Noise.cpp
+        src/Game/Easing.cpp
+        src/Game/Tween.cpp
+        src/Game/GameLoop.cpp
+        src/Game/ECS.cpp
+        src/Game/Scene.cpp
 )
 add_library(Nova::nova ALIAS nova)
 
