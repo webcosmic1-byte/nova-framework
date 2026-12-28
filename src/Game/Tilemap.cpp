@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <utility>
@@ -35,15 +37,33 @@ std::string toLower(std::string text)
     return text;
 }
 
-// poora string ek int ho (aage-peeche space chalega)
+// poora string ek int ho (aage-peeche space chalega). strtoll isliye ki Windows par
+// `long` 32-bit hota hai — usme 2147483647 se bade number overflow ho jaate the.
 bool parseInt(const std::string& text, int& out)
 {
     const std::string trimmed = trim(text);
     if (trimmed.empty()) { return false; }
     char* end = nullptr;
-    const long value = std::strtol(trimmed.c_str(), &end, 10);
-    if (end == trimmed.c_str() || *end != '\0') { return false; }
+    errno = 0;
+    const long long value = std::strtoll(trimmed.c_str(), &end, 10);
+    if (end == trimmed.c_str() || *end != '\0' || errno == ERANGE) { return false; }
+    if (value < -2147483647LL - 1 || value > 2147483647LL) { return false; }
     out = static_cast<int>(value);
+    return true;
+}
+
+// Tiled gid unsigned hota hai (flip flags high bits me hote hain) — Windows par
+// `long` 32-bit hai isliye strtoull use karte hain, warna flip wale gid saturate
+// ho jaate the aur tile id 0x1FFFFFFF (536870911) ban jaati thi.
+bool parseGid(const std::string& text, int& out)
+{
+    const std::string trimmed = trim(text);
+    if (trimmed.empty() || trimmed[0] == '-') { return false; }
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long long value = std::strtoull(trimmed.c_str(), &end, 10);
+    if (end == trimmed.c_str() || *end != '\0' || errno == ERANGE) { return false; }
+    out = static_cast<int>(static_cast<std::uint32_t>(value) & static_cast<std::uint32_t>(kGidMask));
     return true;
 }
 
@@ -69,11 +89,11 @@ bool parseCsvGids(const std::string& text, std::vector<int>& out, std::string& e
         if (i == start) { continue; }
         const std::string token = text.substr(start, i - start);
         int gid = 0;
-        if (!parseInt(token, gid)) {
+        if (!parseGid(token, gid)) {
             error = "galat gid '" + token + "'";
             return false;
         }
-        out.push_back(gid & kGidMask);
+        out.push_back(gid);
     }
     return true;
 }
@@ -422,11 +442,11 @@ bool Tilemap::loadTmx(const std::string& xml)
             for (const XmlNode& tileNode : tileNodes) {
                 int gid = 0;
                 const std::string gidText = tileNode.attribute("gid", "0");
-                if (!parseInt(gidText, gid)) {
+                if (!parseGid(gidText, gid)) {
                     lastError_ = "TMX layer '" + name + "': galat gid '" + gidText + "'";
                     return false;
                 }
-                values.push_back(gid & kGidMask);
+                values.push_back(gid);
             }
         }
 

@@ -110,8 +110,12 @@ NOVA_TEST_MAIN("nova::Async (EventLoop/Task)")
     {
         EventLoop loop;
         std::atomic<int> ticks{0};
-        loop.setInterval([&ticks] { ticks.fetch_add(1); }, std::chrono::milliseconds(5));
-        loop.setTimeout([&loop] { loop.stop(); }, std::chrono::milliseconds(30));
+        // Windows par timer granularity ~15ms hoti hai — fixed 30ms me kabhi sirf
+        // 1 tick aata tha. Isliye 2 tick hone par khud stop karo (2s safety timeout).
+        loop.setInterval([&loop, &ticks] {
+            if (ticks.fetch_add(1) + 1 >= 2) { loop.stop(); }
+        }, std::chrono::milliseconds(5));
+        loop.setTimeout([&loop] { loop.stop(); }, std::chrono::milliseconds(2000));
         loop.run();
         NOVA_CHECK(ticks.load() >= 2);
         NOVA_CHECK_FALSE(loop.running());
@@ -123,8 +127,13 @@ NOVA_TEST_MAIN("nova::Async (EventLoop/Task)")
         EventLoop loop;
         std::atomic<int> ticks{0};
         loop.setInterval([&ticks] { ticks.fetch_add(1); }, std::chrono::milliseconds(5));
-        Thread stopper([&loop] {
-            Thread::sleepMillis(30);
+        Thread stopper([&loop, &ticks] {
+            // 2 tick hone tak wait (max 2s) — Windows ke 15ms timer par 30ms ke
+            // fixed sleep me kabhi sirf 1 tick aata tha.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (ticks.load() < 2 && std::chrono::steady_clock::now() < deadline) {
+                Thread::sleepMillis(1);
+            }
             loop.stop();
         });
         loop.run();

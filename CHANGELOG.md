@@ -4,6 +4,20 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI tests — Tilemap / Renderer / EventLoop)
+
+- **Tilemap (TMX)**: gid ab `strtoull` se padha jaata hai (`parseGid`). Windows par
+  `long` 32-bit hota hai, isliye flip flags wale gid (jaise `2147483649` =
+  0x80000001) `strtol` me saturate ho jaate the aur tile id `0x1FFFFFFF`
+  (536870911) ban jaati thi. Ab dono platform par wahi tile id milti hai.
+  `parseInt` bhi ab `strtoll` + range check use karta hai.
+- **Renderer**: `roundToInt()` ab `floor(x + 0.5)` hai (pehle `lround`, jo `-0.5`
+  ko `-1` karta tha). Clip ke baad x theek `-0.5` par aane par kinare wala pixel
+  chhoot jaata tha — `drawLine` Windows par 15 pixel deta tha, 16 nahi.
+- **EventLoopTest**: `run() + stop()` aur "doosre thread se stop" wale blocks ab
+  fixed 30ms par nahi, 2 tick hone par rukte hain (2s safety timeout). Windows ke
+  ~15ms timer granularity par 30ms me kabhi sirf 1 tick aata tha.
+
 ### Fixed (Windows CI — Net.cpp `min`/`max` macro)
 
 - **Net**: `src/Game/Net.cpp` me `winsock2.h` se pehle `NOMINMAX` define hota hai.

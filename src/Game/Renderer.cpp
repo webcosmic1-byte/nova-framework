@@ -59,9 +59,12 @@ bool clipSegment(float& x0, float& y0, float& x1, float& y1, float xmin, float y
     return true;
 }
 
+// Pixel ka centre round: floor(x + 0.5) — lround() nahi, kyunki lround(-0.5) = -1
+// deta hai (away from zero) aur clip ke baad x theek -0.5 par baith sakta hai —
+// phir kinare wala pixel chhoot jaata tha (Windows par 15 pixel nikle, 16 nahi).
 int roundToInt(float value)
 {
-    return static_cast<int>(std::lround(static_cast<double>(value)));
+    return static_cast<int>(std::floor(static_cast<double>(value) + 0.5));
 }
 
 } // namespace
