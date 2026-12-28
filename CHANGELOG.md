@@ -4,6 +4,16 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (2026-12-28 CI — Ubuntu NoiseTest)
+
+- **Noise** (`PerlinNoise` / `SimplexNoise`): permutation table ab har platform par
+  same hai — `std::mt19937` + `std::shuffle` hata ke splitmix32 + apna Fisher-Yates.
+  `std::shuffle` har standard library me alag shuffle karta hai (GCC/libstdc++ vs
+  MSVC/libc++), isliye same seed par alag noise aata tha aur `NoiseTest` ka seed check
+  Ubuntu CI par fail ho raha tha (do seeds ek point par same value de dete the).
+  Ab same seed -> har compiler par bilkul same noise. `NoiseTest` ka seed check bhi
+  ek point ki jagah poore grid par compare karta hai.
+
 ### Fixed (2026-12-28 audit — ~100 bugs)
 
 - **Windows CI**: `Config::setEnv(key, "")` ab har OS par variable ko unset karta hai

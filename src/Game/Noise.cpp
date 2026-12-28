@@ -4,22 +4,38 @@
 
 #include <nova/Game/Noise.hpp>
 
-#include <algorithm>
 #include <cmath>
-#include <numeric>
-#include <random>
+#include <cstdint>
 
 namespace nova {
 
 namespace {
 
+// Portable permutation table.
+// Pehle std::mt19937 + std::shuffle tha, jo har standard library me alag
+// shuffle karta hai (libstdc++ vs libc++/MSVC) — isliye same seed par
+// different platforms par alag noise aata tha. Ab splitmix32 + apna
+// Fisher-Yates hai: same seed -> har platform par bilkul same noise.
 void fillPermutation(int perm[512], std::uint32_t seed)
 {
     int table[256];
     for (int i = 0; i < 256; ++i) { table[i] = i; }
 
-    std::mt19937 rng(seed);
-    std::shuffle(table, table + 256, rng);
+    std::uint32_t state = seed;
+    auto nextRandom = [&state]() -> std::uint32_t {
+        state += 0x9E3779B9u;
+        std::uint32_t z = state;
+        z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
+        z = (z ^ (z >> 13)) * 0xC2B2AE35u;
+        return z ^ (z >> 16);
+    };
+
+    for (int i = 255; i > 0; --i) {
+        const int j = static_cast<int>(nextRandom() % static_cast<std::uint32_t>(i + 1));
+        const int swap = table[i];
+        table[i] = table[j];
+        table[j] = swap;
+    }
 
     for (int i = 0; i < 512; ++i) { perm[i] = table[i & 255]; }
 }

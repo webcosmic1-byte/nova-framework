@@ -9,6 +9,38 @@
 
 using namespace nova;
 
+namespace {
+
+// alag seed -> alag noise. Ek point par tie ho sakta hai (Perlin half-integer
+// par 4 corner gradients ka average hota hai), isliye poore grid par sum dekhte hain.
+float seedDifference(const PerlinNoise& a, const PerlinNoise& b)
+{
+    float total = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        for (int j = 0; j < 8; ++j) {
+            const float x = i * 0.7f + 0.15f;
+            const float y = j * 0.9f + 0.25f;
+            total += std::fabs(a.noise(x, y) - b.noise(x, y));
+        }
+    }
+    return total;
+}
+
+float seedDifference(const SimplexNoise& a, const SimplexNoise& b)
+{
+    float total = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        for (int j = 0; j < 8; ++j) {
+            const float x = i * 0.7f + 0.15f;
+            const float y = j * 0.9f + 0.25f;
+            total += std::fabs(a.noise(x, y) - b.noise(x, y));
+        }
+    }
+    return total;
+}
+
+} // namespace
+
 NOVA_TEST_MAIN("nova::Game noise")
 
     // ---- PerlinNoise: deterministic + seed ----
@@ -19,7 +51,7 @@ NOVA_TEST_MAIN("nova::Game noise")
 
         NOVA_CHECK_NEAR(a.noise(1.5f, 2.5f), b.noise(1.5f, 2.5f), 1e-9f);
         NOVA_CHECK_NEAR(a.noise(1.5f, 2.5f, 3.5f), b.noise(1.5f, 2.5f, 3.5f), 1e-9f);
-        NOVA_CHECK_TRUE(std::fabs(a.noise(1.5f, 2.5f) - other.noise(1.5f, 2.5f)) > 1e-6f);
+        NOVA_CHECK_TRUE(seedDifference(a, other) > 1e-3f);
 
         // lattice points par Perlin noise 0 deta hai
         NOVA_CHECK_NEAR(a.noise(0.0f, 0.0f), 0.0f, 1e-6f);
@@ -83,7 +115,7 @@ NOVA_TEST_MAIN("nova::Game noise")
 
         NOVA_CHECK_NEAR(a.noise(1.5f, 2.5f), b.noise(1.5f, 2.5f), 1e-9f);
         NOVA_CHECK_NEAR(a.noise(1.5f, 2.5f, 3.5f), b.noise(1.5f, 2.5f, 3.5f), 1e-9f);
-        NOVA_CHECK_TRUE(std::fabs(a.noise(1.5f, 2.5f) - other.noise(1.5f, 2.5f)) > 1e-6f);
+        NOVA_CHECK_TRUE(seedDifference(a, other) > 1e-3f);
 
         bool inRange = true;
         bool continuous = true;
