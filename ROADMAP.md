@@ -15,9 +15,10 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Game engine core** (ECS `World`/`Entity`, `GameLoop`, `Easing` + `Tween`, `CountdownTimer`/`Cooldown`, `SceneNode` scene graph + JSON save/load) — `docs/engine.md`
 - **Game physics + pathfinding** (2D bodies, collision + swept collision, raycast; `NavGrid` + A* / Dijkstra / BFS + path smoothing) — `docs/physics.md`, `docs/pathfinding.md`
 - **Game input + assets** (`Input` + `InputMap` actions/bindings/deadzone; `AssetManager` load/cache/manifest/hot reload) — `docs/input.md`, `docs/assets.md`
+- **Save game** (`SaveManager`: JSON + binary saves, slots, CRC32 checksum) — `docs/savegame.md`
 
 ## Aage
-- Game: save game, renderer
+- Game: renderer (SDL/OpenGL), sprite, tilemap, camera, animation, particle system, audio, UI, networking, navmesh
 - Database (SQLite/Postgres/MySQL) + Query Builder + Migrations + ORM
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail

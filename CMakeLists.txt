@@ -177,6 +177,7 @@ add_library(nova
         src/Game/Pathfinding.cpp
         src/Game/Input.cpp
         src/Game/Assets.cpp
+        src/Game/SaveGame.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

@@ -23,6 +23,7 @@
 #include <nova/Game/Physics.hpp>
 #include <nova/Game/Quaternion.hpp>
 #include <nova/Game/Scene.hpp>
+#include <nova/Game/SaveGame.hpp>
 #include <nova/Game/Shapes.hpp>
 #include <nova/Game/Transform.hpp>
 #include <nova/Game/Tween.hpp>

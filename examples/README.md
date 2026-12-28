@@ -97,6 +97,7 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `game_physics_example.cpp` | `nova::PhysicsWorld` (gravity, bounce, sweep, raycast) + `nova::astar`/`smoothPath` | `./build/example_game_physics_example` |
 | `game_input_example.cpp` | `nova::Input` + `nova::InputMap`: keys, mouse, gamepad axis, deadzone, actions | `./build/example_game_input_example` |
 | `game_assets_example.cpp` | `nova::AssetManager`: manifest, cache, custom loader, hot reload | `./build/example_game_assets_example` |
+| `game_save_example.cpp` | `nova::SaveManager`: JSON + binary save, slots, checksum tamper check | `./build/example_game_save_example` |
 
 ## Try karo
 

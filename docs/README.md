@@ -47,6 +47,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [pathfinding.md](pathfinding.md) | `nova::NavGrid`, `astar`, `dijkstra`, `bfs`, `lineOfSight`, `smoothPath`, `reachable` |
 | [input.md](input.md) | `nova::Input` (keys, mouse, gamepad, text), `InputMap` + `Binding` (actions, bindings, deadzone) |
 | [assets.md](assets.md) | `nova::AssetManager`, `AssetHandle<T>` — load, cache, manifest, hot reload, custom loaders |
+| [savegame.md](savegame.md) | `nova::SaveManager`, `SaveInfo` — JSON + binary saves, slots, CRC32 checksum |
 
 Sabse pehle [README](../README.md) padho: build, install aur "use in your own project".
 
