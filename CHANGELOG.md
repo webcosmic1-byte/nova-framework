@@ -4,6 +4,14 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — ViewParityTest CRLF)
+
+- **ViewParityTest**: fixture files Windows par CRLF ke saath checkout hoti hain
+  (git autocrlf), to rendered output me `\r\n` aa jaata tha aur expected (`\n`)
+  se mismatch ho jaata tha — Linux par pass, Windows par fail. Ab test dono side
+  ko LF par normalize karke compare karta hai, aur repo me `.gitattributes` bhi
+  add kiya (`*.nova text eol=lf`) taaki fixtures hamesha LF me aayein.
+
 ### Added (View engine: #line, nova_add_views, parity test, missing-key warning)
 
 - **View / CppTemplate**: generated `.cpp` me **`#line` directives** — har part

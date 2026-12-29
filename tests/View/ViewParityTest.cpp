@@ -57,6 +57,19 @@ Json parityData()
     return data;
 }
 
+// Windows par fixture CRLF ke saath checkout ho sakti hai (git autocrlf) aur
+// generated code me bhi wahi CRLF aa jaata hai — isliye compare se pehle dono
+// side ko LF par le aate hain, warna Linux par pass aur Windows par fail hota hai.
+std::string toLf(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        if (c != '\r') { out.push_back(c); }
+    }
+    return out;
+}
+
 // ek fixture: interpreter == compiled == expected
 void checkParity(const std::string& file, const std::string& compiled, const std::string& expected,
                  const Json& data)
@@ -65,8 +78,8 @@ void checkParity(const std::string& file, const std::string& compiled, const std
     NOVA_CHECK_FALSE(source.empty());
     const Template tpl;
     const std::string interpreted = tpl.render(source, data);
-    NOVA_CHECK_STR_EQ(interpreted, compiled);
-    NOVA_CHECK_STR_EQ(compiled, expected);
+    NOVA_CHECK_STR_EQ(toLf(interpreted), toLf(compiled));
+    NOVA_CHECK_STR_EQ(toLf(compiled), toLf(expected));
 }
 
 } // namespace
