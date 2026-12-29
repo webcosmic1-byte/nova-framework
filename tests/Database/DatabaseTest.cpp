@@ -301,15 +301,19 @@ NOVA_TEST_MAIN("nova::Database (connection + statements)")
         NOVA_CHECK_TRUE(true);
     }
 
-    // ---- 9. Driver interface + factory (sirf sqlite abhi) ----
+    // ---- 9. Driver interface + factory (sqlite, postgres, mysql) ----
     {
         auto drivers = nova::DriverFactory::available();
-        NOVA_CHECK_EQ(drivers.size(), 1);
+        NOVA_CHECK_EQ(drivers.size(), 3);
         NOVA_CHECK_STR_EQ(drivers[0], "sqlite");
+        NOVA_CHECK_STR_EQ(drivers[1], "postgres");
+        NOVA_CHECK_STR_EQ(drivers[2], "mysql");
         NOVA_CHECK_TRUE(nova::DriverFactory::supports("sqlite"));
-        NOVA_CHECK_FALSE(nova::DriverFactory::supports("postgres"));
-        NOVA_CHECK_FALSE(nova::DriverFactory::supports("mysql"));
-        NOVA_CHECK_THROWS(nova::DriverFactory::create("postgres"));
+        NOVA_CHECK_TRUE(nova::DriverFactory::supports("postgres"));
+        NOVA_CHECK_TRUE(nova::DriverFactory::supports("mysql"));
+        NOVA_CHECK_STR_EQ(std::string(nova::DriverFactory::create("postgres")->name()), "postgres");
+        NOVA_CHECK_STR_EQ(std::string(nova::DriverFactory::create("mysql")->name()), "mysql");
+        NOVA_CHECK_THROWS(nova::DriverFactory::create("oracle"));
 
         nova::SqliteDriver driver;
         NOVA_CHECK_STR_EQ(driver.name(), "sqlite");

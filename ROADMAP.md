@@ -3,6 +3,7 @@
 Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 ## Ho gaya
+- **Database Postgres + MySQL drivers** (`nova::PostgresDriver` — wire protocol v3 TCP par: startup, cleartext/MD5/SCRAM-SHA-256 auth, simple + extended query (`?` -> `$1..$n`), RowDescription/DataRow, CommandComplete, ErrorResponse, transactions + savepoints, best-effort `LASTVAL()`; `nova::MySqlDriver` — handshake v10, `mysql_native_password` + `caching_sha2_password` fast path, COM_QUERY text protocol, escaped-literal `?` binding, OK/ERR/EOF, COM_QUIT; `DriverFactory` ab `{"sqlite","postgres","mysql"}`, `Connection::openPostgres`/`openMySql`; koi libpq/libmysqlclient nahi, TLS support nahi) — `docs/database.md`
 - **Database Seeder + Factory** (`nova::Faker` — seedable fake data; `nova::Factory` — `define`/`state`/`sequence`/`override`, `make()`/`create()` + id; `nova::Seeder` + `nova::SeederRunner` — registration order me run, nested `call()`, `SeederError` me fail hue seeder ka naam) — `docs/database.md`
 - **Database ORM / Model** (`nova::Model` — table mapping, attribute bag, `save`/`find`/`all`/`where`/`remove`/`destroy`/`count`/`exists`, soft deletes + `restore`/`withTrashed`/`onlyTrashed`, relations `hasOne`/`hasMany`/`belongsTo`/`manyToMany`, eager loading `loadHasMany`/`loadHasOne`/`loadBelongsTo` + `groupBy` — ek query, N+1 nahi) — `docs/database.md`
 - **Database core** (SQLite driver, prepared statements, transactions, query log) — `docs/database.md`
@@ -29,7 +30,6 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Game renderer + navmesh** (`Renderer` software 2D + 3D — line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, z-buffered flat 3D triangles, `RenderStats`, `RenderTarget` backend interface; `NavMesh` convex polygons + `build()` neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()`) — `docs/renderer.md`, `docs/navmesh.md`
 
 ## Aage
-- Database (Postgres/MySQL driver)
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail
 - HTTP upgrade (streaming, SSE, multipart upload, middleware pipeline)

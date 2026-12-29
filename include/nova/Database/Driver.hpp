@@ -47,10 +47,9 @@ public:
 // ============================================================
 //  nova::Driver — database driver ka interface
 //
-//  Is round me sirf SQLite ka driver hai: nova::SqliteDriver
-//  ("sqlite"). PostgreSQL / MySQL ke driver baad me isi interface ko
-//  bharenge — Connection ka baaki code (logging, transactions,
-//  prepared statements) waise hi chalega.
+//  Teen driver hain: nova::SqliteDriver ("sqlite"), nova::PostgresDriver
+//  ("postgres") aur nova::MySqlDriver ("mysql"). Connection ka baaki code
+//  (logging, transactions, prepared statements) sab ke saath waise hi chalta hai.
 //
 //  Driver khud logging nahi karta; wo Connection karta hai.
 // ============================================================
@@ -90,10 +89,12 @@ public:
 //  nova::DriverFactory — naam se driver banao
 //
 //      DriverFactory::create("sqlite");   // -> SqliteDriver
-//      DriverFactory::available();        // {"sqlite"}
-//      DriverFactory::create("postgres"); // -> DbError ("... nahi hai")
+//      DriverFactory::available();        // {"sqlite", "postgres", "mysql"}
+//      DriverFactory::create("postgres"); // -> PostgresDriver
+//      DriverFactory::create("mysql");    // -> MySqlDriver
+//      DriverFactory::create("oracle");   // -> DbError ("... nahi hai")
 //
-//  Abhi sirf "sqlite" hai. "postgres"/"mysql" aage ke rounds me.
+//  "sqlite", "postgres" (alias "postgresql"/"pg") aur "mysql" available hain.
 // ============================================================
 class DriverFactory {
 public:

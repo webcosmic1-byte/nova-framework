@@ -6,6 +6,67 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ### Added (Database Seeder + Factory)
 
+### Added (Database Postgres + MySQL drivers)
+
+- **Database**: naya `nova::PostgresDriver` (`include/nova/Database/PostgresDriver.hpp` +
+  `src/Database/PostgresDriver.cpp`) — PostgreSQL driver seedha **wire protocol v3**
+  par TCP socket se (koi libpq nahi, koi naya dependency nahi). DSN
+  `postgres://user:password@host:port/dbname` (port default 5432, query params
+  optional). Startup message, auth `AuthenticationOk` / cleartext / **MD5** /
+  **SCRAM-SHA-256** (repo ke `Pbkdf2`/`Hmac`/`Sha256` se), simple query (`Q`)
+  exec ke liye, extended query (`Parse`/`Bind`/`Describe`/`Execute`/`Sync`)
+  parameterised query ke liye with `?` -> `$1..$n` translation,
+  `RowDescription`/`DataRow` -> `ResultSet` (type OID se int/double/text),
+  `CommandComplete` tag se `changes()`, `ErrorResponse` -> `DbError` (server
+  message + SQLSTATE), `Terminate` on close, transactions +
+  `SAVEPOINT`/`RELEASE`/`ROLLBACK TO SAVEPOINT`, `lastInsertId()` best effort
+  (`SELECT LASTVAL()`). TLS support nahi hai.
+- **Database**: naya `nova::MySqlDriver` (`MySqlDriver.hpp` + `MySqlDriver.cpp`) —
+  MySQL driver seedha **client/server protocol** par TCP socket se (koi
+  libmysqlclient nahi). DSN `mysql://user:password@host:port/dbname` (port
+  default 3306). Handshake v10 parse, auth `mysql_native_password` (SHA-1) +
+  `caching_sha2_password` ka fast path (SHA-256), `AuthSwitchRequest`, COM_QUERY
+  text protocol (column count, column definitions, length-encoded rows, EOF/OK,
+  ERR -> `DbError`), OK packet se `affected rows` + `last insert id`, COM_QUIT
+  on close, transactions (`START TRANSACTION`/`COMMIT`/`ROLLBACK`/`SAVEPOINT`).
+  Text protocol me bind params nahi hote, isliye `?` ki jagah properly escaped
+  literal jaata hai (`nova::mysql::bindParams`). caching_sha2 ka full
+  authentication (TLS/RSA) support nahi hai -> saaf `DbError`.
+- **Database**: naye protocol helper headers —
+  `include/nova/Database/PgProtocol.hpp` (`nova::pg`: message framing,
+  `startupMessage`, `md5Password`, `scramClientFirstBare`,
+  `parseScramServerFirst`, `scramProof`, `parseRowDescription`,
+  `parseDataRow`, `commandTagChanges`, `errorMessage`,
+  `translatePlaceholders`) aur `include/nova/Database/MySqlProtocol.hpp`
+  (`nova::mysql`: `putLenEncInt`/`readLenEncInt`, `parseHandshake`,
+  `parseOkPacket`/`parseErrPacket`/`isEofPacket`, `nativePasswordScramble`,
+  `cachingSha2Scramble`, `escapeString`/`quoteLiteral`/`valueToLiteral`,
+  `bindParams`, `placeholderCount`) — sab bina server unit-testable.
+- **Database**: naya `nova::Dsn` + `nova::parseDsn(dsn, scheme, defaultPort)` +
+  `nova::dsnDecode` (`include/nova/Database/Dsn.hpp` + `src/Database/Dsn.cpp`) —
+  dono drivers ka shared DSN parser (default port, percent-encoding, IPv6
+  bracket host, query params, galat input -> `DbError`).
+- **Database**: naya `nova::SocketStream` (`SocketStream.hpp` +
+  `SocketStream.cpp`) — patli blocking TCP layer (POSIX + Winsock, `NOMINMAX`,
+  connect timeout, exact read/write); sirf drivers ke andar use hoti hai.
+- **Database**: `DriverFactory::available()` ab `{"sqlite", "postgres", "mysql"}`;
+  `create("postgres")`/`create("mysql")` naye drivers dete hain (`"postgresql"`/
+  `"pg"` alias bhi); `Connection::openPostgres(dsn)` / `openMySql(dsn)`
+  convenience methods; `Connection::openDriver("postgres"|"mysql", dsn)` logging,
+  prepared statements aur transactions ke saath waise hi chalta hai.
+- **Database**: naye tests — `tests/Database/PostgresDriverTest.cpp` (68 checks:
+  DSN parsing, `?` -> `$n`, startup message bytes, message framing, MD5,
+  SCRAM-SHA-256 RFC 7677 vector, RowDescription/DataRow, CommandComplete tag,
+  ErrorResponse, factory, band port par connect -> `DbError`) aur
+  `tests/Database/MySqlDriverTest.cpp` (99 checks: DSN parsing, length-encoded
+  ints, handshake v10, OK/ERR/EOF, auth scrambles, escaping + `bindParams`,
+  factory, band port par connect -> `DbError`); live smoke test sirf
+  `NOVA_TEST_PG_DSN` / `NOVA_TEST_MYSQL_DSN` set hone par, warna SKIP.
+  `tests/Database/DatabaseTest.cpp` ka factory check update hua (ab 3 drivers).
+- **Docs**: `docs/database.md` section 7 ab teeno drivers ka poora detail hai —
+  DSN format, auth support, protocol details, aur "jo support nahi hai" (TLS,
+  binary protocol, live-server CI); naya `examples/database_drivers_example.cpp`.
+
 - **Database**: naya `nova::Faker` (`include/nova/Database/Faker.hpp` +
   `src/Database/Faker.cpp`) — seedable fake data, sab kuch `nova::Random`
   (mt19937_64) se, `rand()` se nahi. `word`/`words`/`sentence`/`paragraph`,

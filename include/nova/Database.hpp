@@ -20,6 +20,8 @@
 //      nova::QueryLog          — har statement ka record (sql, time, rows)
 //      nova::Driver            — driver interface (SQLite abhi; PG/MySQL aage)
 //      nova::SqliteDriver      — SQLite driver
+//      nova::PostgresDriver    — PostgreSQL driver (wire protocol v3, TCP socket)
+//      nova::MySqlDriver       — MySQL driver (client/server protocol, TCP socket)
 //      nova::DriverFactory     — naam se driver
 //      nova::DbError           — error (sqlite code ke saath)
 //      nova::QueryBuilder      — Laravel jaisa SQL builder (? binding only)
@@ -36,17 +38,24 @@
 //      nova::Seeder            — named seeder (lambda ya run() override)
 //      nova::SeederRunner      — register + run in order, nested call(), SeederError
 //
-//  Postgres/MySQL drivers aage ke round me aate hain.
+//  Postgres/MySQL drivers seedha wire protocol par chalte hain (koi libpq /
+//  libmysqlclient nahi) — DSN: postgres://user:pass@host:port/db
+//  aur mysql://user:pass@host:port/db. TLS unsupported hai.
 // ============================================================
 
 #include <nova/Database/Connection.hpp>
 #include <nova/Database/ConnectionPool.hpp>
 #include <nova/Database/DbError.hpp>
+#include <nova/Database/Dsn.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/Factory.hpp>
 #include <nova/Database/Faker.hpp>
 #include <nova/Database/Migration.hpp>
 #include <nova/Database/Model.hpp>
+#include <nova/Database/MySqlDriver.hpp>
+#include <nova/Database/MySqlProtocol.hpp>
+#include <nova/Database/PgProtocol.hpp>
+#include <nova/Database/PostgresDriver.hpp>
 #include <nova/Database/PreparedStatement.hpp>
 #include <nova/Database/QueryBuilder.hpp>
 #include <nova/Database/QueryLog.hpp>

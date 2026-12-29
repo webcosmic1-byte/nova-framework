@@ -184,6 +184,12 @@ add_library(nova
         src/Database/ResultSet.cpp
         src/Database/QueryLog.cpp
         src/Database/SqliteDriver.cpp
+        src/Database/Dsn.cpp
+        src/Database/SocketStream.cpp
+        src/Database/PgProtocol.cpp
+        src/Database/PostgresDriver.cpp
+        src/Database/MySqlProtocol.cpp
+        src/Database/MySqlDriver.cpp
         src/Database/PreparedStatement.cpp
         src/Database/Connection.cpp
         src/Database/QueryBuilder.cpp

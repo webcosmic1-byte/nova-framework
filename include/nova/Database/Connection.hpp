@@ -56,6 +56,10 @@ public:
     void openSqlite(const std::string& path) { open(path); }
     // Naam se driver (abhi sirf "sqlite"): Connection::withDriver("sqlite", ":memory:")
     void openDriver(const std::string& driverName, const std::string& dsn);
+    // PostgreSQL: postgres://user:password@host:port/dbname
+    void openPostgres(const std::string& dsn) { openDriver("postgres", dsn); }
+    // MySQL: mysql://user:password@host:port/dbname
+    void openMySql(const std::string& dsn) { openDriver("mysql", dsn); }
     void close();
     bool isOpen() const;
     const std::string& driverName() const { return driverName_; }

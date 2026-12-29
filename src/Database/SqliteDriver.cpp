@@ -8,6 +8,8 @@
 #include <nova/Database/DbError.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/SqliteDriver.hpp>
+#include <nova/Database/MySqlDriver.hpp>
+#include <nova/Database/PostgresDriver.hpp>
 
 #include <sqlite3.h>
 
@@ -266,14 +268,19 @@ void SqliteDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEP
 std::unique_ptr<Driver> DriverFactory::create(const std::string& name)
 {
     if (name == "sqlite" || name == "sqlite3") return std::unique_ptr<Driver>(new SqliteDriver());
-    throw DbError("database driver '" + name + "' is not available (only sqlite is implemented)");
+    if (name == "postgres" || name == "postgresql" || name == "pg")
+        return std::unique_ptr<Driver>(new PostgresDriver());
+    if (name == "mysql") return std::unique_ptr<Driver>(new MySqlDriver());
+    throw DbError("database driver '" + name +
+                  "' is not available (available: sqlite, postgres, mysql)");
 }
 
-std::vector<std::string> DriverFactory::available() { return {"sqlite"}; }
+std::vector<std::string> DriverFactory::available() { return {"sqlite", "postgres", "mysql"}; }
 
 bool DriverFactory::supports(const std::string& name)
 {
-    return name == "sqlite" || name == "sqlite3";
+    return name == "sqlite" || name == "sqlite3" || name == "postgres" ||
+           name == "postgresql" || name == "pg" || name == "mysql";
 }
 
 } // namespace nova

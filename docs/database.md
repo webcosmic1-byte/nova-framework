@@ -1,8 +1,10 @@
-# Database (SQLite) — core, QueryBuilder, ConnectionPool, Schema builder, Migrations, ORM (Model)
+# Database (SQLite + PostgreSQL + MySQL) — core, QueryBuilder, ConnectionPool, Schema builder, Migrations, ORM (Model)
 
-Nova ka database hissa: **connection + SQLite driver + prepared statements +
-transactions + query logging + QueryBuilder + ConnectionPool**. Migrations,
-seeder aur ORM aage ke rounds me aate hain.
+Nova ka database hissa: **connection + SQLite/PostgreSQL/MySQL drivers +
+prepared statements + transactions + query logging + QueryBuilder +
+ConnectionPool + Schema builder + Migrations + ORM (Model) + Faker/Factory/Seeder**.
+PostgreSQL aur MySQL driver seedha wire protocol par TCP socket se chalte hain
+(koi libpq / libmysqlclient nahi) — detail section 7 me.
 
 Ek hi include:
 
@@ -231,21 +233,134 @@ db.setLogCallback(nova::QueryLog::Callback());   // band
 `nova::QueryLog` apne aap me bhi use ho sakta hai (`add`, `count`, `errorCount`,
 `totalTimeMs`, `setEnabled`, `clear`).
 
-## 7. Drivers (aage ke liye jagah)
+## 7. Drivers — SQLite, PostgreSQL, MySQL
 
 ```cpp
-nova::DriverFactory::available();      // {"sqlite"}  — abhi sirf ek
-nova::DriverFactory::supports("postgres");   // false
-nova::DriverFactory::create("postgres");     // DbError
+nova::DriverFactory::available();            // {"sqlite", "postgres", "mysql"}
+nova::DriverFactory::supports("postgres");   // true
+nova::DriverFactory::create("mysql");        // -> nova::MySqlDriver
+nova::DriverFactory::create("oracle");       // DbError: "... not available"
 ```
 
-`nova::Driver` ek interface hai (open/close, exec, query, prepare, lastInsertId,
-changes, begin/commit/rollback, savepoints). `nova::SqliteDriver` usko bharta hai.
-**SQLite hi ekmatra implemented driver hai.** PostgreSQL aur MySQL ke driver abhi
-nahi hain — wo isi interface ko bhar kar aage jodenge, aur `Connection` ka baaki
-sara code (logging, transactions, prepared statements) waise hi chalta rahega.
+Teen driver hain, teeno `nova::Driver` + `nova::Statement` interface bharte hain,
+isliye `Connection` ka baaki sara code (logging, transactions, prepared
+statements, QueryBuilder, Model, Seeder) sab ke saath waise hi chalta hai:
 
-Apna driver jodna ho to:
+| Driver | Naam | DSN |
+|---|---|---|
+| `nova::SqliteDriver` | `"sqlite"` (alias `"sqlite3"`) | file path ya `":memory:"` |
+| `nova::PostgresDriver` | `"postgres"` (alias `"postgresql"`, `"pg"`) | `postgres://user:password@host:port/dbname` |
+| `nova::MySqlDriver` | `"mysql"` | `mysql://user:password@host:port/dbname` |
+
+```cpp
+nova::Connection db;
+db.openDriver("postgres", "postgres://nova:secret@127.0.0.1:5432/app");
+db.openPostgres("postgres://nova:secret@127.0.0.1:5432/app");   // shortcut
+db.openMySql("mysql://nova:secret@127.0.0.1:3306/app");         // shortcut
+```
+
+### DSN format
+
+```
+scheme://user:password@host:port/dbname?param=value&param2=value2
+```
+
+- port na diya ho to default: **postgres 5432**, **mysql 3306**.
+- password me `@`, `:` ya `/` ho to percent-encoding use karo (`p%40ss`),
+  parser use decode kar deta hai (`nova::dsnDecode`).
+- IPv6 host brackets me: `postgres://u:p@[::1]:5432/db`.
+- query params optional hain, `nova::Dsn::params` map me aa jaate hain
+  (Postgres ke liye startup message me bheje jaate hain).
+- galat scheme / host missing / port number nahi / port 0 ya 65535 se zyada ->
+  `nova::DbError`.
+- `nova::parseDsn(dsn, "postgres", 5432)` public hai (`Dsn.hpp`) — unit-testable.
+
+### PostgreSQL (`nova::PostgresDriver`)
+
+Seedha **wire protocol v3** TCP socket par — koi libpq nahi, koi naya third-party
+dependency nahi.
+
+- **Startup**: startup message (`user`, `database`, query params).
+- **Auth**: `AuthenticationOk`, cleartext password, **MD5**
+  (`md5(md5(password + user) + salt)`), **SCRAM-SHA-256**
+  (PBKDF2-HMAC-SHA256 + HMAC + SHA-256, repo ke `nova::Pbkdf2` / `nova::Hmac` /
+  `nova::Sha256` se). SASL-PLUS / GSSAPI / SSPI unsupported -> `DbError`.
+- **exec**: simple query (`Q`). **query(sql, params)**: params ho to extended
+  query (`Parse`/`Bind`/`Describe`/`Execute`/`Sync`), `?` ko `$1..$n` me
+  badal kar (`nova::pg::translatePlaceholders` — string literal, quoted
+  identifier, `--` aur `/* */` comment ke andar kuch nahi badalta).
+- **Result**: `RowDescription` se column naam + type OID, `DataRow` se values
+  (bool/int2/int4/int8/oid -> int, float4/float8 -> double, baaki text).
+- **changes()**: `CommandComplete` tag se (`INSERT 0 3`, `UPDATE 5`, ...).
+- **Errors**: `ErrorResponse` -> `DbError` ("message (SQLSTATE 42P01)").
+- **Transactions**: `BEGIN` / `COMMIT` / `ROLLBACK` / `SAVEPOINT` /
+  `RELEASE SAVEPOINT` / `ROLLBACK TO SAVEPOINT` — simple query se.
+- **lastInsertId()**: best effort — `SELECT LASTVAL()` chalta hai; koi
+  sequence use hi nahi hui to `0`. (INSERT ... RETURNING se khud id lo, wo
+  zyada sahi rehta hai.)
+- **close()**: `Terminate` (`X`) bhej kar socket band.
+- Bind values text format me jaate hain (blob `\x` hex). Binary format nahi.
+
+### MySQL (`nova::MySqlDriver`)
+
+Seedha **client/server protocol** TCP socket par — koi libmysqlclient nahi.
+
+- **Handshake v10** parse: server version, connection id, capabilities, charset,
+  auth plugin name + 20-byte scramble (`nova::mysql::parseHandshake`).
+- **Auth**: `mysql_native_password` (SHA-1 based) aur `caching_sha2_password`
+  ka **fast path** (SHA-256 based). `AuthSwitchRequest` handle hota hai.
+  caching_sha2 ka **full authentication** (TLS ke bina RSA public key exchange)
+  support nahi hai -> saaf `DbError` aata hai.
+- **COM_QUERY** + text protocol: column count packet, column definitions,
+  rows (length-encoded strings, `0xfb` = NULL), EOF / OK packet, `ERR` ->
+  `DbError` (errno + message ke saath). **COM_QUIT** on close.
+- **changes() / lastInsertId()**: OK packet ke `affected rows` + `last insert id`
+  se.
+- **Parameter binding**: text protocol me bind params hote hi nahi, isliye `?`
+  ki jagah value ka **properly escaped literal** daala jaata hai —
+  `nova::mysql::bindParams` / `escapeString` / `valueToLiteral` (MySQL manual ke
+  rules: `\0`, `\n`, `\r`, `\\`, `\'`, `\"`, `\Z`). Numbers bina quote,
+  NULL -> `NULL`, text/blob -> `'...'`. `?` count aur params ka count match na
+  kare to `DbError`.
+- **Transactions**: `START TRANSACTION` / `COMMIT` / `ROLLBACK` / `SAVEPOINT` /
+  `RELEASE SAVEPOINT` / `ROLLBACK TO SAVEPOINT`.
+- `query()` ka result har column ko **text** (string) deta hai — MySQL text
+  protocol aisa hi hota hai; `getInt()` / `getDouble()` usi string ko number me
+  badal dete hain (`Value::toInt` / `toDouble`), isliye `rs.row(0).getInt("id")`
+  waise hi kaam karta hai.
+
+### Jo support NAHI hai
+
+- **TLS / SSL**: koi bhi encryption nahi — Postgres (`sslmode`) aur MySQL
+  (`CLIENT_SSL`) dono plaintext TCP par chalte hain. Password network par
+  plaintext ja sakta hai (MD5 / SHA-based handshake ke andar), isliye
+  localhost ya trusted network par hi use karo. `sslmode=require` jaisa param
+  bhejne par bhi driver TLS shuru nahi karta.
+- **libpq / libmysqlclient**: koi external client library nahi — sirf repo ka
+  apna socket code (`nova::SocketStream`, POSIX + Winsock, `NOMINMAX`).
+- **Binary protocol / binary values** (Postgres binary format, MySQL
+  `COM_STMT_PREPARE`), **COPY**, **LISTEN/NOTIFY**, **multi-statement MySQL
+  queries**, **LOAD DATA LOCAL INFILE** (saaf error).
+- **Live server CI**: sandbox aur CI me Postgres/MySQL server nahi hota, isliye
+  tests sirf wo hisse chalate hain jo bina server ke test hote hain (DSN, `?`
+  translation, escaping, protocol encode/decode, factory, band-port par
+  connect fail). Live smoke test ke liye `NOVA_TEST_PG_DSN` /
+  `NOVA_TEST_MYSQL_DSN` env var set karo — warna wo `SKIP` print kar ke pass
+  ho jaata hai.
+
+### Protocol helpers (unit-test ke liye public)
+
+`include/nova/Database/PgProtocol.hpp` (`nova::pg`): message framing,
+`startupMessage`, `md5Password`, `scramClientFirstBare` / `parseScramServerFirst` /
+`scramProof`, `parseRowDescription`, `parseDataRow`, `commandTagChanges`,
+`errorMessage`, `translatePlaceholders`.
+
+`include/nova/Database/MySqlProtocol.hpp` (`nova::mysql`): `putLenEncInt` /
+`readLenEncInt`, `parseHandshake`, `parseOkPacket` / `parseErrPacket` /
+`isEofPacket`, `nativePasswordScramble`, `cachingSha2Scramble`, `escapeString`,
+`quoteLiteral`, `valueToLiteral`, `bindParams`, `placeholderCount`.
+
+Apna driver jodna ho to `nova::Driver` ke 6 method bharna hi kaafi hai:
 
 ```cpp
 nova::Connection db;
@@ -958,3 +1073,17 @@ db.table("users").count();            // 10
   chalna, idempotent seeder, clear/clearResult — 95 checks
 - `examples/database_seed_example.cpp` — Faker + Factory + SeederRunner ka
   poora flow (nested call aur failing seeder ke saath)
+- `tests/Database/PostgresDriverTest.cpp` — DSN parsing (valid/invalid/defaults/
+  percent-encoding), `?` -> `$n` translation (literal/comment ke andar nahi),
+  startup message bytes, message framing, MD5 + SCRAM-SHA-256 (RFC 7677 vector),
+  RowDescription/DataRow parse (int/text/NULL), CommandComplete tag,
+  ErrorResponse, DriverFactory, band port par connect -> DbError, live smoke
+  test (NOVA_TEST_PG_DSN) — 68 checks
+- `tests/Database/MySqlDriverTest.cpp` — DSN parsing, length-encoded ints
+  (round trip), handshake v10 parse, OK/ERR/EOF packet parse,
+  mysql_native_password + caching_sha2_password scramble, escaping
+  (quote/backslash/NUL/newline/\Z), valueToLiteral (NULL/number/text),
+  bindParams + placeholderCount, DriverFactory, band port par connect ->
+  DbError, live smoke test (NOVA_TEST_MYSQL_DSN) — 99 checks
+- `examples/database_drivers_example.cpp` — DSN parsing + DriverFactory ke saath
+  Postgres/MySQL driver banana (server ke bina, band port par saaf error)
