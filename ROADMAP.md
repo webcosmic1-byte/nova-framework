@@ -3,6 +3,7 @@
 Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 ## Ho gaya
+- **Database Seeder + Factory** (`nova::Faker` — seedable fake data; `nova::Factory` — `define`/`state`/`sequence`/`override`, `make()`/`create()` + id; `nova::Seeder` + `nova::SeederRunner` — registration order me run, nested `call()`, `SeederError` me fail hue seeder ka naam) — `docs/database.md`
 - **Database ORM / Model** (`nova::Model` — table mapping, attribute bag, `save`/`find`/`all`/`where`/`remove`/`destroy`/`count`/`exists`, soft deletes + `restore`/`withTrashed`/`onlyTrashed`, relations `hasOne`/`hasMany`/`belongsTo`/`manyToMany`, eager loading `loadHasMany`/`loadHasOne`/`loadBelongsTo` + `groupBy` — ek query, N+1 nahi) — `docs/database.md`
 - **Database core** (SQLite driver, prepared statements, transactions, query log) — `docs/database.md`
 - **Database Schema builder + Migrations** (`Schema::create`/`table`/`drop`/`dropIfExists`/`hasTable`/`hasColumn`/`rename` + `Table` blueprint column types & modifiers, `toSql()` bina DB; `Migration` base + `Migrator` — `add`/`migrate`/`rollback`/`reset`/`status`, `migrations` version table with batch + `ran_at`, har migration apne transaction me) — `docs/database.md`
@@ -28,7 +29,7 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Game renderer + navmesh** (`Renderer` software 2D + 3D — line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, z-buffered flat 3D triangles, `RenderStats`, `RenderTarget` backend interface; `NavMesh` convex polygons + `build()` neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()`) — `docs/renderer.md`, `docs/navmesh.md`
 
 ## Aage
-- Database (Postgres/MySQL driver) + Seeder/Factory
+- Database (Postgres/MySQL driver)
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail
 - HTTP upgrade (streaming, SSE, multipart upload, middleware pipeline)

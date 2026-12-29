@@ -4,6 +4,46 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Database Seeder + Factory)
+
+- **Database**: naya `nova::Faker` (`include/nova/Database/Faker.hpp` +
+  `src/Database/Faker.cpp`) — seedable fake data, sab kuch `nova::Random`
+  (mt19937_64) se, `rand()` se nahi. `word`/`words`/`sentence`/`paragraph`,
+  `firstName`/`lastName`/`name`/`username`/`email`/`phone`/`digits`,
+  `integer(min, max)` (dono taraf, min > max ho to swap), `decimal(min, max,
+  precision)`, `boolean`/`chance`, `pick(vector)` (khaali list -> `DbError`),
+  `date(daysBack)`/`dateTime(daysBack)` (aaj se piche), `uuid()` (v4, usi
+  engine se isliye seed ke saath repeat hota hai). `Faker()` OS entropy se
+  seed, `Faker(seed)` / `seed(n)` deterministic. Word pools public:
+  `Faker::wordPool()`/`firstNames()`/`lastNames()`.
+- **Database**: naya `nova::Factory` (`Factory.hpp` + `Factory.cpp`) — ek table
+  ke fake rows ka blueprint. `define(column, Value | Generator)` (generator =
+  `std::function<Value(Faker&)>`, har row ke liye ek baar), `defineMany`,
+  `count(n)`, `make()`/`make(n)`/`makeOne()` (DB ke bina `vector<QueryRow>`),
+  `create(conn[, table])`/`createOne` (QueryBuilder insert + `lastInsertId` se
+  `id` bhar ke rows wapas), `override(column, value|generator)`, named
+  `state(name, overrides)` + `useState`, `sequence(column, start, step)`,
+  `key(column)` (default `id`), `clearOverrides()`, `reset()`, `columns()`,
+  `defines()`, `faker()`, `seed(n)`. Value ka order: define -> state ->
+  sequence -> override. Extra columns allowed (koi whitelist nahi — DB
+  validate karta hai). Seed se deterministic.
+- **Database**: naya `nova::Seeder` + `nova::SeederRunner` (`Seeder.hpp` +
+  `Seeder.cpp`) — `Seeder` = naam + `run(Connection&)` (lambda `onRun` se ya
+  subclass me `run()` override). `SeederRunner`: `add` (lambda / `Seeder`
+  value / `unique_ptr<Seeder>` / `addShared(shared_ptr<Seeder>)` / 2-arg
+  `(Connection&, SeederRunner&)` lambda), `connection(conn)`, `run()` +
+  `run(conn)` (registration order me sab), `run(name)` + `run(name, conn)`,
+  nested `call(name[, conn])` (loop pakadta hai), `list()`, `count()`, `has()`,
+  `indexOf()`, `ran()`, `failedName()`, `clear()`/`clearResult()`. Koi seeder
+  throw kare to `nova::SeederError` (jo `DbError` se aata hai) me seeder ka
+  naam hota hai (nested ho to sabse andar wale ka) aur uske baad ke seeders
+  nahi chalte. Laravel ki tarah koi version table nahi — seeder idempotent
+  rakhna hai.
+- Naye tests: `tests/Database/FactoryTest.cpp` (302 checks) aur
+  `tests/Database/SeederTest.cpp` (95 checks, `:memory:` sqlite par asli
+  seeding + `Schema::create`), example `examples/database_seed_example.cpp`,
+  docs `docs/database.md` section 15.
+
 ### Added (Database ORM / Model)
 
 - **Database**: naya `nova::Model` ORM layer (`include/nova/Database/Model.hpp`

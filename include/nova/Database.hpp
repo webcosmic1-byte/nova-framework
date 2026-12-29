@@ -30,14 +30,21 @@
 //      nova::Model             — ORM: table mapping, save/find/delete, soft deletes,
 //                                relations (hasOne/hasMany/belongsTo/manyToMany),
 //                                eager loading (loadHasMany/loadHasOne/loadBelongsTo)
+//      nova::Faker             — fake data helper (word/name/email/date/uuid), seedable
+//      nova::Factory           — ek table ke fake rows (define/state/sequence,
+//                                make()/create(), seed -> deterministic)
+//      nova::Seeder            — named seeder (lambda ya run() override)
+//      nova::SeederRunner      — register + run in order, nested call(), SeederError
 //
-//  Seeder/Factory aur Postgres/MySQL drivers aage ke rounds me aate hain.
+//  Postgres/MySQL drivers aage ke round me aate hain.
 // ============================================================
 
 #include <nova/Database/Connection.hpp>
 #include <nova/Database/ConnectionPool.hpp>
 #include <nova/Database/DbError.hpp>
 #include <nova/Database/Driver.hpp>
+#include <nova/Database/Factory.hpp>
+#include <nova/Database/Faker.hpp>
 #include <nova/Database/Migration.hpp>
 #include <nova/Database/Model.hpp>
 #include <nova/Database/PreparedStatement.hpp>
@@ -45,5 +52,6 @@
 #include <nova/Database/QueryLog.hpp>
 #include <nova/Database/ResultSet.hpp>
 #include <nova/Database/Schema.hpp>
+#include <nova/Database/Seeder.hpp>
 #include <nova/Database/SqliteDriver.hpp>
 #include <nova/Database/Value.hpp>

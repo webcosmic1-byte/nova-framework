@@ -783,14 +783,142 @@ nova::Model::loadBelongsTo(db, posts, "users", "user_id");             // parent
 - `groupBy(rows, column)` rows ko fk ke text value se group karta hai.
 - Parents khali ho ya koi fk NULL ho to query hi nahi chalti / us row ko chhod diya jata hai.
 
-## 15. Abhi kya nahi hai
+## 15. Seeder + Factory (fake data)
 
-- Seeder / Factory — next round
+Teen cheezein: `nova::Faker` (fake data), `nova::Factory` (ek table ke rows ka
+blueprint), `nova::Seeder` + `nova::SeederRunner` (DB ko shuruaati data se bharna).
+Sab `#include <nova/Database.hpp>` me aata hai.
+
+### 15.1 `nova::Faker`
+
+Seedable fake data — `nova::Random` (mt19937_64) se, `rand()` se nahi.
+
+```cpp
+nova::Faker f(42);                 // seed -> deterministic
+f.word();  f.words(3);  f.sentence(5);  f.paragraph(3);
+f.firstName();  f.lastName();  f.name();  f.username();
+f.email();      // "ram.verma123@example.com"
+f.phone();      // "+91-98xxxxxxx"
+f.digits(6);
+f.integer(18, 60);                // dono taraf included (min > max ho to swap)
+f.decimal(10.0, 20.0, 2);         // 2 decimal tak
+f.boolean();  f.chance(0.25);
+f.pick(vector);                   // khaali list -> DbError
+f.date(30);                       // "YYYY-MM-DD", aaj se 30 din piche tak
+f.dateTime(30);                   // "YYYY-MM-DD HH:MM:SS"
+f.uuid();                         // UUID v4 (usi engine se -> seed ke saath repeat)
+```
+
+- `Faker()` = OS entropy se seed; `Faker(seed)` ya `seed(n)` = deterministic.
+- `f.random()` se andar ka `nova::Random&` milta hai (nextInt/chance/choice...).
+- Word pools: `Faker::wordPool()`, `Faker::firstNames()`, `Faker::lastNames()`.
+
+### 15.2 `nova::Factory`
+
+```cpp
+nova::Factory users("users", 42);            // table + seed
+
+users.define("name",  [](nova::Faker& f) { return nova::Value(f.name()); })
+     .define("email", [](nova::Faker& f) { return nova::Value(f.email()); })
+     .define("age", 30)                      // static value
+     .count(3);
+
+auto rows  = users.make();                   // vector<QueryRow> — DB ke bina
+auto one   = users.makeOne();
+auto made  = users.create(db);               // INSERT + "id" bhar ke rows wapas
+auto row   = users.createOne(db);
+```
+
+- **define** — `Value` (har row me wahi) ya `Generator` = `std::function<Value(Faker&)>`
+  (har row ke liye ek baar chalta hai). `defineMany(QueryRow{{...}})` batch me.
+- **count(n)** — kitne rows; `make()` / `create()` isi ka use karte hain.
+  `make(n)` / `create` ek call ke liye count badal deta hai, member nahi.
+- **override(column, value | generator)** — sabse upar; `create()` ke baad bhi
+  dikhta hai. `clearOverrides()` se hatt jaata hai.
+- **state(name, overrides)** + **useState(name)** — named variant
+  (`"admin"`, `"banned"`...). `useState("")` = state hatao, unknown state par
+  `DbError`.
+- **sequence(column, start = 1, step = 1)** — row index ke hisaab se
+  `start + step * i`; har `make()` call me 0 se shuru. Naya column bhi bana deta hai.
+- Row me value ka order: **define -> active state -> sequence -> override**
+  (baad wala pehle wale ko replace karta hai, column ki position wahi rehti hai).
+- Extra columns allowed: koi whitelist nahi — jo column table me nahi hai wo
+  DB `DbError` dega (factory khud validate nahi karta).
+- `create(conn, "table")` se table ka naam per-call badal sakte ho;
+  `key("uuid")` se id wali column (default `"id"`). Row me pehle se `id` ho to
+  factory usko chhod deta hai.
+- `reset()` — definitions + states + overrides sab saaf; `clearOverrides()` —
+  sirf overrides/state/sequence.
+- `columns()`, `defines(col)`, `tableName()`, `keyName()`, `count()`,
+  `faker()`, `seed(n)`.
+
+### 15.3 `nova::Seeder` + `nova::SeederRunner`
+
+```cpp
+nova::SeederRunner seeders(db);              // connection optional
+
+seeders.add("roles", [](nova::Connection& db) {                 // lambda
+    db.table("roles").insert(nova::QueryRow{{"name", "admin"}});
+});
+seeders.add(std::make_unique<RoleSeeder>());                    // Seeder subclass
+seeders.addShared(sharedSeeder);                                // shared_ptr<Seeder>
+seeders.add("users", [](nova::Connection& db, nova::SeederRunner& self) {
+    self.call("roles", db);                                     // nested call
+});
+
+seeders.run();                    // registration order me sab (default conn)
+seeders.run(db);                  // sab, is connection par
+seeders.run("roles");             // sirf ek
+seeders.run("roles", db);         // ek, is connection par
+seeders.call("roles", db);        // seeder ke andar se nested
+seeders.list();  seeders.count();  seeders.has("roles");  seeders.indexOf("roles");
+seeders.ran();  seeders.failedName();  seeders.clearResult();  seeders.clear();
+```
+
+- `nova::Seeder` = naam + `run(Connection&)`: ya `Seeder("roles", lambda)` /
+  `onRun(fn)`, ya subclass bana ke `run()` override karo. Callback set nahi hai
+  to `run()` `SeederError` deta hai.
+- **Nested call**: `call(name, conn)` — loop (A -> B -> A) pakda jaata hai
+  aur `SeederError` aata hai.
+- **Error**: jo bhi throw kare (DB error ya aapka), runner usko
+  `nova::SeederError` me lapet deta hai (`error.seeder()` = seeder ka naam,
+  `what()` me asli message). Nested ho to sabse andar wale seeder ka naam
+  rehta hai. Uske baad ke seeders **nahi** chalte; `ran()` me sirf
+  safal wale hote hain.
+- Laravel ki tarah koi version table nahi — seeder ko idempotent rakho
+  (pehle `count() == 0` check, ya factory + naya table).
+- `SeederError` `nova::DbError` se aata hai, isliye `catch (const nova::DbError&)`
+  bhi pakad leta hai.
+
+### 15.4 Poore flow ka example
+
+```cpp
+nova::Connection db;  db.open(":memory:");
+nova::Schema::create(db, "users", [](nova::Table& t) {
+    t.increments();  t.string("name", 100);  t.string("email", 150);
+    t.integer("age").defaultTo(18);
+});
+
+nova::SeederRunner seeders(db);
+seeders.add("users", [](nova::Connection& conn) {
+    nova::Factory f("users", 42);
+    f.define("name",  [](nova::Faker& k) { return nova::Value(k.name()); })
+     .define("email", [](nova::Faker& k) { return nova::Value(k.email()); })
+     .define("age",   [](nova::Faker& k) { return nova::Value(k.integer(18, 60)); })
+     .count(10)
+     .create(conn);
+});
+seeders.run();                        // users table me 10 rows
+db.table("users").count();            // 10
+```
+
+## 16. Abhi kya nahi hai
+
 - PostgreSQL / MySQL driver (schema builder abhi SQLite dialect banata hai)
 - `Schema::table` me table-level PRIMARY KEY / FOREIGN KEY jodna (SQLite
   ALTER me hota hi nahi)
 
-## 16. Example aur tests
+## 17. Example aur tests
 
 - `examples/database_example.cpp` — connection, prepared statements, transactions
 - `examples/database_query_example.cpp` — QueryBuilder + ConnectionPool
@@ -798,6 +926,8 @@ nova::Model::loadBelongsTo(db, posts, "users", "user_id");             // parent
   rename/drop) + Migrator (migrate/rollback/reset/status, up() throw)
 - `examples/database_orm_example.cpp` — Model subclass, save/find/update, soft
   delete + restore, relations, eager loading (query count ke saath)
+- `examples/database_seed_example.cpp` — Faker, Factory (state/sequence/
+  create) aur SeederRunner (nested call, failing seeder)
 - `tests/Database/DatabaseTest.cpp` — connection, values, resultset, prepared
   statements, injection safety, file database, driver factory
 - `tests/Database/DatabaseTransactionTest.cpp` — transactions, savepoints, query log
@@ -817,3 +947,14 @@ nova::Model::loadBelongsTo(db, posts, "users", "user_id");             // parent
   withTrashed/onlyTrashed, custom primary key, identifier error
 - `tests/Database/RelationTest.cpp` — hasOne/hasMany/belongsTo/manyToMany,
   NULL fk, eager loading (QueryLog se `queryCount() == 1`), groupBy, hydrate
+- `tests/Database/FactoryTest.cpp` — `Faker` (seed determinism, word/sentence/
+  paragraph, name/email/phone, integer/decimal range, pick, date/dateTime,
+  uuid) + `Factory` (define static/generator, defineMany, count, make/make(n)/
+  makeOne, override, state/useState, sequence, reset, asli sqlite par
+  create/createOne + id, extra columns, error cases) — 302 checks
+- `tests/Database/SeederTest.cpp` — `Seeder`/`SeederRunner`: register (lambda/
+  subclass/shared_ptr), run() order, run(name), list/count/has/indexOf,
+  nested call() + loop detection, throw -> `SeederError` me naam, aage na
+  chalna, idempotent seeder, clear/clearResult — 95 checks
+- `examples/database_seed_example.cpp` — Faker + Factory + SeederRunner ka
+  poora flow (nested call aur failing seeder ke saath)

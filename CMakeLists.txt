@@ -191,6 +191,9 @@ add_library(nova
         src/Database/Schema.cpp
         src/Database/Migration.cpp
         src/Database/Model.cpp
+        src/Database/Faker.cpp
+        src/Database/Factory.cpp
+        src/Database/Seeder.cpp
         src/Time/Duration.cpp
         src/Time/Timer.cpp
         src/Time/Clock.cpp
