@@ -27,8 +27,11 @@
 //      nova::Schema            — Laravel jaisa schema builder (Table blueprint)
 //      nova::Migration         — migration base (name/up/down)
 //      nova::Migrator          — migrate/rollback/reset/status + version table
+//      nova::Model             — ORM: table mapping, save/find/delete, soft deletes,
+//                                relations (hasOne/hasMany/belongsTo/manyToMany),
+//                                eager loading (loadHasMany/loadHasOne/loadBelongsTo)
 //
-//  Seeder aur ORM aage ke rounds me aate hain.
+//  Seeder/Factory aur Postgres/MySQL drivers aage ke rounds me aate hain.
 // ============================================================
 
 #include <nova/Database/Connection.hpp>
@@ -36,6 +39,7 @@
 #include <nova/Database/DbError.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/Migration.hpp>
+#include <nova/Database/Model.hpp>
 #include <nova/Database/PreparedStatement.hpp>
 #include <nova/Database/QueryBuilder.hpp>
 #include <nova/Database/QueryLog.hpp>

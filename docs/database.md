@@ -1,4 +1,4 @@
-# Database (SQLite) — core, QueryBuilder, ConnectionPool, Schema builder, Migrations
+# Database (SQLite) — core, QueryBuilder, ConnectionPool, Schema builder, Migrations, ORM (Model)
 
 Nova ka database hissa: **connection + SQLite driver + prepared statements +
 transactions + query logging + QueryBuilder + ConnectionPool**. Migrations,
@@ -670,20 +670,134 @@ bana leta hai. `repositorySql()` wahi SQL deta hai.
 - Batch number: `lastBatch() + 1`. Sab rollback ho jaye to table khaali, isliye
   agla `migrate()` phir batch 1 se shuru hota hai.
 
-## 14. Abhi kya nahi hai
+## 14. ORM / Model (`nova::Model`)
+
+C++ me reflection nahi hai, isliye model **khud** apna table/key/columns batata hai —
+bas ek subclass banao aur zarurat ke `virtual` override karo:
+
+```cpp
+#include <nova/Database.hpp>
+
+class User : public nova::Model {
+public:
+    std::string table() const override { return "users"; }
+    bool softDeletes() const override { return true; }   // deleted_at
+};
+```
+
+| Override | Default | Kya karta hai |
+| --- | --- | --- |
+| `table()` | constructor me diya naam (warna khali) | table ka naam |
+| `primaryKey()` | `"id"` | primary key column |
+| `timestamps()` | `true` | save par `created_at` / `updated_at` auto bharo |
+| `softDeletes()` | `false` | `remove()` DELETE nahi, `deleted_at` set karta hai |
+
+### Attribute bag
+
+```cpp
+User u;
+u.set("name", "Ram").set("age", 30);   // set = dirty mark
+u.has("name");                        // true
+u.getString("name");                  // "Ram"
+u.getInt("age");                      // 30
+u.get("nope").isNull();               // true
+u.removeAttribute("age");
+u.attributes();                       // AttributeMap (std::map<std::string, Value>)
+u.fill({{"name", "Sita"}, {"age", 25}});   // bulk + clean (dirty nahi)
+u.toJson();                           // {"age":25,"name":"Sita"}
+u.isDirty();  u.isNew();              // dirty? / primary key nahi hai?
+```
+
+### save / find / all / where / remove
+
+```cpp
+u.save(db);                // naya -> INSERT (id lastInsertId se bharta hai)
+                           // purana -> UPDATE ... WHERE id = ?  (sirf dirty columns)
+u.find(db, 1);             // SELECT * FROM users WHERE id = 1 -> true/false (khud bhar jata hai)
+u.all(db);                 // vector<Model> (saari rows)
+u.where(db, "age", ">", 18).orderBy("name").get();   // QueryBuilder wapas milta hai
+u.fetch(u.where(db, "age", 30));                     // QueryBuilder -> vector<Model>
+u.fetchOne(u.where(db, "age", 30));                  // optional<Model>
+u.count(db);  u.exists(db);
+u.remove(db);              // hard delete (softDeletes() true ho to soft)
+u.destroy(db, 5);          // id se
+```
+
+- `timestamps()` true ho to INSERT par `created_at` + `updated_at`, UPDATE par `updated_at`
+  bhar jata hai (format `YYYY-MM-DD HH:MM:SS`, UTC).
+- UPDATE me sirf dirty columns jaate hain; dirty kuch nahi to saare non-pk columns.
+- `query(conn)` / `where(...)` se milne wala `QueryBuilder` wahi purana builder hai —
+  `orderBy`/`limit`/`join`/`toSql()` sab chalta hai.
+- Table/column naam whitelist se check hote hain (sirf `[A-Za-z0-9_]`), warna `DbError`.
+
+### Soft deletes
+
+```cpp
+User u;  u.find(db, 1);
+u.remove(db);            // UPDATE users SET deleted_at = '...' WHERE id = 1
+u.trashed();             // true
+u.restore(db);           // deleted_at = NULL
+u.count(db);             // default scope: deleted_at IS NULL
+
+u.withTrashed();         // sab rows (deleted bhi)
+u.onlyTrashed();         // sirf deleted rows
+u.withoutTrashed();      // wapas default scope
+```
+
+Scope model object par lagta hai — `query()`, `all()`, `count()`, `exists()`, `find()`
+sab usi scope ka use karte hain. `softDeletes()` false wale model par `deleted_at` filter
+nahi lagta.
+
+### Relations (explicit — koi reflection nahi)
+
+```cpp
+User user;  user.find(db, 1);
+
+user.hasMany(db, "posts", "user_id");        // vector<Model>
+user.hasOne(db, "profiles", "user_id");      // optional<Model>
+post.belongsTo(db, "users", "user_id");      // optional<Model>  (fk is model par)
+user.manyToMany(db, "roles", "role_user", "user_id", "role_id");
+```
+
+- `hasMany(conn, relatedTable, foreignKey, localKey = "")` — related table me `foreignKey`
+  ka value is model ke `localKey` (default: is model ka primary key) se match hota hai.
+- `belongsTo(conn, relatedTable, foreignKey, ownerKey = "id")` — fk is model par hota hai;
+  NULL fk -> `std::nullopt`.
+- `manyToMany` pivot table se `INNER JOIN` karke related rows deta hai
+  (`pivotForeignKey` = is model ki id, `pivotRelatedKey` = related table ki id).
+
+### Eager loading — N parents, EK query
+
+```cpp
+std::vector<Model> users = user.all(db);
+
+auto posts = nova::Model::loadHasMany(db, users, "posts", "user_id");   // WHERE user_id IN (...)
+auto byUser = nova::Model::groupBy(posts, "user_id");                  // map<string, vector<Model>>
+
+nova::Model::loadHasOne(db, users, "profiles", "user_id");             // same shape
+nova::Model::loadBelongsTo(db, posts, "users", "user_id");             // parent rows, ek query
+```
+
+- Ek call = **ek** query, chahe parents 3 ho ya 300 (N+1 nahi). `QueryLog` se check kar sakte ho:
+  `db.clearLog(); nova::Model::loadHasMany(...); db.queryCount() == 1`.
+- `groupBy(rows, column)` rows ko fk ke text value se group karta hai.
+- Parents khali ho ya koi fk NULL ho to query hi nahi chalti / us row ko chhod diya jata hai.
+
+## 15. Abhi kya nahi hai
 
 - Seeder / Factory — next round
-- ORM (models) — next round
 - PostgreSQL / MySQL driver (schema builder abhi SQLite dialect banata hai)
 - `Schema::table` me table-level PRIMARY KEY / FOREIGN KEY jodna (SQLite
   ALTER me hota hi nahi)
 
-## 15. Example aur tests
+## 16. Example aur tests
 
 - `examples/database_example.cpp` — connection, prepared statements, transactions
 - `examples/database_query_example.cpp` — QueryBuilder + ConnectionPool
 - `examples/database_migration_example.cpp` — Schema builder (create/alter/
   rename/drop) + Migrator (migrate/rollback/reset/status, up() throw)
+- `examples/database_orm_example.cpp` — Model subclass, save/find/update, soft
+  delete + restore, relations, eager loading (query count ke saath)
 - `tests/Database/DatabaseTest.cpp` — connection, values, resultset, prepared
   statements, injection safety, file database, driver factory
 - `tests/Database/DatabaseTransactionTest.cpp` — transactions, savepoints, query log
@@ -697,3 +811,9 @@ bana leta hai. `repositorySql()` wahi SQL deta hai.
 - `tests/Database/MigrationTest.cpp` — migrate/rollback/reset/status,
   batches, version table, khaali batch no-op, up()/down() throw, apni
   `Migration` class, apna table naam, file database par persistence
+- `tests/Database/ModelTest.cpp` — Model metadata, attribute bag (set/get/fill/
+  toJson/isDirty/isNew), INSERT + lastInsertId, find, dirty-only UPDATE,
+  all/where/fetch/count/exists, hard remove + destroy, soft delete + restore +
+  withTrashed/onlyTrashed, custom primary key, identifier error
+- `tests/Database/RelationTest.cpp` — hasOne/hasMany/belongsTo/manyToMany,
+  NULL fk, eager loading (QueryLog se `queryCount() == 1`), groupBy, hydrate

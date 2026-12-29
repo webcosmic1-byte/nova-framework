@@ -4,6 +4,29 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Database ORM / Model)
+
+- **Database**: naya `nova::Model` ORM layer (`include/nova/Database/Model.hpp`
+  + `src/Database/Model.cpp`) — C++ me reflection nahi, isliye model subclass
+  `table()` / `primaryKey()` (default `id`) / `timestamps()` / `softDeletes()`
+  override karta hai. Attribute bag: `set`, `get`/`getString`/`getInt`, `has`,
+  `removeAttribute`, `attributes()`, `fill`, `toJson`, `isDirty`, `isNew`,
+  `markClean`, `id()`. Persistence (`Connection&` ke saath): `save()` (naya ->
+  INSERT, id `lastInsertId` se; purana -> UPDATE sirf dirty columns par,
+  `timestamps()` true ho to `created_at`/`updated_at` auto), `find(conn, id)`,
+  `all`, `where`/`query` (wahi `QueryBuilder`), `fetch`/`fetchOne`, `remove`,
+  `destroy`, `count`, `exists`. Soft deletes: `softDeletes()` true ho to
+  `remove()`/`destroy()` `deleted_at` set karte hain, `restore()`, `trashed()`,
+  aur scopes `withTrashed()`/`onlyTrashed()`/`withoutTrashed()` (default scope
+  `deleted_at IS NULL`). Relations explicit: `hasOne`, `hasMany`, `belongsTo`,
+  `manyToMany` (pivot join). Eager loading — N parents ke liye EK query:
+  `Model::loadHasMany`, `Model::loadHasOne`, `Model::loadBelongsTo`,
+  `Model::groupBy`, `Model::hydrate`. Table/column naam whitelist se check hote
+  hain (warna `DbError`). Naye tests `tests/Database/ModelTest.cpp` (122 checks)
+  aur `tests/Database/RelationTest.cpp` (54 checks, QueryLog se
+  `queryCount() == 1`), example `examples/database_orm_example.cpp`,
+  docs `docs/database.md` section 14.
+
 ### Added (Database Schema builder + Migrations)
 
 - **Database**: naya `nova::Schema` schema builder (Laravel jaisa) —

@@ -190,6 +190,7 @@ add_library(nova
         src/Database/ConnectionPool.cpp
         src/Database/Schema.cpp
         src/Database/Migration.cpp
+        src/Database/Model.cpp
         src/Time/Duration.cpp
         src/Time/Timer.cpp
         src/Time/Clock.cpp
