@@ -117,6 +117,7 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 |---|---|---|
 | `database_example.cpp` | Database core: `Connection` + SQLite (`:memory:`), `exec`/`query`, `?` binding (injection safe), prepared statement reuse, transactions + savepoint, query log + callback | `./build/example_database_example` |
 | `database_query_example.cpp` | `nova::QueryBuilder`: `toSql()`/`bindings()` bina DB, `table`/`select`/`where`/`whereIn`/`whereRaw`/`join`/`groupBy`/`having`/`orderBy`/`limit`, `insert`/`insertRows`/`update`/`remove`/`count`/`exists`, injection-safe values; `nova::ConnectionPool`: RAII `PooledConnection`, reuse, reconnect, `closeAll` | `./build/example_database_query_example` |
+| `database_migration_example.cpp` | `nova::Schema` schema builder (`create`/`table` alter/`rename`/`dropIfExists`, `Table` column types + modifiers, `toSql()` bina DB) aur `nova::Migrator` (`add`, `migrate`, `rollback`, `reset`, `status`, version table, `up()` throw -> rollback + record nahi) | `./build/example_database_migration_example` |
 
 ## Try karo
 

@@ -4,6 +4,37 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Database Schema builder + Migrations)
+
+- **Database**: naya `nova::Schema` schema builder (Laravel jaisa) —
+  `Schema::create(conn, "users", [](nova::Table& t) { ... })`,
+  `Schema::table` (ALTER), `Schema::drop`, `Schema::dropIfExists`,
+  `Schema::hasTable`, `Schema::hasColumn`, `Schema::rename`, `Schema::tables`,
+  `Schema::columns`, `Schema::literal`, `Schema::validateIdentifier`.
+  `nova::Table` blueprint: `increments`/`id`, `integer`, `bigInteger`,
+  `string(name, length)`, `text`, `boolean`, `floatType`, `doubleType`,
+  `decimal(name, precision, scale)`, `timestamp`, `datetime`, `json`, `blob`,
+  `raw(name, type)`; modifiers `nullable`, `notNull`, `defaultTo`,
+  `unique`, `primary`, `index`, `autoIncrement`, `references(...)->on(...)`,
+  `onDelete`; table-level `primary({...})`, `unique({...})`, `index({...})`,
+  `foreign(col, table, refCol)`, `ifNotExists`. SQL bina chalaye:
+  `toSql()`, `createSql()`, `statements()`, `indexStatements()`.
+  SQLite ALTER ke supported kaam: add column, rename column, drop column
+  (SQLite >= 3.35), `CREATE [UNIQUE] INDEX`; unsupported (PK/FK/increments
+  alter me) par clear `nova::DbError`. Identifier whitelist se check hote hain.
+  Naya `nova::Migration` base (`name`/`up`/`down`) + `nova::CallbackMigration`
+  + `nova::Migrator`: `add(name, up, down)` / `add(unique_ptr<Migration>)`,
+  `migrate()` (pending sab, naya batch, registration order),
+  `rollback()` (aakhri batch reverse order, khaali batch no-op), `reset()`,
+  `status()`, `appliedNames()`/`pendingNames()`, `appliedCount()`/
+  `pendingCount()`, `isApplied`, `lastBatch()`/`batchCount()`,
+  `ensureRepository()`/`repositorySql()`. Version table `migrations`
+  (migration/batch/ran_at) khud ban jaati hai. Har `up()`/`down()` + uska
+  record ek transaction me — throw hone par rollback aur record nahi.
+  Naye `tests/Database/SchemaBuilderTest.cpp` + `tests/Database/MigrationTest.cpp`,
+  `examples/database_migration_example.cpp`, `docs/database.md` me naye
+  sections (12. Schema builder, 13. Migrations).
+
 ### Added (Database QueryBuilder + ConnectionPool)
 
 - **Database**: naya `nova::QueryBuilder` (Laravel jaisa SQL builder) —

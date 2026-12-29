@@ -1,4 +1,4 @@
-# Database (SQLite) — core, QueryBuilder, ConnectionPool
+# Database (SQLite) — core, QueryBuilder, ConnectionPool, Schema builder, Migrations
 
 Nova ka database hissa: **connection + SQLite driver + prepared statements +
 transactions + query logging + QueryBuilder + ConnectionPool**. Migrations,
@@ -462,16 +462,228 @@ auto conn = pool.acquire();
 conn->table("users").where("age", ">=", 18).count();
 ```
 
-## 12. Abhi kya nahi hai
+## 12. Schema builder (`nova::Schema`)
 
-- Migrations, Seeder / Factory — next round
+Laravel ke `Schema` + `Blueprint` jaisa — SQL khud banata hai aur wahi
+`Connection::exec` se chalata hai.
+
+```cpp
+#include <nova/Database.hpp>
+
+nova::Connection db;
+db.open(":memory:");
+
+nova::Schema::create(db, "users", [](nova::Table& t) {
+    t.increments();                                  // id INTEGER PRIMARY KEY AUTOINCREMENT
+    t.string("name", 100).nullable(false);
+    t.string("email").unique();
+    t.integer("age").defaultTo(18);
+    t.boolean("active").defaultTo(true);
+    t.decimal("balance", 10, 2).defaultTo(0.0);
+    t.text("bio").nullable();
+    t.json("meta").nullable();
+    t.blob("avatar").nullable();
+    t.timestamp("created_at").nullable();
+    t.integer("team_id").nullable();
+    t.foreign("team_id", "teams");                   // FOREIGN KEY ("team_id") REFERENCES "teams" ("id")
+});
+```
+
+### Column types
+
+| method | SQL type |
+| --- | --- |
+| `increments(name = "id")` / `id()` | `INTEGER PRIMARY KEY AUTOINCREMENT` |
+| `integer(name)` | `INTEGER` |
+| `bigInteger(name)` | `BIGINT` |
+| `string(name, length = 255)` | `VARCHAR(length)` |
+| `text(name)` | `TEXT` |
+| `boolean(name)` | `BOOLEAN` |
+| `floatType(name)` | `FLOAT` (`float` C++ keyword hai) |
+| `doubleType(name)` | `DOUBLE` (`double` C++ keyword hai) |
+| `decimal(name, precision = 10, scale = 2)` | `DECIMAL(p, s)` |
+| `timestamp(name)` / `datetime(name)` | `TIMESTAMP` / `DATETIME` |
+| `json(name)` | `JSON` |
+| `blob(name)` | `BLOB` |
+| `raw(name, "VARCHAR(5)")` | jo aap likho |
+
+### Modifiers (chain me)
+
+`nullable(bool = true)` (default se hi nullable hai), `notNull()`,
+`defaultTo(value)` (alias `defaultValue`), `unique()`, `primary()`,
+`index()`, `autoIncrement()`, `references(table, column = "id")`,
+`on(column)` (referenced column badlo), `onDelete("cascade" | "set null" |
+"restrict")`.
+
+```cpp
+t.integer("team_id").nullable().references("teams").on("id").onDelete("set null");
+```
+
+### Table-level
+
+`primary({cols})`, `unique({cols})`, `index({cols})`, `foreign(col, refTable,
+refColumn = "id")`, `ifNotExists()`. Table-level `unique` / `index` alag
+`CREATE [UNIQUE] INDEX` statement banate hain (naam:
+`table_col1_col2_unique` / `_index`).
+
+### SQL bina chalaye
+
+```cpp
+nova::Table t("notes");
+t.increments();
+t.string("body");
+t.boolean("pinned").defaultTo(false);
+t.toSql();        // "CREATE TABLE \"notes\" (...)" — koi DB nahi chahiye
+t.createSql();    // sirf CREATE TABLE wala statement
+t.statements();   // create/alter + index statements ka vector
+```
+
+### Static API
+
+| method | kya karta hai |
+| --- | --- |
+| `Schema::create(conn, "users", fn)` | `CREATE TABLE` (+ index statements) |
+| `Schema::table(conn, "users", fn)` | `ALTER TABLE` — column add / rename / drop + index |
+| `Schema::drop(conn, "users")` | `DROP TABLE` (na mile to `DbError`) |
+| `Schema::dropIfExists(conn, "users")` | `DROP TABLE IF EXISTS` |
+| `Schema::hasTable(conn, "users")` | bool (`sqlite_master` se) |
+| `Schema::hasColumn(conn, "users", "age")` | bool (`PRAGMA table_info`) |
+| `Schema::rename(conn, "users", "people")` | `ALTER TABLE ... RENAME TO` |
+| `Schema::tables(conn)` / `Schema::columns(conn, "users")` | naam ki list |
+| `Schema::literal(value)` | `42`, `3.5`, `'Ram'` (quote escape), `NULL` |
+| `Schema::validateIdentifier(name, "what")` | galat naam par `DbError` |
+
+### ALTER — SQLite kya karta hai
+
+Supported (`Schema::table`):
+
+- `ADD COLUMN` — `nullable()` ya `defaultTo()` ke saath; NOT NULL bina default
+  par `DbError` (SQLite khud bhi mana karta hai)
+- `RENAME COLUMN` — `t.renameColumn("old", "new")`
+- `DROP COLUMN` — `t.dropColumn("old")` (SQLite >= 3.35; is repo me 3.38)
+- `index()` / `unique()` — alag `CREATE [UNIQUE] INDEX` se (SQLite
+  `ADD COLUMN ... UNIQUE` nahi leta, isliye `unique()` column constraint nahi
+  balki index banta hai)
+
+Supported nahi (clear `nova::DbError`):
+
+- `ALTER` me `increments()` / `primary()` / `autoIncrement()` column
+- `ALTER` me table-level `primary({...})` ya `foreign(...)` jodna
+- (jo table rebuild maangta hai wo ye builder nahi karta — uske liye naya
+  table banao, data copy karo, purana drop karo; migration me likhna aasan hai)
+
+### Identifier safety
+
+Table/column/foreign naam pehle check hote hain — sirf `[A-Za-z_][A-Za-z0-9_]*`,
+max 64 char. `"users; DROP TABLE x"` jaisa naam `nova::DbError` deta hai.
+Values kabhi SQL me nahi jaati (defaults literal ban kar jaate hain aur
+quote escape hote hain).
+
+## 13. Migrations (`nova::Migration` + `nova::Migrator`)
+
+```cpp
+nova::Migrator m(db);                 // version table "migrations" (auto ban jaata hai)
+
+m.add("001_create_users",
+      [](nova::Connection& c) {
+          nova::Schema::create(c, "users", [](nova::Table& t) {
+              t.increments();
+              t.string("name", 100);
+              t.string("email").unique();
+          });
+      },
+      [](nova::Connection& c) { nova::Schema::dropIfExists(c, "users"); });
+
+m.add("002_add_age_to_users",
+      [](nova::Connection& c) {
+          nova::Schema::table(c, "users", [](nova::Table& t) { t.integer("age").defaultTo(0); });
+      },
+      [](nova::Connection& c) {
+          nova::Schema::table(c, "users", [](nova::Table& t) { t.dropColumn("age"); });
+      });
+
+m.migrate();      // -> 2 (pending sab, ek naya batch)
+m.migrate();      // -> 0 (kuch pending nahi)
+m.status();       // [{name, applied, batch, ranAt}, ...]
+m.rollback();     // -> 2 (aakhri batch ka down(), reverse order)
+m.reset();        // -> 2 (sab batch rollback)
+```
+
+Apni class bhi de sakte ho (`nova::Migration` base):
+
+```cpp
+class CreateLogs : public nova::Migration {
+public:
+    std::string name() const override { return "003_create_logs"; }
+    void up(nova::Connection& c) override {
+        nova::Schema::create(c, "logs", [](nova::Table& t) { t.increments(); t.text("line"); });
+    }
+    void down(nova::Connection& c) override { nova::Schema::dropIfExists(c, "logs"); }
+};
+
+m.add(std::make_unique<CreateLogs>());
+```
+
+### Version table
+
+`migrations` (naam badalna ho to `nova::Migrator m(db, "my_migrations")`):
+
+```sql
+CREATE TABLE IF NOT EXISTS "migrations" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "migration" TEXT NOT NULL UNIQUE,
+  "batch" INTEGER NOT NULL,
+  "ran_at" TEXT NOT NULL)          -- SQLite datetime('now'), UTC
+```
+
+`ensureRepository()` se manually bhi bana sakte ho; `migrate()` pehle khud
+bana leta hai. `repositorySql()` wahi SQL deta hai.
+
+### API
+
+| method | kya karta hai |
+| --- | --- |
+| `add(name, upFn, downFn = nullptr)` | lambda migration; wahi naam dobara -> `DbError` |
+| `add(std::unique_ptr<Migration>)` | apni class; null / khaali naam -> `DbError` |
+| `migrate()` | pending sab, registration order me, ek naya batch; kitne chale wo return |
+| `rollback()` | aakhri batch ka `down()` reverse order me; khaali batch -> 0 (no-op) |
+| `reset()` | sab batches rollback; total return |
+| `status()` | registered migrations ka `{name, applied, batch, ranAt}` (order = registration) |
+| `appliedNames()` / `pendingNames()` | naam ki list (applied = version table ka order) |
+| `appliedCount()` / `pendingCount()` | ginti |
+| `isApplied(name)` | bool |
+| `lastBatch()` / `batchCount()` | aakhri batch number / kitne batches |
+| `registered()` / `registeredCount()` | register ki hui migrations |
+| `tableName()` / `repositorySql()` / `ensureRepository()` | version table |
+
+### Transaction aur failure
+
+- Har `up()` **aur** uska version-table record ek hi transaction me jaate hain
+  (SQLite me DDL bhi transactional hai). `up()` throw kare to `rollback()` +
+  wahi exception aage — na table bana, na version table me row.
+- Usi tarah `down()` throw kare to rollback + exception; migration applied hi
+  rehti hai (dobara rollback try kar sakte ho).
+- `migrate()` beech me fail hua to usse pehle wali migrations applied rehti
+  hain, uske baad wali nahi chalti — dobara `migrate()` karne par wahi se
+  aage badhta hai.
+- `down` diye bina register ki migration ka `rollback()` `DbError` deta hai.
+- Batch number: `lastBatch() + 1`. Sab rollback ho jaye to table khaali, isliye
+  agla `migrate()` phir batch 1 se shuru hota hai.
+
+## 14. Abhi kya nahi hai
+
+- Seeder / Factory — next round
 - ORM (models) — next round
-- PostgreSQL / MySQL driver
+- PostgreSQL / MySQL driver (schema builder abhi SQLite dialect banata hai)
+- `Schema::table` me table-level PRIMARY KEY / FOREIGN KEY jodna (SQLite
+  ALTER me hota hi nahi)
 
-## 13. Example aur tests
+## 15. Example aur tests
 
 - `examples/database_example.cpp` — connection, prepared statements, transactions
 - `examples/database_query_example.cpp` — QueryBuilder + ConnectionPool
+- `examples/database_migration_example.cpp` — Schema builder (create/alter/
+  rename/drop) + Migrator (migrate/rollback/reset/status, up() throw)
 - `tests/Database/DatabaseTest.cpp` — connection, values, resultset, prepared
   statements, injection safety, file database, driver factory
 - `tests/Database/DatabaseTransactionTest.cpp` — transactions, savepoints, query log
@@ -479,3 +691,9 @@ conn->table("users").where("age", ">=", 18).count();
   injection, select/insert/update/delete/count/exists, joins, groupBy/having
 - `tests/Database/ConnectionPoolTest.cpp` — acquire/release, max size, reconnect,
   closeAll, RAII handle, pool + QueryBuilder
+- `tests/Database/SchemaBuilderTest.cpp` — SQL generation (column types,
+  modifiers, table-level constraints, literals), create/alter/drop/rename/
+  hasTable/hasColumn, identifier errors, alter ke unsupported cases
+- `tests/Database/MigrationTest.cpp` — migrate/rollback/reset/status,
+  batches, version table, khaali batch no-op, up()/down() throw, apni
+  `Migration` class, apna table naam, file database par persistence

@@ -4,6 +4,7 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 ## Ho gaya
 - **Database core** (SQLite driver, prepared statements, transactions, query log) — `docs/database.md`
+- **Database Schema builder + Migrations** (`Schema::create`/`table`/`drop`/`dropIfExists`/`hasTable`/`hasColumn`/`rename` + `Table` blueprint column types & modifiers, `toSql()` bina DB; `Migration` base + `Migrator` — `add`/`migrate`/`rollback`/`reset`/`status`, `migrations` version table with batch + `ran_at`, har migration apne transaction me) — `docs/database.md`
 - **Database QueryBuilder + ConnectionPool** (Laravel jaisa builder — `?` bindings only, `toSql()`/`bindings()`, insert/update/delete/count/exists; pool with RAII `PooledConnection`, lazy open, reconnect, `closeAll`) — `docs/database.md`
 - Core: Json, String, Math, Date, Uuid, Version, Log, Array, Map, Config, Regex, Test
 - File, Http (server/client/router/websocket/TLS), Api layer, View
@@ -26,7 +27,7 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Game renderer + navmesh** (`Renderer` software 2D + 3D — line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, z-buffered flat 3D triangles, `RenderStats`, `RenderTarget` backend interface; `NavMesh` convex polygons + `build()` neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()`) — `docs/renderer.md`, `docs/navmesh.md`
 
 ## Aage
-- Database (Postgres/MySQL driver) + Migrations + Seeder/Factory + ORM
+- Database (Postgres/MySQL driver) + Seeder/Factory + ORM
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail
 - HTTP upgrade (streaming, SSE, multipart upload, middleware pipeline)
