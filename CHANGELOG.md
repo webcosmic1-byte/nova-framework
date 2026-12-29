@@ -4,6 +4,31 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Database Dialect + TLS/cloud connections)
+
+- **Database**: naya `nova::Dialect` (`include/nova/Database/Dialect.hpp` +
+  `src/Database/Dialect.cpp`) — Schema builder aur Migrator ab **connection ke
+  driver ke hisaab se** SQL banate hain (sqlite / postgres / mysql). Per-dialect:
+  column type names, autoincrement syntax (`AUTOINCREMENT` / `BIGSERIAL` /
+  `AUTO_INCREMENT`), `currentTimestamp()` (`datetime('now')` /
+  `CURRENT_TIMESTAMP` / `NOW()`), `quoteIdentifier` (`"x"` vs backtick),
+  catalog queries (`sqlite_master` + `pragma_table_info` vs `information_schema`
+  with `current_schema()` / `DATABASE()`), aur capability flags
+  (`supportsIndexIfNotExists`, `supportsAddAutoIncrement`, ...). `conn.dialect()`
+  se milta hai; `Schema::createStatements` / `alterStatements` aur
+  `Migrator::repositorySql` / `recordSql` bina DB test ho sakte hain.
+- **Database**: Postgres/MySQL drivers me **TLS (sslmode)** aur timeouts —
+  cloud DB (Neon, Render, RDS, Supabase) ab chalte hain. Postgres
+  `sslmode=disable|allow|prefer|require|verify-ca|verify-full` (default prefer),
+  MySQL `ssl-mode=DISABLED|PREFERRED|REQUIRED|VERIFY_CA|VERIFY_IDENTITY` (ya
+  `ssl=1/0`). Postgres `SSLRequest` (code 80877103) -> `S` par TLS handshake,
+  MySQL `CLIENT_SSL` + 32-byte `SSLRequest` packet. OpenSSL (`NOVA_HAS_TLS`,
+  wahi guard jo HTTPS me hai): `require` = encrypt only, `verify-ca` = chain,
+  `verify-full` = chain + hostname, SNI + system CA store. TLS-off build me
+  `sslmode=require` saaf `DbError` deta hai. Naye DSN params: `connect_timeout`
+  (default 10s), `read_timeout`, `write_timeout`. `nova::tlsAvailable()`,
+  `parsePgSslMode` / `parseMySqlSslMode` / `parseTimeouts` public hain.
+
 ### Added (Database Seeder + Factory)
 
 ### Added (Database Postgres + MySQL drivers)

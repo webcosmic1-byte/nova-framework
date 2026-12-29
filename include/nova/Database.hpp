@@ -23,6 +23,7 @@
 //      nova::PostgresDriver    — PostgreSQL driver (wire protocol v3, TCP socket)
 //      nova::MySqlDriver       — MySQL driver (client/server protocol, TCP socket)
 //      nova::DriverFactory     — naam se driver
+//      nova::Dialect           — SQL dialect (sqlite/postgres/mysql) ka SQL
 //      nova::DbError           — error (sqlite code ke saath)
 //      nova::QueryBuilder      — Laravel jaisa SQL builder (? binding only)
 //      nova::ConnectionPool    — connections ka pool (RAII PooledConnection)
@@ -46,6 +47,7 @@
 #include <nova/Database/Connection.hpp>
 #include <nova/Database/ConnectionPool.hpp>
 #include <nova/Database/DbError.hpp>
+#include <nova/Database/Dialect.hpp>
 #include <nova/Database/Dsn.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/Factory.hpp>

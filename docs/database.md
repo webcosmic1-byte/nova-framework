@@ -331,11 +331,9 @@ Seedha **client/server protocol** TCP socket par — koi libmysqlclient nahi.
 
 ### Jo support NAHI hai
 
-- **TLS / SSL**: koi bhi encryption nahi — Postgres (`sslmode`) aur MySQL
-  (`CLIENT_SSL`) dono plaintext TCP par chalte hain. Password network par
-  plaintext ja sakta hai (MD5 / SHA-based handshake ke andar), isliye
-  localhost ya trusted network par hi use karo. `sslmode=require` jaisa param
-  bhejne par bhi driver TLS shuru nahi karta.
+- **TLS**: haan, support hai (neeche section 17) — par sirf tab jab build me
+  OpenSSL ho (`NOVA_ENABLE_TLS=ON`, default auto-detect). TLS-off build me
+  `sslmode=require` / `ssl-mode=REQUIRED` saaf `DbError` deta hai.
 - **libpq / libmysqlclient**: koi external client library nahi — sirf repo ka
   apna socket code (`nova::SocketStream`, POSIX + Winsock, `NOMINMAX`).
 - **Binary protocol / binary values** (Postgres binary format, MySQL
@@ -1027,13 +1025,98 @@ seeders.run();                        // users table me 10 rows
 db.table("users").count();            // 10
 ```
 
-## 16. Abhi kya nahi hai
+## 16. Dialect — ek schema, teen DB
 
-- PostgreSQL / MySQL driver (schema builder abhi SQLite dialect banata hai)
-- `Schema::table` me table-level PRIMARY KEY / FOREIGN KEY jodna (SQLite
-  ALTER me hota hi nahi)
+Schema builder aur Migrator SQL **connection ke driver ke hisaab se** banate hain
+— user ko kuch extra set nahi karna padta, jo driver use ho raha hai (`sqlite` /
+`postgres` / `mysql`) usi ka dialect apne aap lag jaata hai.
 
-## 17. Example aur tests
+```cpp
+nova::Connection db;
+db.openPostgres(dsn);
+nova::Schema::create(db, "users", [](nova::Table& t) {
+    t.increments("id");        // sqlite: INTEGER PRIMARY KEY AUTOINCREMENT
+    t.string("email", 190);    //         postgres: BIGSERIAL PRIMARY KEY, VARCHAR(190)
+    t.boolean("active");       //         mysql: BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+});
+db.dialect().name();           // "postgres"
+```
+
+| Cheez | sqlite | postgres | mysql |
+|---|---|---|---|
+| `increments("id")` | `INTEGER PRIMARY KEY AUTOINCREMENT` | `BIGSERIAL PRIMARY KEY` | `BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY` |
+| `string(n)` | `VARCHAR(n)` | `VARCHAR(n)` | `VARCHAR(n)` |
+| `text` | `TEXT` | `TEXT` | `TEXT` |
+| `boolean` | `BOOLEAN` | `BOOLEAN` | `TINYINT(1)` |
+| `json` | `JSON` | `JSONB` | `JSON` |
+| `blob` | `BLOB` | `BYTEA` | `LONGBLOB` |
+| timestamp | `datetime('now')` | `CURRENT_TIMESTAMP` | `NOW()` |
+| identifier quote | `"x"` | `"x"` | `` `x` `` |
+| `CREATE INDEX IF NOT EXISTS` | haan | haan | nahi (plain `CREATE INDEX`) |
+
+Catalog queries bhi dialect ke hain: `hasTable` / `hasColumn` / `tables` —
+SQLite me `sqlite_master` + `pragma_table_info(?)`, Postgres/MySQL me
+`information_schema.tables` / `information_schema.columns`
+(`current_schema()` / `DATABASE()`). `Migrator` ka `migrations` table aur
+`ran_at` timestamp bhi dialect se bante hain.
+
+Jo alter SQLite me nahi hota (jaise `ALTER TABLE ... ADD COLUMN ... PRIMARY KEY`
+ya autoincrement column), wahan `DbError` me dialect ka naam aata hai.
+
+`nova::Dialect::forDriver("postgres")` public hai (aliases `postgresql` / `pg`),
+`conn.dialect()` se milta hai; `typeName`, `quoteIdentifier`,
+`currentTimestamp`, `hasTableSql` / `hasColumnSql` / `tableListSql`, aur
+capability flags (`supportsIndexIfNotExists`, `supportsAddAutoIncrement`, ...)
+sab usi par hain — bina DB test ho sakte hain.
+
+## 17. TLS aur cloud DB (Neon, Render, RDS, Supabase...)
+
+Cloud Postgres/MySQL TLS maangte hain (Neon ka DSN: `...?sslmode=require`).
+Driver ab **sslmode** support karta hai — TLS OpenSSL se hota hai aur wahi
+`NOVA_HAS_TLS` guard hai jo HTTPS me hai (`NOVA_ENABLE_TLS=ON`, default
+auto-detect; OpenSSL na mile to TLS off).
+
+```cpp
+nova::Connection db;
+db.openPostgres("postgres://user:pass@ep-xxx.aws.neon.tech:5432/app?sslmode=require");
+db.openMySql("mysql://user:pass@host:3306/app?ssl-mode=REQUIRED");
+```
+
+| DSN param | Values | Default |
+|---|---|---|
+| `sslmode` (postgres) | `disable` `allow` `prefer` `require` `verify-ca` `verify-full` | `prefer` |
+| `ssl-mode` (mysql) | `DISABLED` `PREFERRED` `REQUIRED` `VERIFY_CA` `VERIFY_IDENTITY` (ya `ssl=1/0`) | `PREFERRED` |
+| `connect_timeout` | seconds | 10 |
+| `read_timeout` / `write_timeout` | seconds (0 = koi timeout nahi) | 0 |
+
+- **Postgres**: TCP connect ke baad `SSLRequest` (8 bytes, code 80877103) bhejta
+  hai; server `S` bole to TLS handshake phir normal startup, `N` bole to
+  `allow`/`prefer` me plaintext, `require`/`verify-*` me `DbError`.
+- **MySQL**: server `CLIENT_SSL` advertise kare to 32-byte `SSLRequest` packet,
+  TLS handshake, phir asli handshake response; server SSL na de aur mode
+  REQUIRED+ ho to `DbError`.
+- **Certificate check** mode ke hisaab se: `require`/`REQUIRED` = encrypt only
+  (`SSL_VERIFY_NONE`), `verify-ca`/`VERIFY_CA` = chain verify
+  (`SSL_VERIFY_PEER`), `verify-full`/`VERIFY_IDENTITY` = chain + hostname
+  (`X509_VERIFY_PARAM_set1_host`). System CA store use hota hai
+  (`SSL_CTX_set_default_verify_paths`), SNI bhi bhejta hai.
+- **TLS off build me**: `sslmode=require` (aur `verify-*`) connect karne se
+  pehle hi saaf `DbError` deta hai — "TLS support off hai (NOVA_ENABLE_TLS=ON se
+  build karo)". `disable`/`allow`/`prefer` plaintext me chalte hain.
+- Galat `sslmode` value -> `DbError` jisme value aur allowed list dono aate hain.
+- `nova::tlsAvailable()` batata hai ki is build me TLS hai ya nahi;
+  `nova::parsePgSslMode` / `parseMySqlSslMode` / `parseTimeouts` public hain.
+
+## 18. Abhi kya nahi hai
+
+- `Schema::table` me table-level PRIMARY KEY / FOREIGN KEY jodna SQLite ke
+  ALTER me hota hi nahi (Postgres/MySQL me bhi ye path abhi nahi likha)
+- Postgres binary result format, MySQL `COM_STMT_PREPARE` binary protocol,
+  `COPY`, `LISTEN/NOTIFY`
+- caching_sha2_password ka full authentication (TLS ke bina RSA exchange)
+- Live Postgres/MySQL server ke against CI test (env var set karke chalte hain)
+
+## 19. Example aur tests
 
 - `examples/database_example.cpp` — connection, prepared statements, transactions
 - `examples/database_query_example.cpp` — QueryBuilder + ConnectionPool
@@ -1071,6 +1154,18 @@ db.table("users").count();            // 10
   subclass/shared_ptr), run() order, run(name), list/count/has/indexOf,
   nested call() + loop detection, throw -> `SeederError` me naam, aage na
   chalna, idempotent seeder, clear/clearResult — 95 checks
+- `tests/Database/DialectTest.cpp` — dialect per driver: `typeName` (saare
+  column kinds x 3 DB), autoincrement syntax, `quoteIdentifier`,
+  `currentTimestamp`, catalog SQL, capability flags, `Schema::createStatements` /
+  `alterStatements` ka SQL (sqlite/postgres/mysql, bina server),
+  `Migrator::repositorySql` / `recordSql` per dialect, live `:memory:` SQLite
+  par `dialect()` + hasTable/hasColumn/tables/rename
+- `tests/Database/PostgresDriverTest.cpp` — DSN, `?` -> `$n`, startup/md5/SCRAM
+  vectors, RowDescription/DataRow, `sslmode` parse + `SSLRequest` bytes +
+  timeouts, band port par DbError (109 checks)
+- `tests/Database/MySqlDriverTest.cpp` — DSN, length-encoded ints, handshake
+  parse, OK/ERR/EOF, native + caching_sha2 scramble, escaping, `ssl-mode` parse
+  + `SSLRequest` packet, timeouts, band port par DbError (143 checks)
 - `examples/database_seed_example.cpp` — Faker + Factory + SeederRunner ka
   poora flow (nested call aur failing seeder ke saath)
 - `tests/Database/PostgresDriverTest.cpp` — DSN parsing (valid/invalid/defaults/

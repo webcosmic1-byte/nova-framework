@@ -5,6 +5,7 @@
 #include <nova/Database/Dsn.hpp>
 
 #include <cctype>
+#include <vector>
 
 namespace nova {
 
@@ -134,6 +135,130 @@ Dsn parseDsn(const std::string& dsn, const std::string& expectedScheme, int defa
         out.port = port;
     }
 
+    return out;
+}
+
+// ============================================================
+//  sslmode + timeouts
+// ============================================================
+
+namespace {
+
+std::string lowerOf(const std::string& text)
+{
+    std::string out = text;
+    for (char& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return out;
+}
+
+std::string findParam(const std::map<std::string, std::string>& params, const char* key)
+{
+    auto it = params.find(key);
+    return it == params.end() ? std::string() : it->second;
+}
+
+// "10" -> 10; khaali / galat -> DbError
+int parseSecondsParam(const std::map<std::string, std::string>& params, const char* key,
+                      int defaultSeconds)
+{
+    const std::string raw = findParam(params, key);
+    if (raw.empty()) return defaultSeconds;
+    int value = 0;
+    for (char ch : raw) {
+        if (!std::isdigit(static_cast<unsigned char>(ch)))
+            throw DbError(std::string("invalid DSN param '") + key + "=" + raw +
+                          "': seconds me ek non-negative number chahiye");
+        value = value * 10 + (ch - '0');
+        if (value > 86400)
+            throw DbError(std::string("invalid DSN param '") + key + "=" + raw +
+                          "': 86400 seconds se zyada allowed nahi");
+    }
+    return value;
+}
+
+} // namespace
+
+bool isClientOnlyParam(const std::string& key)
+{
+    return key == "sslmode" || key == "ssl-mode" || key == "ssl" ||
+           key == "connect_timeout" || key == "read_timeout" || key == "write_timeout";
+}
+
+SslConfig parsePgSslMode(const std::map<std::string, std::string>& params)
+{
+    const std::string allowed =
+        "disable, allow, prefer, require, verify-ca, verify-full";
+    const std::string raw = findParam(params, "sslmode");
+    SslConfig out;
+    out.mode = raw.empty() ? "prefer" : lowerOf(raw);
+
+    if (out.mode == "disable") {
+        // plaintext hi — kuch nahi badalta
+    } else if (out.mode == "allow" || out.mode == "prefer") {
+        out.wantTls = true;              // SSLRequest bhejo, 'N' aaye to plaintext chalega
+    } else if (out.mode == "require") {
+        out.wantTls = true;
+        out.requireTls = true;           // encrypt, par certificate verify nahi (Neon isi ko maanta hai)
+    } else if (out.mode == "verify-ca") {
+        out.wantTls = true;
+        out.requireTls = true;
+        out.verifyPeer = true;
+    } else if (out.mode == "verify-full") {
+        out.wantTls = true;
+        out.requireTls = true;
+        out.verifyPeer = true;
+        out.verifyHost = true;
+    } else {
+        throw DbError("invalid sslmode '" + raw + "' — allowed: " + allowed);
+    }
+    return out;
+}
+
+SslConfig parseMySqlSslMode(const std::map<std::string, std::string>& params)
+{
+    const std::string allowed =
+        "DISABLED, PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY (ya ssl=0/1)";
+    std::string raw = findParam(params, "ssl-mode");
+    if (raw.empty()) raw = findParam(params, "sslmode");
+
+    SslConfig out;
+    if (raw.empty()) {
+        const std::string shortcut = lowerOf(findParam(params, "ssl"));
+        if (shortcut.empty()) raw = "PREFERRED";
+        else if (shortcut == "1" || shortcut == "true" || shortcut == "on") raw = "REQUIRED";
+        else if (shortcut == "0" || shortcut == "false" || shortcut == "off") raw = "DISABLED";
+        else throw DbError("invalid ssl='" + shortcut + "' — allowed: 0, 1");
+    }
+    out.mode = lowerOf(raw);
+
+    if (out.mode == "disabled") {
+        // plaintext hi
+    } else if (out.mode == "preferred") {
+        out.wantTls = true;              // server CLIENT_SSL na de to plaintext
+    } else if (out.mode == "required") {
+        out.wantTls = true;
+        out.requireTls = true;
+    } else if (out.mode == "verify_ca") {
+        out.wantTls = true;
+        out.requireTls = true;
+        out.verifyPeer = true;
+    } else if (out.mode == "verify_identity") {
+        out.wantTls = true;
+        out.requireTls = true;
+        out.verifyPeer = true;
+        out.verifyHost = true;
+    } else {
+        throw DbError("invalid ssl-mode '" + raw + "' — allowed: " + allowed);
+    }
+    return out;
+}
+
+Timeouts parseTimeouts(const std::map<std::string, std::string>& params)
+{
+    Timeouts out;
+    out.connectMs = parseSecondsParam(params, "connect_timeout", 10) * 1000;
+    out.readMs = parseSecondsParam(params, "read_timeout", 0) * 1000;
+    out.writeMs = parseSecondsParam(params, "write_timeout", 0) * 1000;
     return out;
 }
 

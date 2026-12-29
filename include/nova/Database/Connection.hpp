@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <nova/Database/DbError.hpp>
+#include <nova/Database/Dialect.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/PreparedStatement.hpp>
 #include <nova/Database/QueryBuilder.hpp>
@@ -63,6 +64,13 @@ public:
     void close();
     bool isOpen() const;
     const std::string& driverName() const { return driverName_; }
+    // is connection ka SQL dialect — driver ke naam se apne aap
+    // ("sqlite" -> sqlite, "postgres"/"postgresql"/"pg" -> postgres, "mysql" -> mysql).
+    // Driver abhi khola nahi to SQLite (default) maana jaata hai.
+    Dialect dialect() const
+    {
+        return driverName_.empty() ? Dialect() : Dialect::forDriver(driverName_);
+    }
     Driver* driver() const { return driver_.get(); }
 
     // ---- SQL ----

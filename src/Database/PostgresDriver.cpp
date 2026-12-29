@@ -53,6 +53,18 @@ std::string randomNonce(std::size_t length)
 
 } // namespace
 
+namespace pg {
+
+std::string sslRequest()
+{
+    std::string out;
+    pg::putInt32(out, 8);            // length: khud + code
+    pg::putInt32(out, 80877103);     // SSLRequest code
+    return out;
+}
+
+} // namespace pg
+
 PostgresDriver::~PostgresDriver() { close(); }
 
 void PostgresDriver::sendMessage(char type, const std::string& payload)
@@ -83,14 +95,48 @@ void PostgresDriver::open(const std::string& dsn)
     close();
 
     const Dsn parsed = parseDsn(dsn, "postgres", 5432);
-    sock_.connect(parsed.host, parsed.port);
+    SslConfig ssl = parsePgSslMode(parsed.params);
+    const Timeouts timeouts = parseTimeouts(parsed.params);
+
+    // TLS maanga hai par build me OpenSSL hi nahi -> require+ par saaf error,
+    // prefer/allow plaintext par (jaise pehle chalta tha).
+    if (ssl.wantTls && !tlsAvailable()) {
+        if (ssl.requireTls)
+            throw DbError("postgres: sslmode=" + ssl.mode +
+                          " — TLS support off hai (NOVA_ENABLE_TLS=ON se build karo)");
+        ssl.wantTls = false;
+    }
+
+    sock_.connect(parsed.host, parsed.port, timeouts.connectMs);
+    sock_.setTimeouts(timeouts.readMs, timeouts.writeMs);
+
+    // ---- SSLRequest negotiation (PostgreSQL ka "SSL handshake": ek byte) ----
+    if (ssl.wantTls) {
+        sock_.write(pg::sslRequest());
+        const std::string reply = sock_.readExact(1);
+        if (reply[0] == 'S') {
+            sock_.startTls(parsed.host, ssl.verifyPeer, ssl.verifyHost);
+        } else if (reply[0] == 'N') {
+            if (ssl.requireTls) {
+                sock_.close();
+                throw DbError("postgres: server ne SSL refuse kiya (sslmode=" + ssl.mode + ")");
+            }
+            // allow/prefer -> plaintext continue, jaise pehle chalta tha
+        } else {
+            sock_.close();
+            throw DbError("postgres: SSLRequest ka unexpected jawab");
+        }
+    }
 
     scramUser_ = parsed.user;
     scramStarted_ = false;
     scramNonce_.clear();
     scramClientFirstBare_.clear();
 
-    const std::map<std::string, std::string> params = parsed.params;
+    // sslmode / timeouts client-side hain — server ko startup params me nahi bhejne.
+    std::map<std::string, std::string> params;
+    for (const auto& pair : parsed.params)
+        if (!isClientOnlyParam(pair.first)) params[pair.first] = pair.second;
     sock_.write(pg::startupMessage(parsed.user, parsed.database, params));
 
     // Password wahi auth ke waqt chahiye — parsed ko member me rakhne ke bajaye
@@ -121,7 +167,7 @@ void PostgresDriver::open(const std::string& dsn)
                 }
                 if (chosen.empty())
                     throw DbError("postgres: server offered no supported SASL mechanism "
-                                  "(only SCRAM-SHA-256 is supported, no TLS)");
+                                  "(only SCRAM-SHA-256 is supported)");
                 scramNonce_ = randomNonce(24);
                 scramClientFirstBare_ = pg::scramClientFirstBare(parsed.user, scramNonce_);
                 scramStarted_ = true;

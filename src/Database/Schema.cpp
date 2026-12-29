@@ -12,28 +12,19 @@ namespace nova {
 
 namespace {
 
-std::string quote(const std::string& identifier)
+std::string quote(const Dialect& dialect, const std::string& identifier)
 {
-    std::string out = "\"";
-    for (char c : identifier) {
-        if (c == '"') {
-            out += "\"\"";
-        } else {
-            out += c;
-        }
-    }
-    out += "\"";
-    return out;
+    return dialect.quoteIdentifier(identifier);
 }
 
-std::string joinIdentifiers(const std::vector<std::string>& names)
+std::string joinIdentifiers(const Dialect& dialect, const std::vector<std::string>& names)
 {
     std::string out;
     for (std::size_t i = 0; i < names.size(); ++i) {
         if (i > 0) {
             out += ", ";
         }
-        out += quote(names[i]);
+        out += quote(dialect, names[i]);
     }
     return out;
 }
@@ -116,6 +107,12 @@ Column::Column(std::string name, std::string type, bool autoIncrement)
     }
 }
 
+Column& Column::dialect(const Dialect& d)
+{
+    dialect_ = d;
+    return *this;
+}
+
 Column& Column::nullable(bool on)
 {
     nullable_ = on;
@@ -191,26 +188,43 @@ std::string Column::addColumnDefinition() const
 
 std::string Column::definitionImpl(bool withUnique) const
 {
-    std::string out = quote(name_) + " " + type_;
-    if (primary_) {
-        out += " PRIMARY KEY";
-    }
-    if (autoIncrement_) {
-        out += " AUTOINCREMENT";
+    const std::string q = quote(dialect_, name_);
+    const std::string type = autoIncrement_ ? dialect_.autoIncrementType() : type_;
+    std::string out = q + " " + type;
+
+    if (dialect_.isMySql()) {
+        // MySQL: `id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+        if (!nullable_ || autoIncrement_) {
+            out += " NOT NULL";
+        }
+        if (autoIncrement_) {
+            out += " AUTO_INCREMENT";
+        }
+        if (primary_) {
+            out += " PRIMARY KEY";
+        }
+    } else {
+        // SQLite / PostgreSQL: PRIMARY KEY pehle, phir AUTOINCREMENT (sirf SQLite)
+        if (primary_) {
+            out += " PRIMARY KEY";
+        }
+        if (autoIncrement_ && dialect_.isSqlite()) {
+            out += " AUTOINCREMENT";
+        }
+        if (!nullable_ && !autoIncrement_) {
+            out += " NOT NULL";
+        }
     }
     if (unique_ && withUnique) {
         out += " UNIQUE";
-    }
-    if (!nullable_ && !autoIncrement_) {
-        out += " NOT NULL";
     }
     if (hasDefault_) {
         out += " DEFAULT " + Schema::literal(default_);
     }
     if (!refTable_.empty()) {
-        out += " REFERENCES " + quote(refTable_);
+        out += " REFERENCES " + quote(dialect_, refTable_);
         if (!refColumn_.empty()) {
-            out += "(" + quote(refColumn_) + ")";
+            out += "(" + quote(dialect_, refColumn_) + ")";
         }
         if (!onDelete_.empty()) {
             out += " ON DELETE " + onDelete_;
@@ -222,7 +236,8 @@ std::string Column::definitionImpl(bool withUnique) const
 // ------------------------------------------------------------
 //  Table
 // ------------------------------------------------------------
-Table::Table(std::string name, bool alter) : name_(std::move(name)), alter_(alter)
+Table::Table(std::string name, bool alter, const Dialect& dialect)
+    : dialect_(dialect), name_(std::move(name)), alter_(alter)
 {
     Schema::validateIdentifier(name_, "table name");
 }
@@ -237,22 +252,23 @@ Column& Table::push(std::string name, std::string type, bool autoIncrement)
 {
     Schema::validateIdentifier(name, "column name");
     columns_.emplace_back(std::move(name), std::move(type), autoIncrement);
+    columns_.back().dialect(dialect_);
     return columns_.back();
 }
 
 Column& Table::increments(const std::string& name)
 {
-    return push(name, "INTEGER", true);
+    return push(name, dialect_.autoIncrementType(), true);
 }
 
 Column& Table::integer(const std::string& name)
 {
-    return push(name, "INTEGER");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Integer));
 }
 
 Column& Table::bigInteger(const std::string& name)
 {
-    return push(name, "BIGINT");
+    return push(name, dialect_.typeName(Dialect::ColumnType::BigInteger));
 }
 
 Column& Table::string(const std::string& name, int length)
@@ -260,27 +276,27 @@ Column& Table::string(const std::string& name, int length)
     if (length <= 0) {
         throw DbError("string ki length > 0 honi chahiye: " + name);
     }
-    return push(name, "VARCHAR(" + std::to_string(length) + ")");
+    return push(name, dialect_.typeName(Dialect::ColumnType::String, length));
 }
 
 Column& Table::text(const std::string& name)
 {
-    return push(name, "TEXT");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Text));
 }
 
 Column& Table::boolean(const std::string& name)
 {
-    return push(name, "BOOLEAN");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Boolean));
 }
 
 Column& Table::floatType(const std::string& name)
 {
-    return push(name, "FLOAT");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Float));
 }
 
 Column& Table::doubleType(const std::string& name)
 {
-    return push(name, "DOUBLE");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Double));
 }
 
 Column& Table::decimal(const std::string& name, int precision, int scale)
@@ -288,27 +304,27 @@ Column& Table::decimal(const std::string& name, int precision, int scale)
     if (precision <= 0 || scale < 0 || scale > precision) {
         throw DbError("decimal(" + name + ") ka precision/scale galat hai");
     }
-    return push(name, "DECIMAL(" + std::to_string(precision) + ", " + std::to_string(scale) + ")");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Decimal, 0, precision, scale));
 }
 
 Column& Table::timestamp(const std::string& name)
 {
-    return push(name, "TIMESTAMP");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Timestamp));
 }
 
 Column& Table::datetime(const std::string& name)
 {
-    return push(name, "DATETIME");
+    return push(name, dialect_.typeName(Dialect::ColumnType::DateTime));
 }
 
 Column& Table::json(const std::string& name)
 {
-    return push(name, "JSON");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Json));
 }
 
 Column& Table::blob(const std::string& name)
 {
-    return push(name, "BLOB");
+    return push(name, dialect_.typeName(Dialect::ColumnType::Blob));
 }
 
 Column& Table::raw(const std::string& name, const std::string& type)
@@ -389,7 +405,7 @@ std::string Table::createSql() const
     if (ifNotExists_) {
         out += "IF NOT EXISTS ";
     }
-    out += quote(name_) + " (";
+    out += quote(dialect_, name_) + " (";
     bool first = true;
     for (const Column& column : columns_) {
         if (!first) {
@@ -403,22 +419,22 @@ std::string Table::createSql() const
             out += ", ";
         }
         first = false;
-        out += "PRIMARY KEY (" + joinIdentifiers(tablePrimary_) + ")";
+        out += "PRIMARY KEY (" + joinIdentifiers(dialect_, tablePrimary_) + ")";
     }
     for (const std::vector<std::string>& group : tableUnique_) {
         if (!first) {
             out += ", ";
         }
         first = false;
-        out += "UNIQUE (" + joinIdentifiers(group) + ")";
+        out += "UNIQUE (" + joinIdentifiers(dialect_, group) + ")";
     }
     for (const Foreign& fk : tableForeign_) {
         if (!first) {
             out += ", ";
         }
         first = false;
-        out += "FOREIGN KEY (" + quote(fk.column) + ") REFERENCES " + quote(fk.refTable)
-            + " (" + quote(fk.refColumn) + ")";
+        out += "FOREIGN KEY (" + quote(dialect_, fk.column) + ") REFERENCES "
+            + quote(dialect_, fk.refTable) + " (" + quote(dialect_, fk.refColumn) + ")";
     }
     out += ")";
     return out;
@@ -426,36 +442,41 @@ std::string Table::createSql() const
 
 std::vector<std::string> Table::indexStatements() const
 {
+    // MySQL me CREATE INDEX IF NOT EXISTS nahi hota -> plain CREATE [UNIQUE] INDEX
+    const std::string ine = dialect_.supportsIndexIfNotExists() ? "IF NOT EXISTS " : "";
     std::vector<std::string> out;
     if (!alter_) {
         // create me unique column inline UNIQUE hai; sirf index() alag statement maangta hai
         for (const Column& column : columns_) {
             if (column.isIndexed() && !column.isUnique() && !column.isPrimary()) {
-                out.push_back("CREATE INDEX IF NOT EXISTS " + quote(name_ + "_" + column.name() + "_index")
-                              + " ON " + quote(name_) + " (" + quote(column.name()) + ")");
+                out.push_back("CREATE INDEX " + ine
+                              + quote(dialect_, name_ + "_" + column.name() + "_index")
+                              + " ON " + quote(dialect_, name_) + " ("
+                              + quote(dialect_, column.name()) + ")");
             }
         }
     } else {
         for (const Column& column : columns_) {
             if (column.isUnique()) {
-                out.push_back("CREATE UNIQUE INDEX IF NOT EXISTS "
-                              + quote(name_ + "_" + column.name() + "_unique") + " ON " + quote(name_)
-                              + " (" + quote(column.name()) + ")");
+                out.push_back("CREATE UNIQUE INDEX " + ine
+                              + quote(dialect_, name_ + "_" + column.name() + "_unique") + " ON "
+                              + quote(dialect_, name_) + " (" + quote(dialect_, column.name()) + ")");
             } else if (column.isIndexed()) {
-                out.push_back("CREATE INDEX IF NOT EXISTS " + quote(name_ + "_" + column.name() + "_index")
-                              + " ON " + quote(name_) + " (" + quote(column.name()) + ")");
+                out.push_back("CREATE INDEX " + ine
+                              + quote(dialect_, name_ + "_" + column.name() + "_index") + " ON "
+                              + quote(dialect_, name_) + " (" + quote(dialect_, column.name()) + ")");
             }
         }
     }
     for (const std::vector<std::string>& group : tableUnique_) {
-        out.push_back("CREATE UNIQUE INDEX IF NOT EXISTS "
-                      + quote(name_ + "_" + joinNames(group, "_") + "_unique") + " ON " + quote(name_)
-                      + " (" + joinIdentifiers(group) + ")");
+        out.push_back("CREATE UNIQUE INDEX " + ine
+                      + quote(dialect_, name_ + "_" + joinNames(group, "_") + "_unique") + " ON "
+                      + quote(dialect_, name_) + " (" + joinIdentifiers(dialect_, group) + ")");
     }
     for (const std::vector<std::string>& group : tableIndex_) {
-        out.push_back("CREATE INDEX IF NOT EXISTS "
-                      + quote(name_ + "_" + joinNames(group, "_") + "_index") + " ON " + quote(name_)
-                      + " (" + joinIdentifiers(group) + ")");
+        out.push_back("CREATE INDEX " + ine
+                      + quote(dialect_, name_ + "_" + joinNames(group, "_") + "_index") + " ON "
+                      + quote(dialect_, name_) + " (" + joinIdentifiers(dialect_, group) + ")");
     }
     return out;
 }
@@ -469,35 +490,47 @@ std::vector<std::string> Table::statements() const
         }
         out.push_back(createSql());
     } else {
+        const std::string dname = dialect_.name();
         if (!tablePrimary_.empty()) {
-            throw DbError("SQLite ALTER TABLE me PRIMARY KEY jodna nahi hota (" + name_
+            throw DbError(dname + " ALTER TABLE me PRIMARY KEY jodna nahi hota (" + name_
                           + ") — table rebuild karo");
         }
         if (!tableForeign_.empty()) {
-            throw DbError("SQLite ALTER TABLE me FOREIGN KEY jodna nahi hota (" + name_
+            throw DbError(dname + " ALTER TABLE me FOREIGN KEY jodna nahi hota (" + name_
                           + ") — column par .references() lagao ya table rebuild karo");
+        }
+        if (!dialect_.supportsAddColumn()) {
+            throw DbError(dname + " me ALTER TABLE ADD COLUMN support nahi hai: " + name_);
         }
         for (const Column& column : columns_) {
             if (column.isPrimary()) {
-                throw DbError("SQLite ALTER TABLE me PRIMARY KEY column nahi jod sakte: "
+                throw DbError(dname + " ALTER TABLE me PRIMARY KEY column nahi jod sakte: "
                               + name_ + "." + column.name());
             }
-            if (column.isAutoIncrement()) {
-                throw DbError("SQLite ALTER TABLE me AUTOINCREMENT column nahi jod sakte: "
+            if (column.isAutoIncrement() && !dialect_.supportsAddAutoIncrement()) {
+                throw DbError(dname + " ALTER TABLE me AUTOINCREMENT column nahi jod sakte: "
                               + name_ + "." + column.name());
             }
             if (!column.isNullable() && !column.hasDefault()) {
                 throw DbError("ADD COLUMN ko NOT NULL chahiye to default zaroori hai: "
                               + name_ + "." + column.name());
             }
-            out.push_back("ALTER TABLE " + quote(name_) + " ADD COLUMN " + column.addColumnDefinition());
+            out.push_back("ALTER TABLE " + quote(dialect_, name_) + " ADD COLUMN "
+                          + column.addColumnDefinition());
+        }
+        if (!renamed_.empty() && !dialect_.supportsRenameColumn()) {
+            throw DbError(dname + " me ALTER TABLE RENAME COLUMN support nahi hai: " + name_);
         }
         for (const std::pair<std::string, std::string>& r : renamed_) {
-            out.push_back("ALTER TABLE " + quote(name_) + " RENAME COLUMN " + quote(r.first)
-                          + " TO " + quote(r.second));
+            out.push_back("ALTER TABLE " + quote(dialect_, name_) + " RENAME COLUMN "
+                          + quote(dialect_, r.first) + " TO " + quote(dialect_, r.second));
+        }
+        if (!dropped_.empty() && !dialect_.supportsDropColumn()) {
+            throw DbError(dname + " me ALTER TABLE DROP COLUMN support nahi hai: " + name_);
         }
         for (const std::string& column : dropped_) {
-            out.push_back("ALTER TABLE " + quote(name_) + " DROP COLUMN " + quote(column));
+            out.push_back("ALTER TABLE " + quote(dialect_, name_) + " DROP COLUMN "
+                          + quote(dialect_, column));
         }
     }
     for (const std::string& stmt : indexStatements()) {
@@ -524,9 +557,7 @@ std::string Table::toSql() const
 // ------------------------------------------------------------
 void Schema::create(Connection& conn, const std::string& table, const Blueprint& blueprint)
 {
-    Table blueprintTable(table, false);
-    blueprint(blueprintTable);
-    const std::vector<std::string> all = blueprintTable.statements();
+    const std::vector<std::string> all = createStatements(conn.dialect(), table, blueprint);
     for (const std::string& stmt : all) {
         conn.exec(stmt);
     }
@@ -534,72 +565,69 @@ void Schema::create(Connection& conn, const std::string& table, const Blueprint&
 
 void Schema::table(Connection& conn, const std::string& table, const Blueprint& blueprint)
 {
-    Table blueprintTable(table, true);
-    blueprint(blueprintTable);
-    const std::vector<std::string> all = blueprintTable.statements();
+    const std::vector<std::string> all = alterStatements(conn.dialect(), table, blueprint);
     for (const std::string& stmt : all) {
         conn.exec(stmt);
     }
 }
 
+std::vector<std::string> Schema::createStatements(const Dialect& dialect, const std::string& table,
+                                                  const Blueprint& blueprint)
+{
+    Table blueprintTable(table, false, dialect);
+    blueprint(blueprintTable);
+    return blueprintTable.statements();
+}
+
+std::vector<std::string> Schema::alterStatements(const Dialect& dialect, const std::string& table,
+                                                 const Blueprint& blueprint)
+{
+    Table blueprintTable(table, true, dialect);
+    blueprint(blueprintTable);
+    return blueprintTable.statements();
+}
+
 void Schema::drop(Connection& conn, const std::string& table)
 {
     validateIdentifier(table, "table name");
-    conn.exec("DROP TABLE " + quote(table));
+    conn.exec("DROP TABLE " + conn.dialect().quoteIdentifier(table));
 }
 
 void Schema::dropIfExists(Connection& conn, const std::string& table)
 {
     validateIdentifier(table, "table name");
-    conn.exec("DROP TABLE IF EXISTS " + quote(table));
+    conn.exec("DROP TABLE IF EXISTS " + conn.dialect().quoteIdentifier(table));
 }
 
 bool Schema::hasTable(Connection& conn, const std::string& table)
 {
     validateIdentifier(table, "table name");
-    ResultSet rs = conn.query(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", {table});
-    return !rs.empty();
+    return conn.dialect().hasTable(conn, table);
 }
 
 void Schema::rename(Connection& conn, const std::string& from, const std::string& to)
 {
     validateIdentifier(from, "table name");
     validateIdentifier(to, "table name");
-    conn.exec("ALTER TABLE " + quote(from) + " RENAME TO " + quote(to));
+    const Dialect d = conn.dialect();
+    conn.exec("ALTER TABLE " + d.quoteIdentifier(from) + " RENAME TO " + d.quoteIdentifier(to));
 }
 
 bool Schema::hasColumn(Connection& conn, const std::string& table, const std::string& column)
 {
-    const std::vector<std::string> names = columns(conn, table);
-    for (const std::string& name : names) {
-        if (name == column) {
-            return true;
-        }
-    }
-    return false;
+    validateIdentifier(table, "table name");
+    return conn.dialect().hasColumn(conn, table, column);
 }
 
 std::vector<std::string> Schema::columns(Connection& conn, const std::string& table)
 {
     validateIdentifier(table, "table name");
-    ResultSet rs = conn.query("PRAGMA table_info(" + quote(table) + ")");
-    std::vector<std::string> out;
-    for (std::size_t i = 0; i < rs.rowCount(); ++i) {
-        out.push_back(rs.row(i).getString("name"));
-    }
-    return out;
+    return conn.dialect().columns(conn, table);
 }
 
 std::vector<std::string> Schema::tables(Connection& conn)
 {
-    ResultSet rs = conn.query(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-    std::vector<std::string> out;
-    for (std::size_t i = 0; i < rs.rowCount(); ++i) {
-        out.push_back(rs.row(i).getString("name"));
-    }
-    return out;
+    return conn.dialect().tables(conn);
 }
 
 } // namespace nova

@@ -185,6 +185,7 @@ add_library(nova
         src/Database/QueryLog.cpp
         src/Database/SqliteDriver.cpp
         src/Database/Dsn.cpp
+        src/Database/Dialect.cpp
         src/Database/SocketStream.cpp
         src/Database/PgProtocol.cpp
         src/Database/PostgresDriver.cpp

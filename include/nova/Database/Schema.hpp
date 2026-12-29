@@ -48,6 +48,7 @@
 
 #include <nova/Database/Connection.hpp>
 #include <nova/Database/DbError.hpp>
+#include <nova/Database/Dialect.hpp>
 #include <nova/Database/Value.hpp>
 
 namespace nova {
@@ -58,6 +59,9 @@ namespace nova {
 class Column {
 public:
     Column(std::string name, std::string type, bool autoIncrement = false);
+    // dialect ke hisaab se definition banti hai (default: SQLite)
+    Column& dialect(const Dialect& d);
+    const Dialect& dialect() const { return dialect_; }
 
     // ---- modifiers ----
     Column& nullable(bool on = true);       // default: nullable
@@ -98,6 +102,7 @@ public:
 private:
     std::string definitionImpl(bool withUnique) const;
 
+    Dialect dialect_;
     std::string name_;
     std::string type_;
     bool nullable_ = true;
@@ -117,7 +122,8 @@ private:
 // ------------------------------------------------------------
 class Table {
 public:
-    explicit Table(std::string name, bool alter = false);
+    explicit Table(std::string name, bool alter = false, const Dialect& dialect = Dialect());
+    const Dialect& dialect() const { return dialect_; }
 
     const std::string& name() const { return name_; }
     bool isAlter() const { return alter_; }
@@ -164,6 +170,7 @@ public:
 private:
     Column& push(std::string name, std::string type, bool autoIncrement = false);
 
+    Dialect dialect_;
     std::string name_;
     bool alter_ = false;
     bool ifNotExists_ = false;
@@ -196,6 +203,26 @@ public:
 
     // SQL bina chalaye banao (tests / debug)
     static std::string createSql(const Table& table) { return table.createSql(); }
+
+    // Bina connection SQL banao — dialect dekar (tests / debug / dry-run).
+    // createStatements: CREATE TABLE + CREATE INDEX...
+    // alterStatements : ALTER TABLE ADD/RENAME/DROP COLUMN + CREATE INDEX...
+    static std::vector<std::string> createStatements(const Dialect& dialect,
+                                                     const std::string& table,
+                                                     const Blueprint& blueprint);
+    static std::vector<std::string> alterStatements(const Dialect& dialect,
+                                                    const std::string& table,
+                                                    const Blueprint& blueprint);
+    static std::vector<std::string> createStatements(Connection& conn, const std::string& table,
+                                                     const Blueprint& blueprint)
+    {
+        return createStatements(conn.dialect(), table, blueprint);
+    }
+    static std::vector<std::string> alterStatements(Connection& conn, const std::string& table,
+                                                    const Blueprint& blueprint)
+    {
+        return alterStatements(conn.dialect(), table, blueprint);
+    }
 
     // identifier check — galat naam par nova::DbError
     static void validateIdentifier(const std::string& name, const char* what);

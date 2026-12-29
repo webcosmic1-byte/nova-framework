@@ -48,6 +48,31 @@ std::string authResponse(const std::string& plugin, const std::string& password,
 
 } // namespace
 
+namespace mysql {
+
+std::string sslRequestPacket(std::uint32_t capabilities)
+{
+    std::string out;
+    out.push_back(static_cast<char>(capabilities & 0xff));
+    out.push_back(static_cast<char>((capabilities >> 8) & 0xff));
+    out.push_back(static_cast<char>((capabilities >> 16) & 0xff));
+    out.push_back(static_cast<char>((capabilities >> 24) & 0xff));
+    out.push_back(static_cast<char>(0x00));   // max packet: 16 MB
+    out.push_back(static_cast<char>(0x00));
+    out.push_back(static_cast<char>(0x01));
+    out.push_back(static_cast<char>(0x00));
+    out.push_back(static_cast<char>(45));     // utf8mb4_general_ci
+    out.append(23, '\0');                    // filler — koi auth data nahi
+    return out;                               // 32 bytes
+}
+
+bool serverSupportsSsl(std::uint32_t serverCapabilities)
+{
+    return (serverCapabilities & kClientSsl) != 0;
+}
+
+} // namespace mysql
+
 MySqlDriver::~MySqlDriver() { close(); }
 
 void MySqlDriver::writePacket(const std::string& payload)
@@ -86,14 +111,27 @@ void MySqlDriver::open(const std::string& dsn)
     close();
 
     const Dsn parsed = parseDsn(dsn, "mysql", 3306);
-    sock_.connect(parsed.host, parsed.port);
-    handshake(parsed);
+    SslConfig ssl = parseMySqlSslMode(parsed.params);
+    const Timeouts timeouts = parseTimeouts(parsed.params);
+
+    // TLS maanga hai par build me OpenSSL hi nahi -> REQUIRED+ par saaf error,
+    // PREFERRED plaintext par (jaise pehle chalta tha).
+    if (ssl.wantTls && !tlsAvailable()) {
+        if (ssl.requireTls)
+            throw DbError("mysql: ssl-mode=" + ssl.mode +
+                          " — TLS support off hai (NOVA_ENABLE_TLS=ON se build karo)");
+        ssl.wantTls = false;
+    }
+
+    sock_.connect(parsed.host, parsed.port, timeouts.connectMs);
+    sock_.setTimeouts(timeouts.readMs, timeouts.writeMs);
+    handshake(parsed, ssl);
     ready_ = true;
     changes_ = 0;
     lastInsertId_ = 0;
 }
 
-void MySqlDriver::handshake(const Dsn& dsn)
+void MySqlDriver::handshake(const Dsn& dsn, const SslConfig& ssl)
 {
     sequence_ = 0;
     const std::string hello = readPacket();
@@ -115,6 +153,17 @@ void MySqlDriver::handshake(const Dsn& dsn)
                                 kClientMultiResults | kClientPluginAuth;
     if (!dsn.database.empty()) capabilities |= kClientConnectWithDb;
     capabilities &= server.capabilities != 0 ? server.capabilities : capabilities;
+
+    // ---- TLS chahiye? server ke paas CLIENT_SSL hai? ----
+    bool tls = false;
+    if (ssl.wantTls) {
+        if (mysql::serverSupportsSsl(server.capabilities)) {
+            tls = true;
+            capabilities |= mysql::kClientSsl;
+        } else if (ssl.requireTls) {
+            throw DbError("mysql: server CLIENT_SSL support nahi karta (ssl-mode=" + ssl.mode + ")");
+        }
+    }
 
     std::string auth = authResponse(plugin, dsn.password, scramble);
 
@@ -140,7 +189,16 @@ void MySqlDriver::handshake(const Dsn& dsn)
     response += plugin;
     response.push_back('\0');
 
-    sequence_ = 1;
+    if (tls) {
+        // SSLRequest (seq 1, 32 bytes, bina auth data) -> TLS handshake ->
+        // asli handshake response (seq 2) TLS ke andar.
+        sequence_ = 1;
+        writePacket(mysql::sslRequestPacket(capabilities));
+        sock_.startTls(dsn.host, ssl.verifyPeer, ssl.verifyHost);
+        sequence_ = 2;
+    } else {
+        sequence_ = 1;
+    }
     writePacket(response);
 
     // ---- server ka jawab: OK / ERR / AuthSwitch / AuthMoreData ----

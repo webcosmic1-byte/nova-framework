@@ -7,7 +7,10 @@
 //  DSN: postgres://user:password@host:port/dbname?param=value  (port 5432)
 //
 //  Auth: AuthenticationOk, cleartext, MD5, SCRAM-SHA-256.
-//  TLS (sslmode) support NAHI hai — connection plaintext rehta hai.
+//  TLS: DSN `sslmode=disable|allow|prefer|require|verify-ca|verify-full`
+//  (default prefer). OpenSSL ke bina build hua ho to require+ par saaf DbError,
+//  disable/allow/prefer plaintext par chalte hain.
+//  Timeouts: `connect_timeout=10` (seconds), `read_timeout` / `write_timeout`.
 //
 //      nova::Connection db;
 //      db.openDriver("postgres", "postgres://nova:secret@127.0.0.1:5432/app");
@@ -26,6 +29,14 @@
 #include <vector>
 
 namespace nova {
+
+namespace pg {
+
+// SSLRequest: [int32 length = 8][int32 code = 80877103] — big-endian, 8 bytes.
+// TCP connect ke baad, startup message se pehle bheja jaata hai.
+std::string sslRequest();
+
+} // namespace pg
 
 class PostgresDriver : public Driver {
 public:

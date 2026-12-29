@@ -5,6 +5,7 @@
 #include <nova/Database/Migration.hpp>
 
 #include <nova/Database/DbError.hpp>
+#include <nova/Database/Dialect.hpp>
 #include <nova/Database/ResultSet.hpp>
 #include <nova/Database/Schema.hpp>
 
@@ -12,23 +13,6 @@
 
 namespace nova {
 
-namespace {
-
-std::string quote(const std::string& identifier)
-{
-    std::string out = "\"";
-    for (char c : identifier) {
-        if (c == '"') {
-            out += "\"\"";
-        } else {
-            out += c;
-        }
-    }
-    out += "\"";
-    return out;
-}
-
-} // namespace
 
 // ------------------------------------------------------------
 //  CallbackMigration
@@ -97,13 +81,32 @@ Migrator& Migrator::add(std::unique_ptr<Migration> migration)
     return *this;
 }
 
+std::string Migrator::repositorySql(const Dialect& dialect, const std::string& tableName)
+{
+    const std::string q = dialect.quoteIdentifier(tableName);
+    // MySQL me TEXT par UNIQUE nahi lag sakta (key length chahiye) -> VARCHAR(255)
+    const std::string migrationType =
+        dialect.isMySql() ? dialect.typeName(Dialect::ColumnType::String, 255) : "TEXT";
+    return "CREATE TABLE IF NOT EXISTS " + q + " ("
+           + dialect.autoIncrementColumn("id") + ", "
+           + dialect.quoteIdentifier("migration") + " " + migrationType + " NOT NULL UNIQUE, "
+           + dialect.quoteIdentifier("batch") + " " + dialect.typeName(Dialect::ColumnType::Integer)
+           + " NOT NULL, "
+           + dialect.quoteIdentifier("ran_at") + " TEXT NOT NULL)";
+}
+
+std::string Migrator::recordSql(const Dialect& dialect, const std::string& tableName)
+{
+    return "INSERT INTO " + dialect.quoteIdentifier(tableName)
+           + " (" + dialect.quoteIdentifier("migration") + ", "
+           + dialect.quoteIdentifier("batch") + ", "
+           + dialect.quoteIdentifier("ran_at") + ") VALUES (?, ?, "
+           + dialect.currentTimestamp() + ")";
+}
+
 std::string Migrator::repositorySql() const
 {
-    return "CREATE TABLE IF NOT EXISTS " + quote(tableName_) + " ("
-           "\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, "
-           "\"migration\" TEXT NOT NULL UNIQUE, "
-           "\"batch\" INTEGER NOT NULL, "
-           "\"ran_at\" TEXT NOT NULL)";
+    return repositorySql(conn_.dialect(), tableName_);
 }
 
 void Migrator::ensureRepository()
@@ -113,9 +116,7 @@ void Migrator::ensureRepository()
 
 bool Migrator::tableExists() const
 {
-    ResultSet rs = conn_.query(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", {tableName_});
-    return !rs.empty();
+    return conn_.dialect().hasTable(conn_, tableName_);
 }
 
 std::vector<Migrator::Applied> Migrator::readApplied() const
@@ -124,7 +125,8 @@ std::vector<Migrator::Applied> Migrator::readApplied() const
     if (!tableExists()) {
         return out;
     }
-    ResultSet rs = conn_.query("SELECT migration, batch, ran_at FROM " + quote(tableName_)
+    const Dialect d = conn_.dialect();
+    ResultSet rs = conn_.query("SELECT migration, batch, ran_at FROM " + d.quoteIdentifier(tableName_)
                                + " ORDER BY batch ASC, id ASC");
     for (std::size_t i = 0; i < rs.rowCount(); ++i) {
         Applied a;
@@ -138,14 +140,15 @@ std::vector<Migrator::Applied> Migrator::readApplied() const
 
 void Migrator::record(const std::string& name, int batch)
 {
-    conn_.query("INSERT INTO " + quote(tableName_)
-                    + " (\"migration\", \"batch\", \"ran_at\") VALUES (?, ?, datetime('now'))",
-                {name, batch});
+    conn_.query(recordSql(conn_.dialect(), tableName_), {name, batch});
 }
 
 void Migrator::forget(const std::string& name)
 {
-    conn_.query("DELETE FROM " + quote(tableName_) + " WHERE \"migration\" = ?", {name});
+    const Dialect d = conn_.dialect();
+    conn_.query("DELETE FROM " + d.quoteIdentifier(tableName_) + " WHERE "
+                    + d.quoteIdentifier("migration") + " = ?",
+                {name});
 }
 
 int Migrator::lastBatch() const
@@ -153,7 +156,9 @@ int Migrator::lastBatch() const
     if (!tableExists()) {
         return 0;
     }
-    ResultSet rs = conn_.query("SELECT COALESCE(MAX(\"batch\"), 0) AS b FROM " + quote(tableName_));
+    const Dialect d = conn_.dialect();
+    ResultSet rs = conn_.query("SELECT COALESCE(MAX(" + d.quoteIdentifier("batch")
+                               + "), 0) AS b FROM " + d.quoteIdentifier(tableName_));
     if (rs.empty()) {
         return 0;
     }
@@ -165,7 +170,9 @@ int Migrator::batchCount() const
     if (!tableExists()) {
         return 0;
     }
-    ResultSet rs = conn_.query("SELECT COUNT(DISTINCT \"batch\") AS c FROM " + quote(tableName_));
+    const Dialect d = conn_.dialect();
+    ResultSet rs = conn_.query("SELECT COUNT(DISTINCT " + d.quoteIdentifier("batch")
+                               + ") AS c FROM " + d.quoteIdentifier(tableName_));
     if (rs.empty()) {
         return 0;
     }

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -222,7 +223,121 @@ NOVA_TEST_MAIN("nova::PostgresDriver (protocol + DSN, no server)")
         NOVA_CHECK_FALSE(db.isOpen());
     }
 
-    // ---- 11. live smoke test (sirf NOVA_TEST_PG_DSN set ho to) ----
+    // ---- 11. sslmode parsing (har value + invalid) ----
+    {
+        const std::map<std::string, std::string> none;
+        const nova::SslConfig def = nova::parsePgSslMode(none);
+        NOVA_CHECK_STR_EQ(def.mode, "prefer");          // default
+        NOVA_CHECK_TRUE(def.wantTls);
+        NOVA_CHECK_FALSE(def.requireTls);
+        NOVA_CHECK_FALSE(def.verifyPeer);
+        NOVA_CHECK_FALSE(def.verifyHost);
+
+        auto mode = [](const std::string& value) {
+            std::map<std::string, std::string> params;
+            params["sslmode"] = value;
+            return nova::parsePgSslMode(params);
+        };
+
+        const nova::SslConfig off = mode("disable");
+        NOVA_CHECK_FALSE(off.wantTls);
+        NOVA_CHECK_FALSE(off.requireTls);
+
+        const nova::SslConfig allow = mode("allow");
+        NOVA_CHECK_TRUE(allow.wantTls);
+        NOVA_CHECK_FALSE(allow.requireTls);           // 'N' aaye to plaintext chalega
+
+        const nova::SslConfig prefer = mode("prefer");
+        NOVA_CHECK_TRUE(prefer.wantTls);
+        NOVA_CHECK_FALSE(prefer.requireTls);
+
+        const nova::SslConfig require = mode("require");
+        NOVA_CHECK_TRUE(require.wantTls);
+        NOVA_CHECK_TRUE(require.requireTls);
+        NOVA_CHECK_FALSE(require.verifyPeer);         // encrypt, cert check nahi (Neon)
+        NOVA_CHECK_FALSE(require.verifyHost);
+
+        const nova::SslConfig verifyCa = mode("verify-ca");
+        NOVA_CHECK_TRUE(verifyCa.requireTls);
+        NOVA_CHECK_TRUE(verifyCa.verifyPeer);
+        NOVA_CHECK_FALSE(verifyCa.verifyHost);
+
+        const nova::SslConfig verifyFull = mode("verify-full");
+        NOVA_CHECK_TRUE(verifyFull.requireTls);
+        NOVA_CHECK_TRUE(verifyFull.verifyPeer);
+        NOVA_CHECK_TRUE(verifyFull.verifyHost);
+
+        // case-insensitive
+        NOVA_CHECK_TRUE(mode("REQUIRE").requireTls);
+
+        // invalid -> DbError (value + allowed list ke saath)
+        NOVA_CHECK_THROWS(mode("bogus"));
+        NOVA_CHECK_THROWS(mode("verify_ca"));
+        std::string message;
+        try {
+            mode("nonsense");
+        } catch (const nova::DbError& error) {
+            message = error.what();
+        }
+        NOVA_CHECK_TRUE(message.find("nonsense") != std::string::npos);
+        NOVA_CHECK_TRUE(message.find("verify-full") != std::string::npos);
+    }
+
+    // ---- 12. SSLRequest bytes (8 bytes, code 80877103) ----
+    {
+        const std::string request = nova::pg::sslRequest();
+        NOVA_CHECK_EQ(request.size(), static_cast<std::size_t>(8));
+        NOVA_CHECK_EQ(nova::pg::readInt32(request, 0), 8);
+        NOVA_CHECK_EQ(nova::pg::readInt32(request, 4), 80877103);
+        NOVA_CHECK_EQ(static_cast<unsigned char>(request[4]), static_cast<unsigned char>(0x04));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(request[7]), static_cast<unsigned char>(0x2f));  // 0x04d2162f
+    }
+
+    // ---- 13. timeouts (defaults + override + invalid) ----
+    {
+        const nova::Timeouts defaults = nova::parseTimeouts({});
+        NOVA_CHECK_EQ(defaults.connectMs, 10000);      // 10s default
+        NOVA_CHECK_EQ(defaults.readMs, 0);             // no timeout
+        NOVA_CHECK_EQ(defaults.writeMs, 0);
+
+        std::map<std::string, std::string> params;
+        params["connect_timeout"] = "3";
+        params["read_timeout"] = "7";
+        params["write_timeout"] = "0";
+        const nova::Timeouts tuned = nova::parseTimeouts(params);
+        NOVA_CHECK_EQ(tuned.connectMs, 3000);
+        NOVA_CHECK_EQ(tuned.readMs, 7000);
+        NOVA_CHECK_EQ(tuned.writeMs, 0);
+
+        std::map<std::string, std::string> bad;
+        bad["connect_timeout"] = "abc";
+        NOVA_CHECK_THROWS(nova::parseTimeouts(bad));
+    }
+
+    // ---- 14. sslmode=require: TLS off build me saaf DbError ----
+    {
+        bool threw = false;
+        std::string message;
+        try {
+            nova::PostgresDriver driver;
+            driver.open("postgres://ram:secret@127.0.0.1:1/app?sslmode=require");
+        } catch (const nova::DbError& error) {
+            threw = true;
+            message = error.what();
+        }
+        NOVA_CHECK_TRUE(threw);
+        if (!nova::tlsAvailable()) {
+            // OpenSSL ke bina: connect se pehle hi saaf message
+            NOVA_CHECK_TRUE(message.find("TLS support off") != std::string::npos);
+        }
+        // TLS on build me connect fail (band port) — par message TLS ka nahi
+        // Plaintext path hamesha chalna chahiye (sslmode=disable / prefer)
+        nova::PostgresDriver plain;
+        NOVA_CHECK_THROWS(plain.open("postgres://ram:secret@127.0.0.1:1/app?sslmode=disable"));
+        NOVA_CHECK_THROWS(plain.open("postgres://ram:secret@127.0.0.1:1/app"));
+    }
+
+    // ---- 15. live smoke test (sirf NOVA_TEST_PG_DSN set ho to) ----
     {
         const char* dsn = std::getenv("NOVA_TEST_PG_DSN");
         if (dsn == nullptr || *dsn == '\0') {

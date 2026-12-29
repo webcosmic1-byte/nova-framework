@@ -107,8 +107,12 @@ public:
 
     // ---- version table ----
     const std::string& tableName() const { return tableName_; }
-    std::string repositorySql() const;
+    std::string repositorySql() const;                 // connection ke dialect ke hisaab se
     void ensureRepository();
+
+    // Bina connection SQL banao (tests / debug)
+    static std::string repositorySql(const Dialect& dialect, const std::string& tableName);
+    static std::string recordSql(const Dialect& dialect, const std::string& tableName);
 
     // ---- chalana ----
     int migrate();     // pending sab (naya batch) -> kitne chale

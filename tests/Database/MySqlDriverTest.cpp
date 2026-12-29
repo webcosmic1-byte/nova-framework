@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -230,7 +231,127 @@ NOVA_TEST_MAIN("nova::MySqlDriver (protocol + DSN, no server)")
         NOVA_CHECK_THROWS(db.openMySql("mysql://root:secret@127.0.0.1:1/app"));
     }
 
-    // ---- 9. live smoke test (sirf NOVA_TEST_MYSQL_DSN set ho to) ----
+    // ---- 9. ssl-mode parsing (har value + ssl=1/0 + invalid) ----
+    {
+        const std::map<std::string, std::string> none;
+        const nova::SslConfig def = nova::parseMySqlSslMode(none);
+        NOVA_CHECK_STR_EQ(def.mode, "preferred");       // default
+        NOVA_CHECK_TRUE(def.wantTls);
+        NOVA_CHECK_FALSE(def.requireTls);
+        NOVA_CHECK_FALSE(def.verifyPeer);
+
+        auto mode = [](const std::string& value) {
+            std::map<std::string, std::string> params;
+            params["ssl-mode"] = value;
+            return nova::parseMySqlSslMode(params);
+        };
+
+        const nova::SslConfig off = mode("DISABLED");
+        NOVA_CHECK_FALSE(off.wantTls);
+        NOVA_CHECK_FALSE(off.requireTls);
+
+        const nova::SslConfig prefer = mode("PREFERRED");
+        NOVA_CHECK_TRUE(prefer.wantTls);
+        NOVA_CHECK_FALSE(prefer.requireTls);
+
+        const nova::SslConfig required = mode("REQUIRED");
+        NOVA_CHECK_TRUE(required.wantTls);
+        NOVA_CHECK_TRUE(required.requireTls);
+        NOVA_CHECK_FALSE(required.verifyPeer);
+
+        const nova::SslConfig verifyCa = mode("VERIFY_CA");
+        NOVA_CHECK_TRUE(verifyCa.requireTls);
+        NOVA_CHECK_TRUE(verifyCa.verifyPeer);
+        NOVA_CHECK_FALSE(verifyCa.verifyHost);
+
+        const nova::SslConfig verifyId = mode("VERIFY_IDENTITY");
+        NOVA_CHECK_TRUE(verifyId.requireTls);
+        NOVA_CHECK_TRUE(verifyId.verifyPeer);
+        NOVA_CHECK_TRUE(verifyId.verifyHost);
+
+        NOVA_CHECK_TRUE(mode("required").requireTls);    // case-insensitive
+
+        // ssl=1 / ssl=0 shortcut
+        std::map<std::string, std::string> shortcut;
+        shortcut["ssl"] = "1";
+        NOVA_CHECK_TRUE(nova::parseMySqlSslMode(shortcut).requireTls);
+        shortcut["ssl"] = "0";
+        NOVA_CHECK_FALSE(nova::parseMySqlSslMode(shortcut).wantTls);
+
+        // invalid -> DbError (value + allowed list)
+        NOVA_CHECK_THROWS(mode("bogus"));
+        std::string message;
+        try {
+            mode("nonsense");
+        } catch (const nova::DbError& error) {
+            message = error.what();
+        }
+        NOVA_CHECK_TRUE(message.find("nonsense") != std::string::npos);
+        NOVA_CHECK_TRUE(message.find("VERIFY_IDENTITY") != std::string::npos);
+    }
+
+    // ---- 10. SSLRequest packet (32 bytes, CLIENT_SSL bit, koi auth data nahi) ----
+    {
+        const unsigned int caps = 0x0000820bu | nova::mysql::kClientSsl;
+        const std::string packet = nova::mysql::sslRequestPacket(caps);
+        NOVA_CHECK_EQ(packet.size(), static_cast<std::size_t>(32));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[0]), static_cast<unsigned char>(caps & 0xff));
+        NOVA_CHECK_TRUE((static_cast<unsigned char>(packet[1]) & 0x08) != 0);   // CLIENT_SSL (0x0800)
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[2]), static_cast<unsigned char>(0));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[3]), static_cast<unsigned char>(0));
+        // max packet 16 MB, charset 45, 23 filler bytes
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[4]), static_cast<unsigned char>(0));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[6]), static_cast<unsigned char>(1));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[8]), static_cast<unsigned char>(45));
+        NOVA_CHECK_STR_EQ(packet.substr(9), std::string(23, '\0'));
+
+        // capability check
+        NOVA_CHECK_TRUE(nova::mysql::serverSupportsSsl(0x0000ffff));
+        NOVA_CHECK_FALSE(nova::mysql::serverSupportsSsl(0x00000001));
+        NOVA_CHECK_TRUE(nova::mysql::serverSupportsSsl(nova::mysql::kClientSsl));
+    }
+
+    // ---- 11. timeouts (defaults + override + invalid) ----
+    {
+        const nova::Timeouts defaults = nova::parseTimeouts({});
+        NOVA_CHECK_EQ(defaults.connectMs, 10000);
+        NOVA_CHECK_EQ(defaults.readMs, 0);
+        NOVA_CHECK_EQ(defaults.writeMs, 0);
+
+        std::map<std::string, std::string> params;
+        params["connect_timeout"] = "5";
+        params["read_timeout"] = "2";
+        const nova::Timeouts tuned = nova::parseTimeouts(params);
+        NOVA_CHECK_EQ(tuned.connectMs, 5000);
+        NOVA_CHECK_EQ(tuned.readMs, 2000);
+
+        std::map<std::string, std::string> bad;
+        bad["read_timeout"] = "-1";
+        NOVA_CHECK_THROWS(nova::parseTimeouts(bad));
+    }
+
+    // ---- 12. ssl-mode=REQUIRED: TLS off build me saaf DbError ----
+    {
+        bool threw = false;
+        std::string message;
+        try {
+            nova::MySqlDriver driver;
+            driver.open("mysql://root:secret@127.0.0.1:1/app?ssl-mode=REQUIRED");
+        } catch (const nova::DbError& error) {
+            threw = true;
+            message = error.what();
+        }
+        NOVA_CHECK_TRUE(threw);
+        if (!nova::tlsAvailable()) {
+            NOVA_CHECK_TRUE(message.find("TLS support off") != std::string::npos);
+        }
+        // plaintext path (DISABLED / default PREFERRED) waise hi fail hota hai jaise pehle
+        nova::MySqlDriver plain;
+        NOVA_CHECK_THROWS(plain.open("mysql://root:secret@127.0.0.1:1/app?ssl-mode=DISABLED"));
+        NOVA_CHECK_THROWS(plain.open("mysql://root:secret@127.0.0.1:1/app"));
+    }
+
+    // ---- 13. live smoke test (sirf NOVA_TEST_MYSQL_DSN set ho to) ----
     {
         const char* dsn = std::getenv("NOVA_TEST_MYSQL_DSN");
         if (dsn == nullptr || *dsn == '\0') {
