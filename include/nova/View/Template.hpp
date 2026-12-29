@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -78,6 +79,19 @@ public:
     // ---- @csrf token ----
     static void setCsrfToken(const std::string& token);
     static std::string csrfToken();            // default: random UUID v4
+
+    // ---- missing-key warning (dev mode) ----
+    // Default OFF (koi behaviour change nahi). On karo to har wo $variable jo
+    // data me nahi hai record hota hai aur handler bulaya jata hai
+    // (default handler: nova::Log::warn). Dono engine isi path se jate hain —
+    // compiled template bhi Template::evaluateText use karta hai.
+    static void setMissingKeyWarning(bool on);
+    static bool missingKeyWarning();
+    static void setMissingKeyHandler(std::function<void(const std::string&)> handler);
+    static std::vector<std::string> missingKeys();
+    static std::size_t missingKeyCount();
+    static void clearMissingKeys();
+    static void noteMissingKey(const std::string& key);   // internal (expression parser)
 
     // ---- C++ helpers (template ke andar se C++ function) ----
     static void helper(const std::string& name, Helper fn);    // {{ price($x) }} -> aapka lambda

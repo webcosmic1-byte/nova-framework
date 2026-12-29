@@ -37,8 +37,13 @@ namespace nova {
 struct CppTemplateOptions {
     std::string functionName = "render";
     std::string namespaceName = "";      // khali = koi namespace nahi
-    std::string sourceName = "";         // comment ke liye ("views/home.html")
+    std::string sourceName = "";         // comment + #line ke liye ("views/home.html")
     bool includePrologue = true;         // #include lines + lambdas
+    // ---- #line directives ----
+    // generated code me `#line <templateLine> "<sourceName>"` lagta hai, isliye
+    // compiler ki error template file + line par dikhti hai (generated .cpp par nahi).
+    bool lineDirectives = true;          // false = koi #line nahi (plain generated file)
+    std::string generatedName = "nova_generated.cpp";  // tail wapas isi file par point karta hai
 };
 
 class CppTemplate {

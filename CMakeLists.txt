@@ -29,6 +29,11 @@ project(nova-framework
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+# ---- nova_add_views(): template -> .cpp ka ready-made CMake integration ----
+# Installed Nova me bhi yahi file jaati hai (NovaConfig.cmake use include karta hai).
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(NovaViews)
+
 # ---- Third-party: nlohmann json ----
 # Repo me nahi rakha jata; CMake configure karte waqt GitHub se aata hai.
 # PRIVATE hai: sirf Nova ke andar (src/Json/Json.cpp) use hota hai,
@@ -343,6 +348,8 @@ option(NOVA_BUILD_EXAMPLES "Build the nova example programs" OFF)
 if (NOVA_IS_TOP_LEVEL)
     add_executable(nova-tpl tools/nova-tpl/main.cpp)
     target_link_libraries(nova-tpl PRIVATE Nova::nova)
+    # installed nova-tpl: user ke project me nova_add_views() ise dhundh leta hai
+    install(TARGETS nova-tpl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif ()
 
 # ---- Examples: chhote programs jo framework ka use dikhate hain ----
@@ -372,6 +379,11 @@ if (NOVA_BUILD_TESTS)
             continue ()
         endif ()
 
+        if (test_name STREQUAL "ViewParityTest")
+            # Isko niche alag se banate hain (nova_add_views() se generated .cpp chahiye)
+            continue ()
+        endif ()
+
         add_executable(${test_name} "${test_source}")
         target_link_libraries(${test_name} PRIVATE Nova::nova)
         # tests expected version .env se padhte hain (hardcoded nahi)
@@ -384,6 +396,22 @@ if (NOVA_BUILD_TESTS)
         endif ()
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach ()
+
+    # ---- ViewParityTest: interpreter vs compiled output byte-identical ----
+    # Yahan nova_add_views() hi templates ko .cpp me badalta hai — matlab
+    # ye test item #2 (CMake function) ko bhi cover karta hai.
+    add_executable(ViewParityTest tests/View/ViewParityTest.cpp)
+    target_link_libraries(ViewParityTest PRIVATE Nova::nova)
+    target_compile_definitions(ViewParityTest PRIVATE
+            NOVA_ENV_FILE="${CMAKE_CURRENT_SOURCE_DIR}/.env"
+            NOVA_ENV_EXAMPLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/.env.example"
+            NOVA_VIEW_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/View/fixtures")
+    nova_add_views(ViewParityTest
+            tests/View/fixtures/hello.nova
+            tests/View/fixtures/greet.nova
+            tests/View/fixtures/escaping.nova
+            tests/View/fixtures/math.nova)
+    add_test(NAME ViewParityTest COMMAND ViewParityTest)
 endif ()
 
 if(MINGW)
@@ -425,6 +453,7 @@ write_basic_package_version_file(
 install(FILES
         "${CMAKE_CURRENT_BINARY_DIR}/NovaConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/NovaConfigVersion.cmake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/NovaViews.cmake"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Nova
 )
 

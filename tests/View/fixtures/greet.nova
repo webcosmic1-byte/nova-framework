@@ -1,0 +1,2 @@
+<div class="card">{{-- chhupa hua note --}}<span>{{ $user.name }}</span> ({{ $user.age }})</div>
+<p>2 + 3 = {{ 2 + 3 }} and {{ $a + $b }} is the sum</p>

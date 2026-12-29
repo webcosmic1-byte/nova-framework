@@ -29,6 +29,7 @@ void printUsage()
         "  -n <namespace>  generated namespace (default: file path se)\n"
         "  -f <function>   function name (default: render)\n"
         "  --no-prologue   #include / helper lines mat likho\n"
+        "  --no-line-directives  #line directives mat likho\n"
         "  -h, --help      ye help\n"
         "\n"
         "Template me:\n"
@@ -47,6 +48,7 @@ int main(int argc, char** argv)
     std::string ns;
     std::string function = "render";
     bool noPrologue = false;
+    bool noLineDirectives = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -62,6 +64,8 @@ int main(int argc, char** argv)
             function = argv[++i];
         } else if (arg == "--no-prologue") {
             noPrologue = true;
+        } else if (arg == "--no-line-directives") {
+            noLineDirectives = true;
         } else if (!arg.empty() && arg[0] == '-') {
             std::fprintf(stderr, "nova-tpl: pata nahi chala option: %s\n", arg.c_str());
             return 2;
@@ -83,6 +87,7 @@ int main(int argc, char** argv)
     options.sourceName = input;
     options.namespaceName = ns.empty() ? nova::CppTemplate::namespaceFromPath(input) : ns;
     options.includePrologue = !noPrologue;
+    options.lineDirectives = !noLineDirectives;
 
     try {
         const std::string code = nova::CppTemplate::compileFileToCpp(input, options);

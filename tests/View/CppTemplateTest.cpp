@@ -139,6 +139,66 @@ NOVA_TEST_MAIN("nova::CppTemplate")
         NOVA_CHECK(code.find("@you.com") != std::string::npos);
     }
 
+    // ---- #line directives: compiler error template file + line par dikhe ----
+    {
+        const std::string tpl =
+            "<h1>{{ $title }}</h1>\n"                                  // line 1
+            "<p>{{ $body }}</p>\n"                                     // line 2
+            "{{-- note --}}\n"                                         // line 3
+            "<ul>\n"                                                   // line 4
+            "@cpp{\n"                                                  // line 5
+            "    for (int i = 0; i < 2; ++i) {\n"                      // line 6
+            "        out += \"<li>\" + esc(str(data[\"items\"][i])) + \"</li>\";\n"  // line 7
+            "    }\n"                                                  // line 8
+            "}\n"                                                      // line 9
+            "</ul>\n";                                                 // line 10
+
+        CppTemplateOptions opts;
+        opts.namespaceName = "views";
+        opts.sourceName = "views/home.nova";
+        const std::string code = CppTemplate::compileToCpp(tpl, opts);
+
+        // template ki line par point karta hai
+        NOVA_CHECK(code.find("#line 1 \"views/home.nova\"") != std::string::npos);
+        NOVA_CHECK(code.find("#line 2 \"views/home.nova\"") != std::string::npos);
+        // @cpp block: har source line ka apna #line
+        NOVA_CHECK(code.find("#line 6 \"views/home.nova\"") != std::string::npos);
+        NOVA_CHECK(code.find("#line 7 \"views/home.nova\"") != std::string::npos);
+        NOVA_CHECK(code.find("#line 8 \"views/home.nova\"") != std::string::npos);
+        // aur line 7 wala directive bilkul usi source line se pehle hai
+        const std::size_t d7 = code.find("#line 7 \"views/home.nova\"");
+        const std::size_t line7Code = code.find("out += \"<li>\" + esc(str(data[\"items\"][i]))");
+        NOVA_CHECK(d7 != std::string::npos && line7Code != std::string::npos && d7 < line7Code);
+
+        // tail wapas generated file par (return out; template ko blame na ho)
+        const std::size_t reset = code.find("nova_generated.cpp");
+        const std::size_t ret = code.find("return out;");
+        NOVA_CHECK(reset != std::string::npos);
+        NOVA_CHECK(ret != std::string::npos);
+        NOVA_CHECK(reset < ret);
+        const std::size_t resetDir = code.rfind("#line ", reset);
+        NOVA_CHECK(resetDir != std::string::npos);
+        NOVA_CHECK(code.find('\n', resetDir) > reset);   // reset usi directive ki line par hai
+
+        // sourceName khali -> "<template>"
+        const std::string anon = CppTemplate::compileToCpp("<p>{{ $x }}</p>");
+        NOVA_CHECK(anon.find("#line 1 \"<template>\"") != std::string::npos);
+
+        // generatedName option
+        CppTemplateOptions named = opts;
+        named.generatedName = "views/home_tpl.cpp";
+        const std::string namedCode = CppTemplate::compileToCpp(tpl, named);
+        NOVA_CHECK(namedCode.find("\"views/home_tpl.cpp\"") != std::string::npos);
+        NOVA_CHECK(namedCode.find("\"nova_generated.cpp\"") == std::string::npos);
+
+        // switch: lineDirectives = false -> koi #line nahi
+        CppTemplateOptions plain = opts;
+        plain.lineDirectives = false;
+        const std::string plainCode = CppTemplate::compileToCpp(tpl, plain);
+        NOVA_CHECK(plainCode.find("#line") == std::string::npos);
+        NOVA_CHECK(plainCode.find("out += \"<li>\" + esc(str(data[\"items\"][i]))") != std::string::npos);
+    }
+
     // ---- Template::helper + evaluate ----
     {
         Template::helper("double_it", [](const std::vector<Json>& args) {

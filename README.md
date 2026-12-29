@@ -218,7 +218,7 @@ src/                   implementations (built into the `nova` library)
 tests/                 self-check programs (one executable per file, run by CTest)
 examples/              chhote chalne wale programs (cmake -DNOVA_BUILD_EXAMPLES=ON)
 docs/                  guides: har module ka page (index: docs/README.md)
-cmake/                 CMake package config (NovaConfig.cmake.in)
+cmake/                 CMake package config (NovaConfig.cmake.in) + nova_add_views() (NovaViews.cmake)
 tools/                 nova-tpl (HTML @cpp blocks -> .cpp compiler)
 ```
 

@@ -17,6 +17,7 @@
 #include <stdexcept>
 
 #include <nova/File/FileSystem.hpp>
+#include <nova/Log.hpp>
 #include <nova/Uuid.hpp>
 
 namespace nova {
@@ -545,6 +546,9 @@ private:
             ++pos_;
             const std::string name = readIdent();
             if (name.empty()) throw TemplateError("Template: $ ke baad variable ka naam chahiye");
+            // dev-mode: data me na ho to chup-chaap khali mat chhodo — warn karo.
+            // (compiled template bhi isi parser se guzarta hai)
+            if (ctx_.isObject() && !ctx_.contains(name)) Template::noteMissingKey(name);
             return ctx_[name];
         }
 
@@ -2040,6 +2044,81 @@ std::string Template::csrfToken()
         csrfTokenStorage() = Uuid::v4().toString();
     }
     return csrfTokenStorage();
+}
+
+// ============================================================
+//  missing-key warning (dev mode)
+// ============================================================
+
+namespace {
+struct MissingKeyState {
+    bool enabled = false;
+    std::function<void(const std::string&)> handler;
+    std::vector<std::string> keys;
+};
+
+MissingKeyState& missingKeyState()
+{
+    static MissingKeyState state;
+    return state;
+}
+
+std::mutex& missingKeyMutex()
+{
+    static std::mutex m;
+    return m;
+}
+} // namespace
+
+void Template::setMissingKeyWarning(bool on)
+{
+    std::lock_guard<std::mutex> lock(missingKeyMutex());
+    missingKeyState().enabled = on;
+}
+
+bool Template::missingKeyWarning()
+{
+    std::lock_guard<std::mutex> lock(missingKeyMutex());
+    return missingKeyState().enabled;
+}
+
+void Template::setMissingKeyHandler(std::function<void(const std::string&)> handler)
+{
+    std::lock_guard<std::mutex> lock(missingKeyMutex());
+    missingKeyState().handler = std::move(handler);
+}
+
+std::vector<std::string> Template::missingKeys()
+{
+    std::lock_guard<std::mutex> lock(missingKeyMutex());
+    return missingKeyState().keys;
+}
+
+std::size_t Template::missingKeyCount()
+{
+    std::lock_guard<std::mutex> lock(missingKeyMutex());
+    return missingKeyState().keys.size();
+}
+
+void Template::clearMissingKeys()
+{
+    std::lock_guard<std::mutex> lock(missingKeyMutex());
+    missingKeyState().keys.clear();
+}
+
+void Template::noteMissingKey(const std::string& key)
+{
+    std::function<void(const std::string&)> handler;
+    {
+        std::lock_guard<std::mutex> lock(missingKeyMutex());
+        MissingKeyState& state = missingKeyState();
+        if (!state.enabled) return;
+        state.keys.push_back(key);
+        handler = state.handler;
+    }
+    // handler lock ke bahar chalao (handler khud missingKeys() bula sakta hai)
+    if (handler) handler(key);
+    else Log::warn("template: missing key " + key);
 }
 
 // ============================================================

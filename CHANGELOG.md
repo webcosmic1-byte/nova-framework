@@ -4,6 +4,33 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (View engine: #line, nova_add_views, parity test, missing-key warning)
+
+- **View / CppTemplate**: generated `.cpp` me **`#line` directives** — har part
+  se pehle `#line <templateLine> "<sourceName>"`, `@cpp{ ... }` block ki har
+  line ke liye alag, aur function ke tail se pehle wapas
+  `#line <n> "<generatedName>"`. Matlab compiler error ab **template file +
+  line** par dikhti hai. Naye options: `lineDirectives` (default `true`) aur
+  `generatedName` (default `nova_generated.cpp`); CLI me
+  `nova-tpl --no-line-directives`.
+- **View / CMake**: naya `cmake/NovaViews.cmake` — `nova_add_views(<target>
+  <view.nova> ... [NAMESPACE] [FUNCTION] [OUTPUT_DIR] [TOOL])`. Ek line me
+  template se `.cpp` banake target me add hota hai (`add_custom_command`, tool
+  default = in-tree `nova-tpl` target ya installed binary). Repo ka
+  `CMakeLists.txt` ise include karta hai, install hota hai, aur
+  `NovaConfig.cmake` installed Nova me ise include karta hai. `nova-tpl` ab
+  install bhi hota hai.
+- **View / Template**: dev-mode **missing-key warning** —
+  `setMissingKeyWarning(bool)`, `missingKeyWarning()`,
+  `setMissingKeyHandler(fn)`, `missingKeys()`, `missingKeyCount()`,
+  `clearMissingKeys()`. Default handler `nova::Log::warn("template: missing key
+  <key>")`; default OFF (koi behaviour change nahi). Check `$variable` resolve
+  hone par hota hai, isliye interpreter aur compiled dono me chalta hai.
+- **Tests**: naya `tests/View/ViewParityTest.cpp` + `tests/View/fixtures/*.nova`
+  — interpreter (`Template::render`) aur compiled (`nova_add_views()` se bana
+  function) ka output byte-identical; fixtures sirf shared subset use karte hain.
+  `CppTemplateTest` me `#line` ke checks, `TemplateTest` me missing-key ke checks.
+
 ### Added (Database Dialect + TLS/cloud connections)
 
 - **Database**: naya `nova::Dialect` (`include/nova/Database/Dialect.hpp` +

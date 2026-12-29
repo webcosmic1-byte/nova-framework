@@ -1,0 +1,2 @@
+{{ 7 * 6 }} {{ 10 - 3 }} {{ $a + $b }} {{ count($items) }}
+{{ upper($name) }} {{ lower($name) }} {{ 'lit' }} {{ "dq" }}

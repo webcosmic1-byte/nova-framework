@@ -462,6 +462,66 @@ int main()
         View::clearShared();
     }
 
+    // ---- missing-key warning (dev mode) ----
+    {
+        const Template tpl;
+        Template::setMissingKeyHandler(nullptr);
+        Template::clearMissingKeys();
+        checkBool("missingKeyWarning default", Template::missingKeyWarning(), false);
+
+        // OFF (default): koi record nahi, koi behaviour change nahi
+        checkStr("missing key OFF", tpl.render("{{ $nope }}", Json::object()), "");
+        checkInt("missing key OFF count", static_cast<long long>(Template::missingKeyCount()), 0);
+
+        std::vector<std::string> seen;
+        Template::setMissingKeyHandler([&seen](const std::string& key) { seen.push_back(key); });
+        Template::setMissingKeyWarning(true);
+        checkBool("missingKeyWarning ON", Template::missingKeyWarning(), true);
+
+        checkStr("missing key ON", tpl.render("{{ $nope }}", Json::object()), "");
+        checkInt("missing key count", static_cast<long long>(Template::missingKeyCount()), 1);
+        checkStr("missing key name", seen.empty() ? std::string() : seen[0], "nope");
+        checkInt("missing key handler calls", static_cast<long long>(seen.size()), 1);
+
+        // key maujood ho -> warning nahi
+        Template::clearMissingKeys();
+        seen.clear();
+        checkStr("present key", tpl.render("{{ $name }}", Json::object({{"name", "Nova"}})), "Nova");
+        checkInt("present key count", static_cast<long long>(Template::missingKeyCount()), 0);
+        checkInt("present key handler calls", static_cast<long long>(seen.size()), 0);
+
+        // $user.name, user hi nahi hai -> "user" warn hota hai
+        Template::clearMissingKeys();
+        seen.clear();
+        checkStr("dotted missing", tpl.render("{{ $user.name }}", Json::object()), "");
+        checkStr("dotted missing key", seen.empty() ? std::string() : seen[0], "user");
+        checkInt("dotted missing count", static_cast<long long>(Template::missingKeyCount()), 1);
+
+        // compiled route bhi isi path se jata hai (Template::evaluateText)
+        Template::clearMissingKeys();
+        seen.clear();
+        checkStr("compiled route missing", Template::evaluateText("$nope", Json::object(), true), "");
+        checkInt("compiled route count", static_cast<long long>(Template::missingKeyCount()), 1);
+
+        // handler na ho to default handler (nova::Log::warn) chalta hai — crash nahi
+        Template::setMissingKeyHandler(nullptr);
+        Template::clearMissingKeys();
+        checkStr("default handler", tpl.render("{{ $nope }}", Json::object()), "");
+        checkInt("default handler count", static_cast<long long>(Template::missingKeyCount()), 1);
+
+        // OFF kar do -> phir se chup
+        Template::setMissingKeyWarning(false);
+        Template::clearMissingKeys();
+        seen.clear();
+        Template::setMissingKeyHandler([&seen](const std::string& key) { seen.push_back(key); });
+        checkStr("warning off", tpl.render("{{ $nope }}", Json::object()), "");
+        checkInt("warning off count", static_cast<long long>(Template::missingKeyCount()), 0);
+        checkInt("warning off handler calls", static_cast<long long>(seen.size()), 0);
+
+        Template::setMissingKeyHandler(nullptr);
+        Template::clearMissingKeys();
+    }
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");
