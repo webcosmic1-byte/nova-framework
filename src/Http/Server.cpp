@@ -892,7 +892,16 @@ void Server::acceptLoop()
                 if (c->fd == kInvalidSocket) continue;
                 if (re & kPollOut) onWritable(c);
                 if (c->fd == kInvalidSocket) continue;
-                if (re & POLLHUP) closeConn(c);
+                if (re & POLLHUP) {
+                    // POLLHUP = peer ne apni write side band kar di (FIN).
+                    // Windows par graceful half-close par bhi POLLHUP aata hai
+                    // (Linux par nahi), isliye turant band mat karo: response
+                    // worker me ban raha ho ya out me pada ho to pehle bhejne
+                    // do — closing sweep uske baad connection band karegi.
+                    c->readEof = true;
+                    if (!c->closing.load()) c->closing.store(true);
+                    if (!c->inFlight.load() && !wantWrite(*c)) closeConn(c);
+                }
             }
         }
 

@@ -4,6 +4,16 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — Server POLLHUP on half-close)
+
+- **Http Server**: peer ke half-close (FIN) par Windows ka `WSAPoll` `POLLHUP` bhi
+  deta hai (Linux par nahi). Pehle loop `POLLHUP` par turant `closeConn` kar deta
+  tha, isliye worker me ban raha response bheje bina connection band ho jaata tha
+  — `HttpFixRegressionTest` ke half-close checks Windows par fail the. Ab
+  `POLLHUP` par pehle `readEof` + `closing` set hote hain aur connection tabhi
+  band hota hai jab koi request in-flight na ho aur out me kuch pending na ho
+  (closing sweep response bhejne ke baad band karta hai).
+
 ### Fixed (Windows CI — Template.cpp `__builtin_*_overflow`)
 
 - **Template**: `src/View/Template.cpp` ke checked arithmetic helpers (`checkedAdd`,
