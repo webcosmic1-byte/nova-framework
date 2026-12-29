@@ -3,6 +3,7 @@
 Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 ## Ho gaya
+- **Database core** (SQLite driver, prepared statements, transactions, query log) — `docs/database.md`
 - Core: Json, String, Math, Date, Uuid, Version, Log, Array, Map, Config, Regex, Test
 - File, Http (server/client/router/websocket/TLS), Api layer, View
 - **Crypto + Encoding + Random**
@@ -24,7 +25,7 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Game renderer + navmesh** (`Renderer` software 2D + 3D — line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, z-buffered flat 3D triangles, `RenderStats`, `RenderTarget` backend interface; `NavMesh` convex polygons + `build()` neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()`) — `docs/renderer.md`, `docs/navmesh.md`
 
 ## Aage
-- Database (SQLite/Postgres/MySQL) + Query Builder + Migrations + ORM
+- Database (Postgres/MySQL driver) + Query Builder + Migrations + Seeder/Factory + ORM + Connection pool
 - Auth (JWT, sessions, RBAC), Rate limiter, CSRF
 - Cache, Queue/Jobs, Events, Scheduler, Mail
 - HTTP upgrade (streaming, SSE, multipart upload, middleware pipeline)

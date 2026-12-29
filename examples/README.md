@@ -111,6 +111,12 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | `game_renderer_example.cpp` | `nova::Renderer`: line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, 3D z-buffered triangles (nazdeek wala jeetta hai) + 2D HUD upar | `./build/example_game_renderer_example` |
 | `game_navmesh_example.cpp` | `nova::NavMesh`: polygons + `build()`, queries, A* + funnel path, L-shape corridor, hole, `fromTilemap()` deewar ke aas-paas | `./build/example_game_navmesh_example` |
 
+## Database
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `database_example.cpp` | Database core: `Connection` + SQLite (`:memory:`), `exec`/`query`, `?` binding (injection safe), prepared statement reuse, transactions + savepoint, query log + callback | `./build/example_database_example` |
+
 ## Try karo
 
 ```bash

@@ -4,6 +4,21 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Database core — SQLite)
+
+- **Database**: naya `nova::Connection` + SQLite driver (`nova::SqliteDriver`,
+  `Driver` interface + `DriverFactory`; Postgres/MySQL aage), `?` prepared
+  statements (`nova::PreparedStatement` — bind/step/execute/reset, injection
+  safe), transactions (`begin`/`commit`/`rollback` + `savepoint`/
+  `releaseSavepoint`/`rollbackTo`), query log/profiling (`nova::QueryLog`,
+  `setLogging`, `log`, `clearLog`, `queryCount`, `totalTimeMs`, callback),
+  `nova::ResultSet` (index ya naam se columns), `nova::Value`
+  (NULL/int/double/text/blob), `nova::DbError` (sqlite code ke saath).
+  SQLite amalgamation CMake configure par fetch hota hai (`nova_sqlite`,
+  private link) — isliye project me `LANGUAGES C CXX`. Naya
+  `docs/database.md`, `examples/database_example.cpp`,
+  `tests/Database/DatabaseTest.cpp` + `DatabaseTransactionTest.cpp`.
+
 ### Fixed (Windows CI — Server POLLHUP on half-close)
 
 - **Http Server**: peer ke half-close (FIN) par Windows ka `WSAPoll` `POLLHUP` bhi

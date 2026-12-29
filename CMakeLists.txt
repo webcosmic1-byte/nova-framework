@@ -14,10 +14,17 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.env")
 endif ()
 message(STATUS "Nova: version ${NOVA_VERSION} (.env se)")
 
+# C bhi chahiye: SQLite ka amalgamation (sqlite3.c) C me hai.
+# Agar user ne sirf CXX compiler diya (e.g. zig/clang wrapper) to C ke liye bhi
+# wahi use karo — warna CMake default `cc` dhoondhta hai jo kahin install nahi hai.
+if (NOT DEFINED CMAKE_C_COMPILER AND DEFINED CMAKE_CXX_COMPILER)
+    set(CMAKE_C_COMPILER "${CMAKE_CXX_COMPILER}")
+endif ()
+
 project(nova-framework
         VERSION ${NOVA_VERSION}
         DESCRIPTION "Nova - C++ web framework"
-        LANGUAGES CXX)
+        LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -56,6 +63,34 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(cpp_httplib)
 # MakeAvailable ne ${cpp_httplib_SOURCE_DIR} set kar diya hai (header wahi se aata hai)
+
+# ---- Third-party: SQLite (amalgamation, public domain) ----
+# Repo me nahi rakha jata: configure karte waqt sirf sqlite3.c + sqlite3.h aate hain.
+# Ek chhoti static library (nova_sqlite) banti hai jo sirf Nova ke andar link hoti
+# hai (PRIVATE) — user ko sqlite3.h include nahi karna padta, wo <nova/Database.hpp>
+# use karta hai.
+#
+# NOTE: repo me CMakeLists nahi hai (sirf amalgamation files), isliye SOURCE_SUBDIR
+# nonexistent rakha hai taaki add_subdirectory na ho.
+FetchContent_Declare(
+        nova_sqlite_src
+        GIT_REPOSITORY https://github.com/azadkuh/sqlite-amalgamation.git
+        GIT_TAG 15d0ff10ebc7e7225eced1de84bb52137000899b
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR "cmake/nova-unused-subdir"
+)
+FetchContent_MakeAvailable(nova_sqlite_src)
+
+add_library(nova_sqlite STATIC ${nova_sqlite_src_SOURCE_DIR}/sqlite3.c)
+
+target_include_directories(nova_sqlite PUBLIC ${nova_sqlite_src_SOURCE_DIR})
+
+# SQLite ka code third-party hai: uske warnings hamare nahi, isliye chup.
+target_compile_options(nova_sqlite PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-w -x c>
+        $<$<C_COMPILER_ID:MSVC>:/w>)
+
+# Windows par sqlite ko bhi winsock/threade nahi chahiye (pure C, stdlib kaafi hai).
 
 # ---- Library ----
 # Asli framework me GLOB nahi, file ke naam haath se likhte hai.
@@ -144,6 +179,13 @@ add_library(nova
         src/Format/Protobuf.cpp
         src/Format/Sql.cpp
         src/Format/Diff.cpp
+        src/Database/DbError.cpp
+        src/Database/Value.cpp
+        src/Database/ResultSet.cpp
+        src/Database/QueryLog.cpp
+        src/Database/SqliteDriver.cpp
+        src/Database/PreparedStatement.cpp
+        src/Database/Connection.cpp
         src/Time/Duration.cpp
         src/Time/Timer.cpp
         src/Time/Clock.cpp
@@ -207,6 +249,12 @@ target_include_directories(nova PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
 
 # cpp-httplib (HTTP client): PRIVATE include dir, user ko dikhta nahi
 target_include_directories(nova PRIVATE ${cpp_httplib_SOURCE_DIR})
+
+# SQLite: PRIVATE link + PRIVATE include dir (sqlite3.h sirf Nova ke andar).
+# Static library hai, isliye user ke binary me seedha chali jaati hai.
+target_link_libraries(nova PRIVATE $<BUILD_INTERFACE:nova_sqlite>)
+# nova_sqlite ka include path sirf nova ke sources ko milta hai.
+target_include_directories(nova PRIVATE $<BUILD_INTERFACE:${nova_sqlite_src_SOURCE_DIR}>)
 
 # Windows: winsock (Server/Client dono use karte hain)
 if (WIN32)

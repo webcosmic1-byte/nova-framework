@@ -1,0 +1,36 @@
+#pragma once
+
+// ============================================================
+//  <nova/Database.hpp> — ek hi include me poora Database core
+//
+//      #include <nova/Database.hpp>
+//
+//      nova::Connection db;
+//      db.open(":memory:");
+//      db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)");
+//      db.query("INSERT INTO t (name) VALUES (?)", {"Ram"});
+//      auto rs = db.query("SELECT name FROM t");
+//      rs.row(0).getString("name");       // "Ram"
+//
+//  Andar kya hai:
+//      nova::Connection        — open/close, exec, query, transactions, log
+//      nova::PreparedStatement — ? binding, step/execute, reset
+//      nova::ResultSet         — rows + columns (index ya naam se)
+//      nova::Value             — NULL/int/double/text/blob
+//      nova::QueryLog          — har statement ka record (sql, time, rows)
+//      nova::Driver            — driver interface (SQLite abhi; PG/MySQL aage)
+//      nova::SqliteDriver      — SQLite driver
+//      nova::DriverFactory     — naam se driver
+//      nova::DbError           — error (sqlite code ke saath)
+//
+//  Query builder, migrations aur ORM aage ke rounds me aate hain.
+// ============================================================
+
+#include <nova/Database/Connection.hpp>
+#include <nova/Database/DbError.hpp>
+#include <nova/Database/Driver.hpp>
+#include <nova/Database/PreparedStatement.hpp>
+#include <nova/Database/QueryLog.hpp>
+#include <nova/Database/ResultSet.hpp>
+#include <nova/Database/SqliteDriver.hpp>
+#include <nova/Database/Value.hpp>
