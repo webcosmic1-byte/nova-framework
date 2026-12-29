@@ -9,6 +9,7 @@
 #include <nova/Database/DbError.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/PreparedStatement.hpp>
+#include <nova/Database/QueryBuilder.hpp>
 #include <nova/Database/QueryLog.hpp>
 #include <nova/Database/ResultSet.hpp>
 #include <nova/Database/Value.hpp>
@@ -67,6 +68,10 @@ public:
 
     long long lastInsertId() const;
     long long changes() const;
+
+    // ---- query builder ----
+    // db.table("users").where("age", ">", 18).orderBy("name").get()
+    QueryBuilder table(const std::string& name) { return QueryBuilder(*this).table(name); }
 
     // ---- transactions ----
     void begin();

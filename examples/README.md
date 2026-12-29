@@ -116,6 +116,7 @@ Har file ka target `example_<file name>` hota hai (e.g. `math_example.cpp` ->
 | File | Kya dikhata hai | Run |
 |---|---|---|
 | `database_example.cpp` | Database core: `Connection` + SQLite (`:memory:`), `exec`/`query`, `?` binding (injection safe), prepared statement reuse, transactions + savepoint, query log + callback | `./build/example_database_example` |
+| `database_query_example.cpp` | `nova::QueryBuilder`: `toSql()`/`bindings()` bina DB, `table`/`select`/`where`/`whereIn`/`whereRaw`/`join`/`groupBy`/`having`/`orderBy`/`limit`, `insert`/`insertRows`/`update`/`remove`/`count`/`exists`, injection-safe values; `nova::ConnectionPool`: RAII `PooledConnection`, reuse, reconnect, `closeAll` | `./build/example_database_query_example` |
 
 ## Try karo
 

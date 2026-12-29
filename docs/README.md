@@ -36,7 +36,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [jwt.md](jwt.md) | `nova::Jwt` — JWT (HS256) create, verify, refresh |
 | [result.md](result.md) | `nova::Result<T, E>`, `Result<void, E>`, `nova::Error`, `ResultError` |
 | [formats.md](formats.md) | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` |
-| [database.md](database.md) | Database core — `nova::Connection`, `SqliteDriver`, `PreparedStatement` (`?` binding), transactions + savepoints, `QueryLog`, `ResultSet`, `Value`, `Driver` interface |
+| [database.md](database.md) | Database — `nova::Connection`, `SqliteDriver`, `PreparedStatement` (`?` binding), transactions + savepoints, `QueryLog`, `ResultSet`, `Value`, `Driver` interface, `QueryBuilder` (SQL builder, `?` bindings only), `ConnectionPool` (RAII `PooledConnection`, reconnect) |
 | [time.md](time.md) | `nova::Duration`, `Timer`, `Clock`, `Timezone` |
 | [memory.md](memory.md) | `nova::ArenaAllocator`, `PoolAllocator`, `ObjectPool`, `SmallVector`, `RingBuffer` |
 | [serialization.md](serialization.md) | `nova::BinaryWriter` / `BinaryReader`, `MessagePack`, `Cbor`, `Bson` |

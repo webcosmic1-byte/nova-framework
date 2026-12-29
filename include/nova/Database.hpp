@@ -22,14 +22,18 @@
 //      nova::SqliteDriver      — SQLite driver
 //      nova::DriverFactory     — naam se driver
 //      nova::DbError           — error (sqlite code ke saath)
+//      nova::QueryBuilder      — Laravel jaisa SQL builder (? binding only)
+//      nova::ConnectionPool    — connections ka pool (RAII PooledConnection)
 //
-//  Query builder, migrations aur ORM aage ke rounds me aate hain.
+//  Migrations, seeder aur ORM aage ke rounds me aate hain.
 // ============================================================
 
 #include <nova/Database/Connection.hpp>
+#include <nova/Database/ConnectionPool.hpp>
 #include <nova/Database/DbError.hpp>
 #include <nova/Database/Driver.hpp>
 #include <nova/Database/PreparedStatement.hpp>
+#include <nova/Database/QueryBuilder.hpp>
 #include <nova/Database/QueryLog.hpp>
 #include <nova/Database/ResultSet.hpp>
 #include <nova/Database/SqliteDriver.hpp>

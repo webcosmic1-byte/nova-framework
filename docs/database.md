@@ -1,8 +1,8 @@
-# Database core (SQLite)
+# Database (SQLite) — core, QueryBuilder, ConnectionPool
 
-Nova ka database ka pehla hissa: **connection + SQLite driver + prepared statements +
-transactions + query logging**. Query builder, migrations aur ORM aage ke rounds me
-aate hain.
+Nova ka database hissa: **connection + SQLite driver + prepared statements +
+transactions + query logging + QueryBuilder + ConnectionPool**. Migrations,
+seeder aur ORM aage ke rounds me aate hain.
 
 Ek hi include:
 
@@ -276,17 +276,206 @@ SQLite public domain hai.
 
 Isi wajah se project me `LANGUAGES C CXX` hai (`sqlite3.c` C me hai).
 
-## 10. Abhi kya nahi hai
+## 10. QueryBuilder (Laravel jaisa SQL builder)
 
-- Query builder (`DB::table("users")->where(...)`) — next round
+`nova::QueryBuilder` SQL banata hai aur (connection ho to) chalata bhi hai.
+Value **kabhi** SQL string me nahi jaati — sab `?` bindings hain.
+
+```cpp
+#include <nova/Database.hpp>
+
+nova::Connection db;
+db.open(":memory:");
+db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER, city TEXT)");
+
+// Connection se: db.table("users") ek ready builder deta hai
+auto rs = db.table("users")
+            .select("id", "name")
+            .where("age", ">=", 18)
+            .orderBy("name")                       // default ASC
+            .limit(10)
+            .get();                                // nova::ResultSet
+```
+
+### SQL bina DB chalaye dekho
+
+Builder ko bina connection ke bhi bana sakte hain — sirf SQL + bindings:
+
+```cpp
+nova::QueryBuilder qb;
+qb.table("users").select("id", "name").where("age", ">=", 18).orderBy("name").limit(10);
+
+qb.toSql();        // "SELECT id, name FROM users WHERE (age >= ?) ORDER BY name ASC LIMIT 10"
+qb.bindings();     // { 18 }   (nova::Value ki vector)
+```
+
+`toSql()` / `bindings()` hamesha current statement batate hain — insert/update/
+delete/raw mode me bhi (`setInsert`, `setValues`, `setDelete`, `raw`).
+
+### WHERE ke sab tarah
+
+```cpp
+db.table("users").where("age", ">=", 18);            // where(col, op, value)
+db.table("users").where("name", "Ram");              // where(col, value) -> "="
+db.table("users").where("city", "Delhi").orWhere("city", "Mumbai");
+db.table("users").whereIn("id", {1, 2, 3});          // id IN (?, ?, ?)
+db.table("users").whereNotIn("id", {4, 5});
+db.table("users").whereNull("city").whereNotNull("name");
+db.table("users").orWhereNull("city");
+db.table("users").whereRaw("age > ? OR score > ?", {18, 90.0});   // parens me band hota hai
+db.table("users").orWhereRaw("age > ?", {60});
+```
+
+- Har condition `( ... )` me band hoti hai, isliye `whereRaw` ka `OR` baaki
+  conditions se leak nahi karta.
+- `whereIn` me khaali list -> `1 = 0` (kabhi sach nahi), `whereNotIn` me khaali
+  list -> `1 = 1`.
+- `op` whitelist: `=`, `!=`, `<>`, `<`, `>`, `<=`, `>=`, `LIKE`, `NOT LIKE`.
+  Iske bahar kuch bhi ho to `nova::DbError`.
+
+### JOIN / GROUP BY / HAVING / ORDER / LIMIT
+
+```cpp
+db.table("users")
+  .select("users.name", "orders.total")
+  .join("orders", "users.id", "=", "orders.user_id")            // INNER JOIN
+  .leftJoin("logs", "users.id", "=", "logs.user_id")
+  .groupBy("users.name")                                        // groupBy({"a", "b"}) bhi
+  .having("users.name", "Ram")                                  // ya havingRaw(...)
+  .orderBy("orders.total", nova::QueryBuilder::Order::Desc)     // "desc" string bhi chalega
+  .orderByDesc("users.id")
+  .limit(5).offset(10)
+  .distinct()
+  .get();
+```
+
+`offset()` bina `limit()` ke SQLite me `LIMIT -1 OFFSET n` banata hai.
+
+### INSERT / UPDATE / DELETE
+
+```cpp
+// single row -> last insert id
+long long id = db.table("users").insert(nova::QueryRow{{"name", "Ram"}, {"age", 30}});
+
+// multi-row -> affected rows
+long long n = db.table("users").insertRows({
+    nova::QueryRow{{"name", "Sita"}, {"age", 25}},
+    nova::QueryRow{{"name", "Shyam"}, {"age", 17}},
+});
+
+// update -> affected rows
+long long u = db.table("users").where("id", id).update(nova::QueryRow{{"name", "Sita"}});
+
+// delete -> affected rows  (C++ me `delete` keyword hai, isliye remove())
+long long d = db.table("users").where("age", "<", 18).remove();
+```
+
+`nova::QueryRow` = `std::vector<std::pair<std::string, nova::Value>>` — column
+ka order wahi rehta hai jo aap dete ho. Multi-row insert me sab rows ke columns
+barabar (aur same order me) hone chahiye, warna `DbError`.
+
+### count / exists / first
+
+```cpp
+db.table("users").count();                        // SELECT COUNT(*) -> long long
+db.table("users").where("city", "Delhi").exists();// bool
+db.table("users").where("city", "Delhi").first(); // ResultSet (0 ya 1 row, LIMIT 1)
+```
+
+`count()` groupBy/distinct ke saath rows ki ginti deta hai.
+
+### raw SQL bhi builder se
+
+```cpp
+auto rs = db.table("users")
+            .raw("SELECT COUNT(*) AS c FROM users WHERE age > ?", {20})
+            .get();
+```
+
+### Injection safety
+
+```cpp
+const std::string evil = "x'); DROP TABLE users; --";
+nova::QueryBuilder qb;
+qb.table("users").where("name", evil);
+qb.toSql();        // "SELECT * FROM users WHERE (name = ?)"   <- value SQL me nahi
+qb.bindings()[0].toText();   // evil   <- value sirf data hai
+```
+
+Identifier (table/column) aur operator pehle check hote hain, isliye
+`where("name; DROP TABLE users", "x")` ya `orderBy("name", "sideways")` par
+`nova::DbError` aata hai. Table set na ho to `toSql()` bhi `DbError` deta hai.
+
+### Builder ke modes aur errors
+
+- `get()` / `first()` / `count()` / `exists()` sirf SELECT mode me chalte hain;
+  insert/update/delete mode me `DbError`.
+- Standalone builder (koi connection nahi) execute karne par `DbError`:
+  "koi connection nahi".
+- `update()` bina `where()` poori table badal deta hai (jaise SQL karta hai) —
+  dhyaan rakho.
+
+## 11. ConnectionPool
+
+Ek hi SQLite file ke liye connections ka pool:
+
+```cpp
+nova::ConnectionPool pool("app.db", 4);     // path, maxSize (default 4)
+
+{
+    auto conn = pool.acquire();             // nova::PooledConnection (RAII handle)
+    conn->query("SELECT * FROM users");     // operator->, operator*, connection()
+}                                           // scope khatam -> connection wapas pool me
+
+pool.size();     // ban chuke connections (in use + idle)
+pool.inUse();    // abhi bahar diye hue
+pool.idle();     // khaali pade
+pool.maxSize();
+pool.totalAcquired();   // kitni baar diya gaya
+pool.reconnects();      // kitni baar reconnect karna pada
+pool.closeAll();        // sab band
+```
+
+Kaam kaise karta hai:
+
+- **Lazy open**: constructor me koi DB open nahi hota; pehla `acquire()` kholta hai.
+- **Reuse**: khaali pada connection pehle use hota hai, naya tabhi banta hai jab
+  zaroorat ho (aur `maxSize` tak).
+- **Reconnect**: agar connection band ho gaya (`close()`) ya ping fail hua
+  (`SELECT 1`), `acquire()` usi connection ko dobara khol deta hai — naya banane
+  se pehle. Iski ginti `reconnects()` me aati hai.
+- **Pool thaka hua**: sab `maxSize` connections busy ho to `acquire()` turant
+  `nova::DbError` deta hai (intezaar nahi karta).
+- **RAII**: `PooledConnection` ka destructor `release()` khud bula deta hai.
+  Handle copy nahi hota, move hota hai; `release()` pehle bhi bula sakte ho,
+  dobara bulaana safe hai. Khaali handle par `connection()` `DbError` deta hai.
+- **closeAll()**: sab connections band; jo handle abhi kisi ke paas hain wo
+  `release()` par band ho kar hadd se nikal jaate hain. Pool dobara use ho
+  sakta hai (naye connections banenge).
+- **Thread-safe**: ek mutex; pool ka destructor `closeAll()` karta hai.
+- `":memory:"` pool ke liye theek nahi — har connection ka apna alag RAM DB
+  hota hai. File path do.
+
+```cpp
+// pool + builder saath me
+auto conn = pool.acquire();
+conn->table("users").where("age", ">=", 18).count();
+```
+
+## 12. Abhi kya nahi hai
+
 - Migrations, Seeder / Factory — next round
 - ORM (models) — next round
-- Connection pool
 - PostgreSQL / MySQL driver
 
-## 11. Example aur tests
+## 13. Example aur tests
 
-- `examples/database_example.cpp` — chalta hua example
+- `examples/database_example.cpp` — connection, prepared statements, transactions
+- `examples/database_query_example.cpp` — QueryBuilder + ConnectionPool
 - `tests/Database/DatabaseTest.cpp` — connection, values, resultset, prepared
   statements, injection safety, file database, driver factory
 - `tests/Database/DatabaseTransactionTest.cpp` — transactions, savepoints, query log
+- `tests/Database/QueryBuilderTest.cpp` — SQL generation + bindings (bina DB),
+  injection, select/insert/update/delete/count/exists, joins, groupBy/having
+- `tests/Database/ConnectionPoolTest.cpp` — acquire/release, max size, reconnect,
+  closeAll, RAII handle, pool + QueryBuilder

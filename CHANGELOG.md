@@ -4,6 +4,24 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Database QueryBuilder + ConnectionPool)
+
+- **Database**: naya `nova::QueryBuilder` (Laravel jaisa SQL builder) —
+  `table`/`from`, `select`, `where`/`orWhere` (col+op+value aur col+value),
+  `whereIn`/`whereNotIn`/`orWhereIn`, `whereNull`/`whereNotNull`/`orWhereNull`,
+  `whereRaw`/`orWhereRaw`, `join`/`leftJoin`, `groupBy`, `having`/`havingRaw`,
+  `orderBy` (Order::Asc/Desc ya "asc"/"desc")/`orderByDesc`, `limit`, `offset`,
+  `distinct`; `insert` (single + multi-row), `update`, `remove` (`delete` C++
+  keyword hai), `raw`, `get`/`first`/`count`/`exists`; `toSql()` + `bindings()`
+  bina DB (standalone build mode). Har value `?` bind hoti hai — koi value SQL
+  string me nahi jaati; identifier aur operator whitelist se check hote hain.
+  `Connection::table("users")` factory. Naya `nova::ConnectionPool`
+  (`PooledConnection` RAII handle, lazy open, reuse, band/dead connection ka
+  reconnect, `maxSize` + pool-exhausted error, `size`/`inUse`/`idle`/
+  `totalAcquired`/`reconnects`/`closeAll`, mutex se thread-safe). Naye
+  `tests/Database/QueryBuilderTest.cpp` + `ConnectionPoolTest.cpp`,
+  `examples/database_query_example.cpp`, `docs/database.md` me naye sections.
+
 ### Added (Database core — SQLite)
 
 - **Database**: naya `nova::Connection` + SQLite driver (`nova::SqliteDriver`,

@@ -186,6 +186,8 @@ add_library(nova
         src/Database/SqliteDriver.cpp
         src/Database/PreparedStatement.cpp
         src/Database/Connection.cpp
+        src/Database/QueryBuilder.cpp
+        src/Database/ConnectionPool.cpp
         src/Time/Duration.cpp
         src/Time/Timer.cpp
         src/Time/Clock.cpp
