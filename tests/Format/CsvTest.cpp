@@ -92,4 +92,23 @@ NOVA_TEST_MAIN("nova::Csv")
     // ---- khaali input ----
     NOVA_CHECK_EQ(Csv::parse("").size(), 0u);
 
+    // ---- regression: ek khaali cell wali row ka round-trip ----
+    {
+        const Csv::Rows single = {{ "" }};
+        const std::string text = Csv::write(single);
+        NOVA_CHECK_STR_EQ(text, "\n");
+        const auto rows = Csv::parse(text);
+        const bool oneRow = rows.size() == 1u && rows[0].size() == 1u;
+        NOVA_CHECK_TRUE(oneRow);
+        if (oneRow) NOVA_CHECK_STR_EQ(rows[0][0], "");
+
+        const Csv::Rows both = {{ "" }, { "" }};
+        const auto two = Csv::parse(Csv::write(both));
+        NOVA_CHECK_EQ(two.size(), 2u);
+        // normal trailing newline abhi bhi extra row nahi banata
+        const auto one = Csv::parse("a\n");
+        NOVA_CHECK_EQ(one.size(), 1u);
+        NOVA_CHECK_STR_EQ(one[0][0], "a");
+    }
+
 NOVA_TEST_END()

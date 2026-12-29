@@ -1,6 +1,7 @@
 #include <nova/File/FileSystem.hpp>
 
 #include <cerrno>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -188,7 +189,17 @@ bool FileSystem::isWritable(const std::string& path)
 bool FileSystem::isExecutable(const std::string& path)
 {
 #if defined(_WIN32)
-    return _access(path.c_str(), 0) == 0;
+    // Windows par exec bit nahi hota. Pehle _access(path, 0) sirf existence check tha
+    // -> har maujood file/dir "executable" thi. Ab regular file + exe extension dekhte hain.
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec) || ec) return false;
+    std::string ext = fs::path(path).extension().string();
+    for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    static const char* const kExeExts[] = {".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1"};
+    for (const char* candidate : kExeExts) {
+        if (ext == candidate) return true;
+    }
+    return false;
 #else
     return ::access(path.c_str(), X_OK) == 0;
 #endif
@@ -343,7 +354,10 @@ void FileSystem::writeAll(const std::string& path, const std::string& content)
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) throw FileAccessError("nova::FileSystem::writeAll: cannot open: " + path);
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.flush();   // buffer khali karo — disk full yahan pakda jata hai
     if (!out) throw FileIoError("nova::FileSystem::writeAll: write failed: " + path);
+    out.close();   // close bhi fail ho sakta hai (buffered data tabhi likha jata hai)
+    if (!out) throw FileIoError("nova::FileSystem::writeAll: close failed: " + path);
 }
 
 void FileSystem::appendAll(const std::string& path, const std::string& content)
@@ -351,7 +365,10 @@ void FileSystem::appendAll(const std::string& path, const std::string& content)
     std::ofstream out(path, std::ios::binary | std::ios::app);
     if (!out) throw FileAccessError("nova::FileSystem::appendAll: cannot open: " + path);
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.flush();
     if (!out) throw FileIoError("nova::FileSystem::appendAll: write failed: " + path);
+    out.close();
+    if (!out) throw FileIoError("nova::FileSystem::appendAll: close failed: " + path);
 }
 
 void FileSystem::appendLine(const std::string& path, const std::string& line)
@@ -380,7 +397,10 @@ void FileSystem::writeBytes(const std::string& path, const void* data, std::size
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) throw FileAccessError("nova::FileSystem::writeBytes: cannot open: " + path);
     if (n > 0) out.write(static_cast<const char*>(data), static_cast<std::streamsize>(n));
+    out.flush();
     if (!out) throw FileIoError("nova::FileSystem::writeBytes: write failed: " + path);
+    out.close();
+    if (!out) throw FileIoError("nova::FileSystem::writeBytes: close failed: " + path);
 }
 
 // ============================================================
@@ -543,7 +563,11 @@ std::uintmax_t FileSystem::directorySize(const std::string& path)
     for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
         // per-entry error ke liye alag ec — pehle ek bad entry poora walk rok deta tha
         std::error_code entryEc;
-        if (it->is_regular_file(entryEc)) total += it->file_size(entryEc);
+        if (!it->is_regular_file(entryEc) || entryEc) continue;
+        // stat fail hone par file_size() (uintmax_t)-1 deta hai -> total me nahi jana chahiye
+        const std::uintmax_t size = it->file_size(entryEc);
+        if (entryEc) continue;
+        total += size;
     }
     if (ec) fail("directorySize", ec, path);
     return total;

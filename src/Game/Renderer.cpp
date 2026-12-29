@@ -91,6 +91,9 @@ void CanvasTarget::putPixel(int x, int y, Rgba color)
 Rgba CanvasTarget::getPixel(int x, int y) const
 {
     if (canvas_ == nullptr) { return kTransparent; }
+    // putPixel() ki tarah yahan bhi bounds check (bahar ka pixel = transparent,
+    // warna out-of-range coord par seedha pixel array me read chala jata tha)
+    if (!canvas_->image().inBounds(x, y)) { return kTransparent; }
     return canvas_->pixel(x, y);
 }
 

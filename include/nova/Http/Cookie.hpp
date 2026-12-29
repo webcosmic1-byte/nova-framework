@@ -37,6 +37,9 @@ private:
     bool hasPath_ = false;
     bool hasMaxAge_ = false;
     int maxAge_ = 0;
+    // Max-Age relative hota hai — jab cookie bani/parse hui us waqt se ginte hain
+    // (unix epoch seconds). 0 = pata nahi (tab "abhi" maan lete hain).
+    std::int64_t created_ = 0;
     bool hasExpires_ = false;
     std::int64_t expires_ = 0;        // unix epoch seconds (UTC)
     bool secure_ = false;
@@ -102,6 +105,7 @@ public:
 
     // ---- state ----
     bool isExpired(std::int64_t now = 0) const;   // now = 0 -> abhi ka time
+    std::int64_t createdAt() const;                // Max-Age ginne ka base (0 = set nahi)
     bool isSession() const;                        // koi Expires / Max-Age nahi
     bool isPersistent() const;                     // isSession() ka ulta
 

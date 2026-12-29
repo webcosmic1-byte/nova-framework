@@ -438,9 +438,14 @@ bool WebSocketConnection::close(int code, const std::string& reason)
     if (code < 0 || code > 0xFFFF) return false;   // close code 2-byte field hai
     if (code != 0 && !WebSocket::isValidCloseCode(code)) return false;   // reserved codes peer 1002 deta
     std::string payload;
-    payload.push_back(static_cast<char>((code >> 8) & 0xFF));
-    payload.push_back(static_cast<char>(code & 0xFF));
-    payload += reason.substr(0, 123);   // 2 bytes code + 123 reason = 125 max
+    // RFC 6455 §5.5.1: code 0 ka matlab "koi status code nahi" -> payload khaali
+    // rakhna hi padta hai. Pehle 0x0000 likha jata tha, jo 1000 se chhota (forbidden)
+    // code hai aur peer use protocol error (1002) maan leta.
+    if (code != 0) {
+        payload.push_back(static_cast<char>((code >> 8) & 0xFF));
+        payload.push_back(static_cast<char>(code & 0xFF));
+        payload += reason.substr(0, 123);   // 2 bytes code + 123 reason = 125 max
+    }
     const bool ok = sendRaw(impl_, WebSocket::buildFrame(WebSocketOpcode::Close, payload));
     impl_->open.store(false);
     if (impl_->closer) impl_->closer();

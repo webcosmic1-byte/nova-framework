@@ -258,17 +258,24 @@ NOVA_TEST_MAIN("font")
         font.setAdvance(6);
         NOVA_CHECK_EQ(font.advance(), 6);
         NOVA_CHECK_EQ(font.measureText("abc").width, 18);
-        font.setAdvance(0);                                          // galat -> purani hi
-        NOVA_CHECK_EQ(font.advance(), 6);
+        // header ka wada: 1..64 ke bahar ka value clamp hota hai (ignore nahi)
+        font.setAdvance(0);
+        NOVA_CHECK_EQ(font.advance(), 1);
         font.setAdvance(1000);
-        NOVA_CHECK_EQ(font.advance(), 6);
+        NOVA_CHECK_EQ(font.advance(), 64);
+        font.setAdvance(-5);
+        NOVA_CHECK_EQ(font.advance(), 1);
         font.setAdvance(8);
 
         font.setLineSpacing(12);
         NOVA_CHECK_EQ(font.lineSpacing(), 12);
         NOVA_CHECK_EQ(font.measureText("a\nb").height, 24);
         font.setLineSpacing(-1);
-        NOVA_CHECK_EQ(font.lineSpacing(), 12);
+        NOVA_CHECK_EQ(font.lineSpacing(), 1);
+        font.setLineSpacing(100);
+        NOVA_CHECK_EQ(font.lineSpacing(), 64);
+        font.setLineSpacing(8);
+        NOVA_CHECK_EQ(font.lineSpacing(), 8);
 
         font.resetGlyphs();
         NOVA_CHECK_EQ(font.advance(), 8);

@@ -250,13 +250,18 @@ Request Request::parse(const std::string& raw)
             }
         }
         if (hasScheme) {
+            // authority ke baad path ka '/' aur query ka '?' — jo pehle aaye wahi jeeta.
+            // Pehle sirf '/' dhoondha jata tha, isliye "http://host?next=/home" me
+            // query ke andar wala '/' path ban jata tha aur query gayab ho jati thi.
             const std::size_t slash = pathPart.find('/', schemePos + 3);
-            if (slash != std::string::npos) {
+            const std::size_t qpos = pathPart.find('?', schemePos + 3);
+            if (qpos != std::string::npos && (slash == std::string::npos || qpos < slash)) {
+                // "http://host?x=1" — slash nahi hai to path "/" aur query bachi rahe
+                pathPart = "/" + pathPart.substr(qpos);
+            } else if (slash != std::string::npos) {
                 pathPart = pathPart.substr(slash);
             } else {
-                // "http://host?x=1" — slash nahi hai to query bacha ke rakho
-                const std::size_t qpos = pathPart.find('?', schemePos + 3);
-                pathPart = (qpos == std::string::npos) ? "/" : ("/" + pathPart.substr(qpos));
+                pathPart = "/";             // "http://host" — path "/"
             }
         }
     }

@@ -80,13 +80,21 @@ std::size_t EventBus::countOf(const std::type_index& type) const
 {
     auto it = buckets_.find(type);
     if (it == buckets_.end()) return 0;
-    return it->second.size();
+    std::size_t count = 0;
+    for (const Entry& entry : it->second) {
+        if (!entry.consumed) ++count;      // jo snapshot me le liya gaya hai wo gayab samjho
+    }
+    return count;
 }
 
 std::size_t EventBus::totalListeners() const
 {
     std::size_t total = anyHandlers_.size();
-    for (const auto& bucket : buckets_) total += bucket.second.size();
+    for (const auto& bucket : buckets_) {
+        for (const Entry& entry : bucket.second) {
+            if (!entry.consumed) ++total;
+        }
+    }
     return total;
 }
 
@@ -110,23 +118,19 @@ std::vector<EventBus::Entry> EventBus::takeSnapshot(const std::type_index& type)
     auto it = buckets_.find(type);
     if (it == buckets_.end()) return {};
 
-    std::vector<Entry> snapshot = it->second;
-
-    // once listeners call hone se pehle hi list se hat jaate hain, taaki
-    // handler ke andar ho raha nested emit unhe dobara na chalaye
-    bool hadOnce = false;
-    for (const Entry& entry : snapshot) {
-        if (entry.once) hadOnce = true;
-    }
-    if (hadOnce) {
-        std::vector<Entry>& entries = it->second;
-        for (const Entry& entry : snapshot) {
-            if (!entry.once) continue;
-            alive_.erase(entry.id);
+    std::vector<Entry>& entries = it->second;
+    std::vector<Entry> snapshot;
+    snapshot.reserve(entries.size());
+    for (Entry& entry : entries) {
+        if (entry.consumed) continue;          // ek once listener ek hi baar snapshot me
+        snapshot.push_back(entry);
+        if (entry.once) {
+            // once listener ko turant "le liya" mark karo taaki handler ke andar
+            // ho raha nested emit use dobara na chalaye. Par alive_ se abhi nahi
+            // hataate — dispatch ke beech off() use rok sake; fire hone ke baad
+            // emit() hi use alive_ + bucket se hata deta hai.
+            entry.consumed = true;
         }
-        entries.erase(std::remove_if(entries.begin(), entries.end(),
-                                     [](const Entry& entry) { return entry.once; }),
-                      entries.end());
     }
     return snapshot;
 }

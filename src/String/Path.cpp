@@ -184,7 +184,15 @@ std::string Path::extension() const
 Path Path::parent() const
 {
     std::string s = value;
-    while (s.size() > 1 && s.back() == '/') s.pop_back();
+    bool hadTrailingSlash = false;
+    while (s.size() > 1 && s.back() == '/') {
+        s.pop_back();
+        hadTrailingSlash = true;
+    }
+
+    // "C:/" ka parent drive root hi hai — pehle trailing slash katne ke baad "C:"
+    // ban jata tha aur rfind('/') fail hone par khaali Path() laut aata tha.
+    if (hadTrailingSlash && s.size() == 2 && s[1] == ':') return Path(s + "/");
 
     const std::size_t p = s.rfind('/');
     if (p == std::string::npos) return Path();

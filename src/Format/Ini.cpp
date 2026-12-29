@@ -24,20 +24,46 @@ std::string trim(std::string_view text)
 // line ke '#' / ';' comment ko hata do (quoted value ke andar wale ko chhodo)
 std::string stripComment(std::string_view line)
 {
+    const std::size_t n = line.size();
+
+    // ---- key part: pehla '=' (quoted key ke andar wala nahi) ----
+    // key me (quote ke bahar) # ya ; mile to poora baaki hissa comment hai
+    std::size_t eq = std::string_view::npos;
+    {
+        std::size_t k = 0;
+        while (k < n && (line[k] == ' ' || line[k] == '\t')) ++k;
+        if (k < n && (line[k] == '"' || line[k] == '\'')) {   // quoted key
+            const char quote = line[k];
+            ++k;
+            while (k < n && line[k] != quote) ++k;
+            if (k < n) ++k;
+        }
+        for (; k < n; ++k) {
+            if (line[k] == '=') {
+                eq = k;
+                break;
+            }
+            if (line[k] == '#' || line[k] == ';') return std::string(line.substr(0, k));
+        }
+    }
+    if (eq == std::string_view::npos) return std::string(line);
+
+    // ---- value part ----
     // quote sirf tab quoted string kholta hai jab wo value ka pehla non-space char ho
-    // (pehle "don't # comment" me apostrophe ne inSingle on kar diya -> comment reh jata tha)
-    std::size_t start = 0;
-    while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) ++start;
+    // (pehle "don't # comment" me apostrophe ne inSingle on kar diya -> comment reh jata tha,
+    //  aur line ke beech me aane wale quote se k = "a#b" kat jata tha)
+    std::size_t i = eq + 1;
+    while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
     bool inSingle = false;
     bool inDouble = false;
-    if (start < line.size() && (line[start] == '"' || line[start] == '\'')) {
-        inDouble = line[start] == '"';
-        inSingle = line[start] == '\'';
-        ++start;
+    if (i < n && (line[i] == '"' || line[i] == '\'')) {
+        inDouble = line[i] == '"';
+        inSingle = line[i] == '\'';
+        ++i;
     }
-    for (std::size_t i = start; i < line.size(); ++i) {
+    for (; i < n; ++i) {
         const char ch = line[i];
-        if (inDouble && ch == '\\' && i + 1 < line.size()) { ++i; continue; }   // escaped char skip
+        if (inDouble && ch == '\\' && i + 1 < n) { ++i; continue; }   // escaped char skip
         if (ch == '"' && inDouble) inDouble = false;
         else if (ch == '\'' && inSingle) inSingle = false;
         else if (!inSingle && !inDouble && (ch == '#' || ch == ';')) {
@@ -52,7 +78,30 @@ std::string unquote(const std::string& value)
     if (value.size() >= 2) {
         const char first = value.front();
         const char last = value.back();
-        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+        if (first == '"' && last == '"') {
+            // dump() jo escaping likhta hai (\\ \" \n \r \t) use wapas kholo — warna
+            // dump()->parse() me quote/backslash/newline wali value badal jati thi
+            std::string out;
+            out.reserve(value.size() - 2);
+            for (std::size_t i = 1; i + 1 < value.size(); ++i) {
+                const char ch = value[i];
+                if (ch != '\\' || i + 2 >= value.size()) {
+                    out += ch;
+                    continue;
+                }
+                const char esc = value[i + 1];
+                switch (esc) {
+                case '\\': out += '\\'; ++i; break;
+                case '"': out += '"'; ++i; break;
+                case 'n': out += '\n'; ++i; break;
+                case 'r': out += '\r'; ++i; break;
+                case 't': out += '\t'; ++i; break;
+                default: out += ch; break;   // anjaan escape -> jaisa hai waisa hi
+                }
+            }
+            return out;
+        }
+        if (first == '\'' && last == '\'') {
             return value.substr(1, value.size() - 2);
         }
     }
@@ -215,13 +264,23 @@ std::string Ini::dump() const
             // value me # ; quote newline ho to quote karke likho (warna re-read par toot jata hai)
             std::string value = entry.second;
             bool needQuote = value.find('#') != std::string::npos || value.find(';') != std::string::npos ||
-                             value.find('\n') != std::string::npos || value.find('"') != std::string::npos ||
-                             (!value.empty() && (value.front() == ' ' || value.back() == ' '));
+                             value.find('\n') != std::string::npos || value.find('\r') != std::string::npos ||
+                             value.find('"') != std::string::npos ||
+                             (!value.empty() && (value.front() == ' ' || value.front() == '\t' ||
+                                                 value.back() == ' ' || value.back() == '\t'));
             if (needQuote) {
+                // newline/CR bhi escape hote hain — raw newline likhne se file hi
+                // do lines me toot jati thi aur parse() wapas nahi padh paata tha
                 std::string q = "\"";
                 for (char ch : value) {
-                    if (ch == '\\' || ch == '"') q += '\\';
-                    q += ch;
+                    switch (ch) {
+                    case '\\': q += "\\\\"; break;
+                    case '"': q += "\\\""; break;
+                    case '\n': q += "\\n"; break;
+                    case '\r': q += "\\r"; break;
+                    case '\t': q += "\\t"; break;
+                    default: q += ch; break;
+                    }
                 }
                 q += '"';
                 value = q;

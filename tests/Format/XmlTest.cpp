@@ -77,4 +77,26 @@ NOVA_TEST_MAIN("nova::Xml")
     NOVA_CHECK_THROWS(Xml::parse("<a>"));
     NOVA_CHECK_THROWS(Xml::parse("not xml"));
 
+    // ---- regression: leading UTF-8 BOM skip hota hai ----
+    {
+        const XmlNode root = Xml::parse("\xEF\xBB\xBF<root><a>1</a></root>");
+        NOVA_CHECK_STR_EQ(root.name, "root");
+        NOVA_CHECK_STR_EQ(root.children[0].name, "a");
+    }
+
+    // ---- regression: 20 000 nested tags -> FormatError (stack overflow nahi) ----
+    {
+        std::string deep;
+        for (int i = 0; i < 20000; ++i) deep += "<a>";
+        for (int i = 0; i < 20000; ++i) deep += "</a>";
+        NOVA_CHECK_THROWS(Xml::parse(deep));
+        // thodi gehri (par limit ke andar) nesting abhi bhi chalti hai
+        std::string shallow;
+        for (int i = 0; i < 50; ++i) shallow += "<a>";
+        shallow += "x";
+        for (int i = 0; i < 50; ++i) shallow += "</a>";
+        const XmlNode ok = Xml::parse(shallow);
+        NOVA_CHECK_STR_EQ(ok.name, "a");
+    }
+
 NOVA_TEST_END()

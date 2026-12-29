@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -165,8 +166,11 @@ private:
     std::string name_;
     float duration_ = 0.0f;
     bool loop_ = true;
-    std::vector<std::pair<std::string, KeyframeTrack<float>>> floatTracks_;
-    std::vector<std::pair<std::string, KeyframeTrack<Vec3>>> vec3Tracks_;
+    // deque (vector nahi): floatTrack()/vec3Track() ek reference lauta te hain aur
+    // vector push_back par reallocate ho jata tha -> pehle mila reference dangling
+    // (use-after-free). deque ke push_back se references stable rehte hain.
+    std::deque<std::pair<std::string, KeyframeTrack<float>>> floatTracks_;
+    std::deque<std::pair<std::string, KeyframeTrack<Vec3>>> vec3Tracks_;
 };
 
 // ============================================================

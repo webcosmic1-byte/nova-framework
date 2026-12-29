@@ -117,10 +117,12 @@ public:
         std::vector<Entry> snapshot = takeSnapshot(type);
         int called = 0;
         for (Entry& entry : snapshot) {
-            // dispatch ke beech hataya gaya (aur once nahi) -> skip
-            if (!entry.once && !isAlive(entry.id)) continue;
+            // dispatch ke beech off() hua (once bhi) -> mat chalao
+            if (!isAlive(entry.id)) continue;
             entry.fn(static_cast<const void*>(&event));
             ++called;
+            // once listener ab list se hat gaya (use fir kabhi nahi chalega)
+            if (entry.once) off(entry.id);
         }
         return called;
     }
@@ -170,6 +172,11 @@ private:
         ListenerId id = kInvalidListener;
         std::function<void(const void*)> fn;
         bool once = false;
+        // once listener snapshot me aane par "le liya gaya" mark hota hai taaki
+        // nested emit use dobara na chalaye; alive_ me wo tab tak rehta hai
+        // jab tak asli me fire na ho (ya off na ho jaye) — isse dispatch ke beech
+        // off() use rok deta hai.
+        bool consumed = false;
     };
 
     // type-erased wrapper: `const Event&` ko `const void*` se nikaalta hai

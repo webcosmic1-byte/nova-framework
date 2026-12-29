@@ -101,7 +101,19 @@ bool parseCookieDate(const std::string& text, std::int64_t& out)
         }
     }
     if (monthIndex < 0) return false;
-    if (year < 1970 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) return false;
+    // lower bounds bhi zaroori hain: "-1:00:00" jaisa waqt sscanf %d se nikal aata tha
+    // aur timegm use chupchap normalise kar deta tha.
+    if (year < 1970 || day < 1 || day > 31) return false;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) return false;
+
+    // mahine ke hisaab se din ki limit: "31 Feb" timegm se 3 March ban jata tha
+    static const int kDaysInMonth[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int maxDay = kDaysInMonth[monthIndex];
+    if (monthIndex == 1) {
+        const bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+        if (leap) maxDay = 29;
+    }
+    if (day > maxDay) return false;
 
     std::tm tm{};
     tm.tm_year = year - 1900;
@@ -182,6 +194,8 @@ Cookie Cookie::parse(const std::string& header)
                     try {
                         cookie.maxAge_ = std::stoi(val);
                         cookie.hasMaxAge_ = true;
+                        // Max-Age relative hai -> ginne ka base yahi parse waqt
+                        cookie.created_ = static_cast<std::int64_t>(std::time(nullptr));
                     } catch (...) {
                         // ignore a bad Max-Age
                     }
@@ -378,6 +392,7 @@ Cookie& Cookie::setMaxAge(int seconds)
 {
     maxAge_ = seconds;
     hasMaxAge_ = true;
+    created_ = static_cast<std::int64_t>(std::time(nullptr));
     return *this;
 }
 
@@ -402,6 +417,7 @@ Cookie& Cookie::expireNow()
 {
     maxAge_ = 0;
     hasMaxAge_ = true;
+    created_ = static_cast<std::int64_t>(std::time(nullptr));
     return *this;
 }
 
@@ -481,9 +497,21 @@ Cookie& Cookie::clearSameSite()
 bool Cookie::isExpired(std::int64_t now) const
 {
     const std::int64_t current = (now == 0) ? static_cast<std::int64_t>(std::time(nullptr)) : now;
-    if (hasMaxAge_) return maxAge_ <= 0;
+    if (hasMaxAge_) {
+        // Max-Age relative hota hai: cookie bani us waqt + maxAge_ ke baad hi expired.
+        // Pehle sirf maxAge_ <= 0 dekha jata tha (koi creation time hi nahi tha),
+        // isliye Max-Age=3600 wali cookie hamesha "zinda" dikhti thi.
+        if (maxAge_ <= 0) return true;
+        const std::int64_t base = created_ > 0 ? created_ : current;
+        return current >= base + static_cast<std::int64_t>(maxAge_);
+    }
     if (hasExpires_) return expires_ <= current;
     return false;
+}
+
+std::int64_t Cookie::createdAt() const
+{
+    return created_;
 }
 
 bool Cookie::isSession() const

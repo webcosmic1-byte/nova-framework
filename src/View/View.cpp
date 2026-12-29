@@ -140,6 +140,9 @@ void View::clearShared()
 
 Json View::shared()
 {
+    // sharedData() process-global hai — share()/clearShared() bhi isi mutex ke andar hain,
+    // isliye padhte waqt bhi lock lena zaroori hai (warna data race)
+    std::lock_guard<std::mutex> lock(viewDataMutex());
     return sharedData();
 }
 

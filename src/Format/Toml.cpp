@@ -28,6 +28,13 @@ struct Current {
 JsonRef descend(JsonRef node, const std::vector<std::string>& path, std::size_t index)
 {
     try {
+        // array-of-tables ke andar se guzar rahe hain -> uska current (aakhri) element
+        // lo, tabhi [[a]] ke baad [a.b] chal jata hai (dump() bhi yahi shape likhta hai)
+        if (node.isArray()) {
+            if (node.size() == 0) throw JsonRangeError("Toml::parse: khaali array-of-tables");
+            const std::size_t last = node.size() - 1;
+            return descend(node[last], path, index);
+        }
         if (index + 1 == path.size()) return node[path[index]];
         return descend(node[path[index]], path, index + 1);
     } catch (const JsonError& e) {
@@ -63,7 +70,14 @@ bool isBareChar(char ch)
 
 class Parser {
 public:
-    explicit Parser(std::string_view text) : text_(text) {}
+    explicit Parser(std::string_view text) : text_(text)
+    {
+        // UTF-8 BOM wali file bhi valid hai — use skip kar do
+        if (text_.size() >= 3 && static_cast<unsigned char>(text_[0]) == 0xEF &&
+            static_cast<unsigned char>(text_[1]) == 0xBB && static_cast<unsigned char>(text_[2]) == 0xBF) {
+            pos_ = 3;
+        }
+    }
 
     Json parse()
     {
@@ -541,7 +555,14 @@ std::string scalarToToml(const Json& value)
     if (value.isNumber()) {
         std::ostringstream out;
         out << std::setprecision(17) << value.toDouble();   // 6 digits se precision udd jati thi
-        return out.str();
+        std::string text = out.str();
+        // "3" wapas parse hone par integer ban jata tha -> double ka type kho jata tha
+        if (text.find('.') == std::string::npos && text.find('e') == std::string::npos &&
+            text.find('E') == std::string::npos && text.find("inf") == std::string::npos &&
+            text.find("nan") == std::string::npos) {
+            text += ".0";
+        }
+        return text;
     }
     return value.dump();
 }

@@ -5,8 +5,11 @@
 #include <nova/File/FileSystem.hpp>
 #include <nova/File/FileError.hpp>
 
+#include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace nova;
@@ -222,6 +225,41 @@ int main()
     checkThrows<FileNotFoundError>("size missing", [] { FileSystem::size("no_such_file_xyz.txt"); });
     checkThrows<FileTypeError>("readAll(dir)", [&] { FileSystem::readAll(kDir); });
     checkThrows<FileTypeError>("readLines(dir)", [&] { FileSystem::readLines(kDir); });
+
+    // ---- regression: failed stat directorySize me (uintmax_t)-1 nahi jodta ----
+    {
+        const std::string dir = FileSystem::join(kDir, "size_walk");
+        FileSystem::createDirectories(dir);
+        const std::string real = FileSystem::join(dir, "real.txt");
+        FileSystem::writeAll(real, "12345");
+#if !defined(_WIN32)
+        // dangling symlink: iska stat fail hota hai
+        std::error_code linkEc;
+        std::filesystem::create_symlink(dir + "/missing-target", dir + "/broken_link", linkEc);
+#endif
+        checkBool("directorySize/sirf asli file ka size",
+                  FileSystem::directorySize(dir) == static_cast<std::uintmax_t>(5), true);
+    }
+
+    // ---- regression: writeAll/appendAll flush+close ki galti pakadte hain ----
+#if !defined(_WIN32)
+    if (FileSystem::exists("/dev/full")) {
+        // /dev/full par write() ENOSPC deta hai — buffered ofstream me wo flush/close par milta hai
+        checkThrows<FileIoError>("writeAll/dev/full", [] { FileSystem::writeAll("/dev/full", "hello"); });
+        checkThrows<FileIoError>("appendAll/dev/full", [] { FileSystem::appendAll("/dev/full", "hello"); });
+    }
+#endif
+
+    // ---- regression: Windows par isExecutable() sirf exe extension wali file ke liye true ----
+#if defined(_WIN32)
+    checkBool("isExecutable/dir false", FileSystem::isExecutable(kDir), false);
+    checkBool("isExecutable/txt false", FileSystem::isExecutable(f5), false);
+    {
+        const std::string exe = FileSystem::join(kDir, "tool.exe");
+        FileSystem::writeAll(exe, "MZ");
+        checkBool("isExecutable/exe true", FileSystem::isExecutable(exe), true);
+    }
+#endif
 
     FileSystem::removeAll(kDir);
 

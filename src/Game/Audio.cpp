@@ -249,6 +249,10 @@ bool AudioLoader::loadWav(const std::vector<std::uint8_t>& bytes, AudioClip& out
         return fail("wav: sirf mono ya stereo support hai, mila " +
                     std::to_string(static_cast<int>(channels)));
     if (sampleRate == 0) return fail("wav: sampleRate 0 hai");
+    // AudioClip::sampleRate int hai — uint32 se seedha cast karne par INT_MAX se bada
+    // rate negative ho jata tha aur "loaded" clip ka sampleRate invalid rehta tha.
+    if (sampleRate > 2147483647u)
+        return fail("wav: sampleRate " + std::to_string(sampleRate) + " int range se bahar hai");
     if (bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 24 && bitsPerSample != 32)
         return fail("wav: bitsPerSample " + std::to_string(static_cast<int>(bitsPerSample)) +
                     " support nahi (8/16/24/32 chahiye)");
@@ -616,9 +620,12 @@ void AudioMixer::mix(std::vector<float>& out, int frames)
 
 float AudioMixer::distanceAttenuation(float distance, float minDistance, float maxDistance)
 {
+    // pehle hi check: min > max ka matlab koi audible range hi nahi -> hamesha 0.
+    // (pehle ye guard neeche tha aur unreachable tha -> min > max par full volume milta tha)
+    if (maxDistance < minDistance) return 0.0f;
     if (distance <= minDistance) return 1.0f;
     if (distance >= maxDistance) return 0.0f;
-    if (maxDistance <= minDistance) return 0.0f;
+    // yahan tak pahunche to maxDistance > minDistance pakka hai -> span > 0
     const float span = maxDistance - minDistance;
     return 1.0f - (distance - minDistance) / span;
 }

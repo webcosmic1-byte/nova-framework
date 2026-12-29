@@ -152,6 +152,12 @@ int main()
     checkStr("extension/dotdot", Path("..").extension(), "");
     checkStr("stem/dotfile", Path(".gitignore").stem(), ".gitignore");
 
+    // ---- regression: "C:/" ka parent drive root hi hai (khaali nahi) ----
+    checkStr("parent/drive root only", Path("C:/").parent().get(), "C:/");
+    checkBool("parent/drive root only absolute", Path("C:/").parent().isAbsolute(), true);
+    checkStr("parent/drive root double slash", Path("C://").parent().get(), "C:/");
+    checkStr("parent/posix root", Path("/").parent().get(), "/");
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

@@ -65,7 +65,12 @@ auto guarded(Fn&& fn) -> decltype(fn())
 // RFC 6902 patch ke har op ka parent (path ka aakhri token chhod kar) object/array
 // hona chahiye — warna nlohmann operation_add me JSON_ASSERT(false) (abort) ya
 // operation_remove me silent no-op hota hai. Remove/replace/test ka target bhi hona chahiye.
-void validatePatchOps(const nlohmann::json& doc, const nlohmann::json& patch)
+//
+// Patch ke ops SEQUENTIAL hote hain (RFC 6902 §3): har op pichhle ops ke baad wale
+// document par lagta hai. Isliye validation bhi "doc" ko op-dar-op apply karte hue
+// chalti hai — pehle sab ops original document par check hote the, isliye
+// add /a ke baad add /a/b (ya add /x ke baad replace /x) galat tarike se throw karta tha.
+void validatePatchOps(nlohmann::json& doc, const nlohmann::json& patch)
 {
     if (!patch.is_array()) throw JsonTypeError("nova::Json::patch: patch must be an array of objects");
     for (const auto& op : patch) {
@@ -98,6 +103,9 @@ void validatePatchOps(const nlohmann::json& doc, const nlohmann::json& patch)
                 throw JsonRangeError("nova::Json::patch: from path maujood nahi: " + from.to_string());
             }
         }
+        // op valid hai -> ab ise apply kar do, taaki agla op isi updated document par
+        // validate ho (aur caller ko wahi final document mil jaye)
+        doc = doc.patch(nlohmann::json::array({op}));
     }
 }
 
@@ -515,8 +523,9 @@ void Json::patch(const Json& patch)
     // Root replace (path "") scalar document par bhi valid RFC 6902 hai;
     // har op ka parent pehle validate karo (warna nlohmann abort / silent no-op karta hai).
     guarded([&] {
-        validatePatchOps(impl->j, patch.impl->j);
-        impl->j = impl->j.patch(patch.impl->j);
+        nlohmann::json working = impl->j;          // validate + apply ek hi pass me (ops sequential hain)
+        validatePatchOps(working, patch.impl->j);
+        impl->j = std::move(working);
     });
 }
 
@@ -936,8 +945,9 @@ JsonRef& JsonRef::patch(const Json& patch)
 {
     guarded([&] {
         nlohmann::json& target = *nodeOf(node);
-        validatePatchOps(target, patch.impl->j);
-        target = target.patch(patch.impl->j);
+        nlohmann::json working = target;
+        validatePatchOps(working, patch.impl->j);
+        target = std::move(working);
     });
     return *this;
 }

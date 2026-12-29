@@ -109,4 +109,36 @@ neg = -5
     NOVA_CHECK_THROWS(Toml::parse("key = \n"));
     NOVA_CHECK_THROWS(Toml::parse("no equals\n"));
 
+    // ---- regression: [[a]] ke baad [a.b] (array-of-tables ke andar table) ----
+    {
+        const Json cfg = Toml::parse("[[a]]\nx = 1\n\n[a.b]\ny = 2\n");
+        NOVA_CHECK_EQ(cfg["a"].size(), 1u);
+        NOVA_CHECK_EQ(cfg["a"][0]["x"].toInt(), 1);
+        NOVA_CHECK_EQ(cfg["a"][0]["b"]["y"].toInt(), 2);
+    }
+
+    // ---- regression: dump() ka [[a]] + [a.b] shape wapas parse ho ----
+    {
+        const Json original = Toml::parse("[[a]]\nx = 1\n[a.b]\ny = 2\n");
+        const std::string text = Toml::dump(original);
+        const Json again = Toml::parse(text);
+        NOVA_CHECK_EQ(again["a"][0]["b"]["y"].toInt(), 2);
+    }
+
+    // ---- regression: leading UTF-8 BOM skip hota hai ----
+    {
+        const Json cfg = Toml::parse("\xEF\xBB\xBFtitle = \"Nova\"\n");
+        NOVA_CHECK_STR_EQ(cfg["title"].asString(), "Nova");
+    }
+
+    // ---- regression: integral double dump me "3.0" hota hai (type bacha rahe) ----
+    {
+        const Json original = Json::object({{ "ratio", Json(3.0) }, { "count", Json(3) }});
+        const std::string text = Toml::dump(original);
+        const Json again = Toml::parse(text);
+        NOVA_CHECK_TRUE(again["ratio"].isNumberFloat());
+        NOVA_CHECK_TRUE(again["count"].isNumberInteger());
+        NOVA_CHECK_NEAR(again["ratio"].toDouble(), 3.0, 1e-9);
+    }
+
 NOVA_TEST_END()

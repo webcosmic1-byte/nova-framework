@@ -151,9 +151,11 @@ const std::array<std::array<std::uint8_t, 8>, 128> kBuiltinGlyphs = {{
     { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },   // 0x7F
 }};
 
-int clampSpacing(int value, int fallback)
+int clampSpacing(int value)
 {
-    if (value < 1 || value > 64) { return fallback; }
+    // header ka wada: 1..64, bahar ka value clamp hota hai (ignore nahi)
+    if (value < 1) { return 1; }
+    if (value > 64) { return 64; }
     return value;
 }
 
@@ -204,12 +206,12 @@ void BitmapFont::setGlyph(char c, const Glyph& rows)
 
 void BitmapFont::setAdvance(int pixels)
 {
-    advance_ = clampSpacing(pixels, advance_);
+    advance_ = clampSpacing(pixels);
 }
 
 void BitmapFont::setLineSpacing(int pixels)
 {
-    lineSpacing_ = clampSpacing(pixels, lineSpacing_);
+    lineSpacing_ = clampSpacing(pixels);
 }
 
 int BitmapFont::lineCount(const std::string& text)

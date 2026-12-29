@@ -52,6 +52,12 @@ std::string stripComment(const std::string& text)
     bool inDouble = false;
     for (std::size_t i = 0; i < text.size(); ++i) {
         const char ch = text[i];
+        // double-quoted string ke andar ka \" escape quote nahi band karta
+        // (pehle "5\" # x" ka # comment maan liya jata tha -> parse throw)
+        if (inDouble && ch == '\\' && i + 1 < text.size()) {
+            ++i;
+            continue;
+        }
         if (ch == '"' && !inSingle) inDouble = !inDouble;
         else if (ch == '\'' && !inDouble) inSingle = !inSingle;
         else if (ch == '#' && !inSingle && !inDouble && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\t')) {
@@ -362,6 +368,11 @@ private:
     {
         if (i >= lines_.size()) return Json();
         if (isSequenceLine(lines_[i])) return parseSequence(i, indent);
+        // ek akela scalar bhi valid YAML document hai (dump() top-level scalar/null
+        // ko yahi shape me likhta hai -> pehle wo wapas parse nahi hota tha)
+        if (findMappingColon(lines_[i].text) == std::string::npos) {
+            return parseScalarText(lines_[i++].text);
+        }
         return parseMapping(i, indent);
     }
 

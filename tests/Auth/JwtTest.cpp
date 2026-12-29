@@ -143,4 +143,24 @@ NOVA_TEST_MAIN("nova::Jwt")
         NOVA_CHECK_FALSE(payload.contains("exp"));
     }
 
+    // ---- regression: exp/nbf string ho to bhi enforce ho ----
+    // (pehle isNumber() false hone par poora check skip ho jata tha -> kabhi expire nahi hota tha)
+    {
+        Json claims = makeClaims();
+        claims["exp"] = Json("0");   // number nahi, string
+        const std::string token = Jwt::sign(claims, "secret");
+        NOVA_CHECK_THROWS(Jwt::verify(token, "secret"));
+
+        Json nbfClaims = makeClaims();
+        nbfClaims["nbf"] = Json("not-a-number");
+        const std::string nbfToken = Jwt::sign(nbfClaims, "secret");
+        NOVA_CHECK_THROWS(Jwt::verify(nbfToken, "secret"));
+
+        // numeric exp abhi bhi chalega
+        Json okClaims = makeClaims();
+        okClaims["exp"] = Json(static_cast<long long>(nowSeconds() + 60));
+        const std::string okToken = Jwt::sign(okClaims, "secret");
+        NOVA_CHECK_NO_THROW(Jwt::verify(okToken, "secret"));
+    }
+
 NOVA_TEST_END()

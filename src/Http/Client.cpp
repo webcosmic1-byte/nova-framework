@@ -267,10 +267,21 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
     cli.set_connection_timeout(connectTimeout_, 0);
     cli.set_read_timeout(timeout_, 0);
     cli.set_write_timeout(timeout_, 0);
-    // Authorization ho to redirect khud follow mat karo (dusre host par credential jata hai)
+    // Authorization ho to redirect khud follow mat karo (dusre host par credential jata hai).
+    // Header naam case-insensitive hota hai (RFC 7230) — "AUTHORIZATION" bhi pakdo,
+    // pehle sirf do exact spelling check hoti thi aur credential redirect par chala jata tha.
     bool hasAuth = false;
     for (const auto& item : headers_) {
-        if (item.first.size() == 13 && (item.first == "Authorization" || item.first == "authorization")) hasAuth = true;
+        if (item.first.size() != 13) continue;
+        bool same = true;
+        for (std::size_t i = 0; i < 13; ++i) {
+            if (std::tolower(static_cast<unsigned char>(item.first[i]))
+                != std::tolower(static_cast<unsigned char>("Authorization"[i]))) {
+                same = false;
+                break;
+            }
+        }
+        if (same) hasAuth = true;
     }
     cli.set_follow_location(followRedirects_ && !hasAuth);
 #if defined(NOVA_HAS_TLS)

@@ -47,6 +47,17 @@ struct Transform {
 
     bool approxEquals(const Transform& other, float epsilon = 1e-5f) const;
     std::string toString() const;
+
+    // Linear hisse ka order. Aam transform R * S hai (scale pehle, phir rotation).
+    // inverse() ka linear hissa S^-1 * R^-1 hota hai — jise R' * S' ke roop me
+    // likhna non-uniform scale ke liye possible hi nahi (S^-1 aur R^-1 commute
+    // nahi karte). Isliye inverse() "scale baad me" wala order set karta hai,
+    // taaki transformPoint()/matrix() bilkul wahi ulta map de jo aap chahte ho.
+    // (Ye field sirf inverse() set karta hai; aam transform me false rehta hai.)
+    bool linearScaleAfterRotation() const { return scaleAfterRotation_; }
+
+private:
+    bool scaleAfterRotation_ = false;
 };
 
 } // namespace nova

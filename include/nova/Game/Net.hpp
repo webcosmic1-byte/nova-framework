@@ -185,6 +185,10 @@ public:
 
     // message queue me daalo aur (window me ho to) turant bhej do.
     // return = us message ka sequence number (hamesha >= 1)
+    // Payload ek UDP datagram me fit hona chahiye (header ke baad max 65489 byte);
+    // usse bada payload chupchap katne ke bajaye std::length_error phenkta hai.
+    // Khaali payload ("") bhi ek normal message hai — wo bhi seq leta hai aur
+    // usi order me deliver hota hai.
     std::uint32_t send(const std::string& payload);
     std::uint32_t send(const std::vector<std::uint8_t>& payload);
 

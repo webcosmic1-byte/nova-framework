@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -189,7 +190,13 @@ constexpr std::uint8_t kMagic0 = 'N';
 constexpr std::uint8_t kMagic1 = 'R';
 constexpr std::uint8_t kProtocolVersion = 1;
 constexpr std::size_t kHeaderSize = 18;
-constexpr std::size_t kMaxPayload = 0xFFFF;    // length uint16 me aata hai
+// UDP datagram ka payload 65507 byte se bada nahi ho sakta (IPv4 65535 - 20 IP - 8 UDP).
+// Pehle 65535 se compare hota tha aur 65508..65535 wale packet sendto par EMSGSIZE se
+// fail hote the — isliye datagram ki asli limit alag rakhi hai.
+constexpr std::size_t kMaxDatagram = 65507;
+// ek message ka payload = datagram limit - header (65489), taaki header ke baad bhi
+// poora packet ek hi datagram me fit ho. (length field uint16 hai -> 65535 tak hota hai.)
+constexpr std::size_t kMaxPayload = kMaxDatagram - kHeaderSize;
 constexpr std::uint32_t kReceiveWindow = 32;   // ackBits 32 bit ka hai
 
 } // namespace
@@ -345,7 +352,7 @@ bool UdpSocket::sendTo(const void* data, std::size_t size, const NetAddress& to)
         lastError_ = "socket band hai (pehle bind() karo)";
         return false;
     }
-    if (size > kMaxPayload) {
+    if (size > kMaxDatagram) {
         lastError_ = "datagram bahut bada hai (max 65507 byte)";
         return false;
     }
@@ -509,6 +516,8 @@ bool ReliableChannel::isAcked(std::uint32_t seq, std::uint32_t ack, std::uint32_
 
 void ReliableChannel::transmit(std::uint32_t seq, const std::string& payload)
 {
+    // send() kMaxPayload se bada payload pehle hi mana kar deta hai, isliye yahan
+    // truncation nahi hoti; ye sirf aakhri guard hai.
     const std::size_t payloadSize = std::min(payload.size(), kMaxPayload);
 
     std::vector<std::uint8_t> packet;
@@ -550,6 +559,14 @@ void ReliableChannel::flush()
 
 std::uint32_t ReliableChannel::send(const std::string& payload)
 {
+    // chupchap kata hua message bhejne se accha hai saaf-saaf mana kar dena:
+    // kMaxPayload se bada payload ek datagram me nahi ja sakta.
+    if (payload.size() > kMaxPayload) {
+        throw std::length_error("ReliableChannel::send: payload " +
+                                std::to_string(payload.size()) + " byte hai, max " +
+                                std::to_string(kMaxPayload) + " byte");
+    }
+
     const std::uint32_t seq = nextSeq_++;
     Pending entry;
     entry.data = payload;
@@ -627,17 +644,18 @@ void ReliableChannel::onPacket(const std::vector<std::uint8_t>& bytes, std::vect
         }
     }
 
-    // ---- 2) payload (agar hai) ----
-    const bool hasPayload = (flags & 1u) != 0 && length > 0;
-    if (!hasPayload) return;          // pure ack packet — usse ack ka ack nahi jaata
+    // ---- 2) payload ----
+    // Pure ack packet sirf seq == 0 hota hai (sendAck() wahi bhejta hai).
+    // Data message ka seq hamesha >= 1 hota hai — uska payload khaali bhi ho sakta
+    // hai (send("")), aur use normal message ki tarah hi record/deliver karna hai.
+    // Pehle "payload hai?" par early return tha, isliye khaali message kabhi
+    // deliverSeq_ aage nahi badhata tha aur uske baad ka har message atak jata tha.
+    if (seq == 0) {
+        if ((flags & 1u) != 0 || length > 0) ++droppedPackets_;   // seq 0 par payload galat hai
+        return;                       // pure ack — usse ack ka ack nahi jaata
+    }
 
     const std::string payload(reinterpret_cast<const char*>(bytes.data() + kHeaderSize), length);
-
-    if (seq == 0) {
-        ++droppedPackets_;
-        sendAck();
-        return;
-    }
 
     if (seq < deliverSeq_) {
         ++duplicatePackets_;          // pehle mil chuka / purana

@@ -293,7 +293,14 @@ int Session::increment(const std::string& key, int by)
 
 int Session::decrement(const std::string& key, int by)
 {
-    return increment(key, static_cast<int>(-static_cast<long long>(by)));   // -INT_MIN UB se bachao
+    // Seedha long long me ghatao. Pehle -static_cast<long long>(by) ko wapas int me
+    // cast kiya jata tha — INT_MIN par wo phir INT_MIN hi ban jata tha aur decrement
+    // ulat kar increment jaisa behave karta tha.
+    long long value = static_cast<long long>(getInt(key, 0)) - static_cast<long long>(by);
+    if (value > 2147483647LL) value = 2147483647LL;
+    if (value < -2147483647LL - 1) value = -2147483647LL - 1;
+    setInt(key, static_cast<int>(value));
+    return static_cast<int>(value);
 }
 
 // ---- flash ----

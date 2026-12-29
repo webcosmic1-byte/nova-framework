@@ -11,8 +11,11 @@
 
 #include <nova/String/Str.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 using nova::Str;
@@ -290,6 +293,26 @@ int main()
     checkStr("repeat/zero", Str("abc").repeat(0).get(), "");
     checkBool("split/empty string", Str("").split(",").empty(), true);
     checkBool("splitLines/empty string", Str("").splitLines().empty(), true);
+
+    // ---- regression: shuffleChars thread-safe (per-thread engine) ----
+    {
+        const std::string sorted = "abcdefghijklmnopqrstuvwxyz";
+        std::atomic<int> bad(0);
+        std::vector<std::thread> workers;
+        for (int t = 0; t < 8; ++t) {
+            workers.emplace_back([&bad, &sorted]() {
+                for (int i = 0; i < 200; ++i) {
+                    Str s(sorted);
+                    s.shuffleChars();
+                    std::string got = s.get();
+                    std::sort(got.begin(), got.end());
+                    if (got != sorted) ++bad;
+                }
+            });
+        }
+        for (auto& worker : workers) worker.join();
+        checkInt("shuffleChars/concurrent", bad.load(), 0);
+    }
 
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);

@@ -50,14 +50,18 @@ void FileWatcher::scanDirectory(const std::string& directory, bool recursive)
 
     if (recursive) {
         for (auto it = fs::recursive_directory_iterator(directory, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec)) {
+            // per-entry error alag ec me — pehle loop ka hi ec use hota tha, isliye ek
+            // unstat-able entry poora scan (!ec condition) khatam kar deta tha
+            std::error_code entryEc;
+            if (it->is_regular_file(entryEc) && !entryEc) {
                 const std::string key = normalizePath(it->path().string());
                 watched_[key] = snapshot(key);
             }
         }
     } else {
         for (auto it = fs::directory_iterator(directory, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec)) {
+            std::error_code entryEc;
+            if (it->is_regular_file(entryEc) && !entryEc) {
                 const std::string key = normalizePath(it->path().string());
                 watched_[key] = snapshot(key);
             }
@@ -77,6 +81,7 @@ void FileWatcher::clear()
 {
     watched_.clear();
     directories_.clear();
+    pending_.clear();   // pehle bache hue events hasChanged() me phir bhi milte the
 }
 
 std::vector<FileWatcher::Event> FileWatcher::poll()
@@ -90,13 +95,15 @@ std::vector<FileWatcher::Event> FileWatcher::poll()
 
         if (recursive) {
             for (auto it = fs::recursive_directory_iterator(directory, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-                if (!it->is_regular_file(ec)) continue;
+                std::error_code entryEc;
+                if (!it->is_regular_file(entryEc) || entryEc) continue;
                 const std::string path = normalizePath(it->path().string());
                 if (watched_.find(path) == watched_.end()) watched_[path] = Entry{};   // pehle se "nahi tha"
             }
         } else {
             for (auto it = fs::directory_iterator(directory, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-                if (!it->is_regular_file(ec)) continue;
+                std::error_code entryEc;
+                if (!it->is_regular_file(entryEc) || entryEc) continue;
                 const std::string path = normalizePath(it->path().string());
                 if (watched_.find(path) == watched_.end()) watched_[path] = Entry{};
             }

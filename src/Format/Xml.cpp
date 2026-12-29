@@ -83,6 +83,12 @@ public:
 
     XmlNode parse()
     {
+        // UTF-8 BOM wali file bhi valid hai — sirf shuru me ek baar skip karo
+        // (skipMisc() do baar chalta hai, wahan rakhne se position wapas chali jati thi)
+        if (text_.size() >= 3 && static_cast<unsigned char>(text_[0]) == 0xEF &&
+            static_cast<unsigned char>(text_[1]) == 0xBB && static_cast<unsigned char>(text_[2]) == 0xBF) {
+            pos_ = 3;
+        }
         skipMisc();
         if (eof() || peek() != '<') throw FormatError("Xml::parse: root element nahi mila");
         XmlNode root = parseElement();
@@ -92,6 +98,7 @@ public:
     }
 
 private:
+    static constexpr int kMaxDepth = 256;
     std::string_view text_;
     std::size_t pos_ = 0;
 
@@ -146,8 +153,10 @@ private:
         return std::string(text_.substr(start, pos_ - start));
     }
 
-    XmlNode parseElement()
+    XmlNode parseElement(int depth = 0)
     {
+        // har level ek stack frame hai — 20k nested tags stack overflow (SIGSEGV) kar dete the
+        if (depth > kMaxDepth) throw FormatError("Xml::parse: nesting bahut gehri hai");
         if (peek() != '<') throw FormatError("Xml::parse: '<' expected");
         ++pos_;
 
@@ -220,7 +229,7 @@ private:
             }
 
             if (peek() == '<') {
-                node.children.push_back(parseElement());
+                node.children.push_back(parseElement(depth + 1));
                 continue;
             }
 

@@ -93,6 +93,31 @@ int main()
         JsonPatch::apply(Json{{"a", 1}}, Json::parse(R"([{"op":"remove","path":"/zzz"}])"));
     });
 
+    // ---- regression: ops sequential hain — validation har op ko updated doc par karta hai ----
+    // (pehle sab ops original document par check hote the, isliye ye valid patches throw karte the)
+    checkStr("apply/sequential add then child add",
+             JsonPatch::apply(Json{{"a", 1}},
+                              Json::parse(R"([{"op":"add","path":"/b","value":{}},{"op":"add","path":"/b/c","value":2}])"))
+                 .dump(),
+             "{\"a\":1,\"b\":{\"c\":2}}");
+    checkStr("apply/sequential add then replace",
+             JsonPatch::apply(Json{{"a", 1}},
+                              Json::parse(R"([{"op":"add","path":"/x","value":1},{"op":"replace","path":"/x","value":2}])"))
+                 .dump(),
+             "{\"a\":1,\"x\":2}");
+    checkStr("apply/sequential remove then add",
+             JsonPatch::apply(Json{{"a", 1}, {"b", 2}},
+                              Json::parse(R"([{"op":"remove","path":"/a"},{"op":"add","path":"/a","value":3}])"))
+                 .dump(),
+             "{\"a\":3,\"b\":2}");
+    checkThrows("apply/sequential bad parent still throws", [] {
+        JsonPatch::apply(Json{{"a", 1}}, Json::parse(R"([{"op":"replace","path":"/a/b","value":1}])"));
+    });
+    checkThrows("apply/sequential missing target still throws", [] {
+        JsonPatch::apply(Json{{"a", 1}},
+                         Json::parse(R"([{"op":"add","path":"/x","value":1},{"op":"replace","path":"/y","value":2}])"));
+    });
+
     std::printf("\n====================\n");
     std::printf("Total: %d checks | PASS: %d | FAIL: %d\n", gPass + gFail, gPass, gFail);
     std::printf("%s\n", gFail == 0 ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED");

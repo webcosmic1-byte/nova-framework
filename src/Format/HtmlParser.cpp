@@ -67,8 +67,12 @@ bool isRawTextTag(const std::string& tag) { return tag == "script" || tag == "st
 // <p> ke andar naya <p>, <li> ke andar naya <li> etc. — HTML jaisa auto close
 bool autoCloses(const std::string& openTag, const std::string& parentTag)
 {
+    // same tag wala case: p/li/option/dt/dd/td/th/tr apna hi tag dekhte hi band ho jate hain
+    // (pehle openTag == parentTag par early return tha, isliye niche wale td/th/tr rules
+    //  kabhi chalte hi nahi the: <td>a<td>b nested ho jata tha)
     if (openTag == parentTag) {
-        return openTag == "p" || openTag == "li" || openTag == "option" || openTag == "dt" || openTag == "dd";
+        return openTag == "p" || openTag == "li" || openTag == "option" || openTag == "dt" ||
+               openTag == "dd" || openTag == "td" || openTag == "th" || openTag == "tr";
     }
     if (parentTag == "p" && (openTag == "div" || openTag == "p" || openTag == "h1" || openTag == "ul" ||
                              openTag == "ol" || openTag == "table" || openTag == "section")) {
@@ -257,6 +261,7 @@ std::vector<Part> parseSelector(const std::string& selector)
     std::vector<Part> parts;
     std::string token;
     bool nextIsChild = false;
+    char quote = '\0';   // selector ke andar khula hua quote (attribute value ke liye)
 
     auto flush = [&] {
         if (token.empty()) return;
@@ -307,6 +312,18 @@ std::vector<Part> parseSelector(const std::string& selector)
 
     for (std::size_t i = 0; i < selector.size(); ++i) {
         const char ch = selector[i];
+        // quoted attribute value ke andar ka space token nahi todta
+        // (pehle a[title="hello world"] teen token me toot jata tha -> kuch match nahi)
+        if (quote != '\0') {
+            if (ch == quote) quote = '\0';
+            token += ch;
+            continue;
+        }
+        if (ch == '"' || ch == '\'') {
+            quote = ch;
+            token += ch;
+            continue;
+        }
         if (std::isspace(static_cast<unsigned char>(ch))) {
             flush();
             continue;

@@ -112,11 +112,17 @@ Json Jwt::verify(const std::string& token, const std::string& secret, int leeway
     if (!payload.isObject()) throw JwtError("nova::Jwt: payload must be a JSON object");
 
     const std::int64_t now = nowSeconds();
-    if (payload.contains("exp") && payload["exp"].isNumber()) {
-        if (now > payload["exp"].toLong() + leewaySeconds) throw JwtError("nova::Jwt: token expired");
+    // exp/nbf maujood ho to number hona chahiye — pehle isNumber() false hone par check
+    // chupchap skip ho jata tha, isliye "exp": "<kuch bhi>" wala token kabhi expire nahi hota tha.
+    if (payload.contains("exp")) {
+        if (!payload["exp"].isNumber()) throw JwtError("nova::Jwt: exp claim number hona chahiye");
+        if (static_cast<double>(now) > payload["exp"].toDouble() + static_cast<double>(leewaySeconds)) {
+            throw JwtError("nova::Jwt: token expired");
+        }
     }
-    if (payload.contains("nbf") && payload["nbf"].isNumber()) {
-        if (now + leewaySeconds < payload["nbf"].toLong()) {
+    if (payload.contains("nbf")) {
+        if (!payload["nbf"].isNumber()) throw JwtError("nova::Jwt: nbf claim number hona chahiye");
+        if (static_cast<double>(now) + static_cast<double>(leewaySeconds) < payload["nbf"].toDouble()) {
             throw JwtError("nova::Jwt: token not active yet");
         }
     }

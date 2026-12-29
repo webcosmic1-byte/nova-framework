@@ -294,6 +294,10 @@ void World::each(Fn&& fn)
     static_assert(sizeof...(Ts) > 0, "World::each: kam se kam ek component type do");
     const std::vector<Entity> matches = view<Ts...>();
     for (const Entity entity : matches) {
+        // callback pichhle entity ko destroy kar sakta hai -> snapshot ke baad
+        // wale entities ke components gayab ho jaate hain aur get<T>() nullptr
+        // deta hai. Isliye pehle check karo ki sab pointers zinda hain.
+        if (((get<Ts>(entity) == nullptr) || ...)) continue;
         fn(entity, *get<Ts>(entity)...);
     }
 }

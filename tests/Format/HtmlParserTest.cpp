@@ -71,4 +71,31 @@ NOVA_TEST_MAIN("nova::HtmlParser")
         NOVA_CHECK_FALSE(p.hasClass("d"));
     }
 
+    // ---- regression: td/th/tr ka auto close (nested nahi) ----
+    {
+        const HtmlNode doc = HtmlParser::parse("<table><tr><td>a<td>b<th>c<tr><td>d</table>");
+        const std::size_t rows = HtmlParser::query(doc, "tr").size();
+        const std::size_t cells = HtmlParser::query(doc, "td").size();
+        const std::size_t heads = HtmlParser::query(doc, "th").size();
+        NOVA_CHECK_EQ(rows, 2u);
+        NOVA_CHECK_EQ(cells, 3u);
+        NOVA_CHECK_EQ(heads, 1u);
+        const auto tds = HtmlParser::query(doc, "td");
+        NOVA_CHECK_STR_EQ(tds[0].innerText(), "a");
+        NOVA_CHECK_STR_EQ(tds[1].innerText(), "b");
+        NOVA_CHECK_STR_EQ(tds[2].innerText(), "d");
+    }
+
+    // ---- regression: quoted attribute value ke andar ka space selector nahi todta ----
+    {
+        const HtmlNode doc = HtmlParser::parse("<a title=\"hello world\" href=\"/x\">t</a><a title=\"bye\">u</a>");
+        const std::size_t spaced = HtmlParser::query(doc, "a[title=\"hello world\"]").size();
+        const std::size_t simple = HtmlParser::query(doc, "a[title=\"bye\"]").size();
+        const std::size_t none = HtmlParser::query(doc, "a[title=\"nope\"]").size();
+        NOVA_CHECK_EQ(spaced, 1u);
+        NOVA_CHECK_EQ(simple, 1u);
+        NOVA_CHECK_EQ(none, 0u);
+        NOVA_CHECK_STR_EQ(HtmlParser::queryFirst(doc, "a[title=\"hello world\"]").attribute("href"), "/x");
+    }
+
 NOVA_TEST_END()

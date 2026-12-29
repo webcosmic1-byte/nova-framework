@@ -88,4 +88,33 @@ NOVA_TEST_MAIN("nova::Argon2")
     NOVA_CHECK_FALSE(Argon2::verify("pw", "not-a-hash"));
     NOVA_CHECK_FALSE(Argon2::verify("pw", "$argon2id$v=19$m=64,t=1,p=1$abc$def"));
 
+    // ---- regression: hashLength cap attacker-supplied hash string se aati hai ----
+    {
+        // 1024 byte se bada tag: pehle cap hashLength assign hone se pehle check hoti thi,
+        // isliye kabhi lagti hi nahi thi -> bada allocation force hota tha
+        std::string bigTag(2668, 'A');   // base64 -> ~2000 byte
+        const std::string encoded =
+            "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQxMjM0NTY3OA$" + bigTag;
+        NOVA_CHECK_FALSE(Argon2::verify("pw", encoded));
+
+        // apne hi banaye 2048-byte tag wale hash bhi reject hote hain (cap asli me lagti hai)
+        Argon2::Params big;
+        big.memoryKiB = 64;
+        big.iterations = 1;
+        big.parallelism = 1;
+        big.hashLength = 2048;
+        const std::string oversized = Argon2::hash("pw", big);
+        NOVA_CHECK_FALSE(Argon2::verify("pw", oversized));
+    }
+
+    // ---- regression: 8 * parallelism uint32 me wrap nahi hota ----
+    {
+        Argon2::Params p;
+        p.memoryKiB = 64;
+        p.iterations = 1;
+        p.parallelism = 1u << 29;   // 8 * parallelism uint32 me 0 ban jata tha
+        p.hashLength = 32;
+        NOVA_CHECK_THROWS(Argon2::derive("pw", "somesalt12345678", p));
+    }
+
 NOVA_TEST_END()

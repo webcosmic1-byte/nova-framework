@@ -335,6 +335,10 @@ struct Server::Conn {
     std::chrono::steady_clock::time_point lastActive;
     std::string remoteAddress;
     int remotePort = 0;
+
+    // peer ne write side band kar diya (half-close) — is connection par aur
+    // padhna nahi hai; poll() me POLLIN interest hat jata hai
+    bool readEof = false;
 };
 
 struct Server::Loop {
@@ -860,7 +864,7 @@ void Server::acceptLoop()
             if (c->fd == kInvalidSocket) continue;
             pollfd_t p{};
             p.fd = c->fd;
-            short ev = kPollIn;
+            short ev = c->readEof ? 0 : kPollIn;
             if (wantWrite(*c)) ev |= kPollOut;
             p.events = ev;
             p.revents = 0;
@@ -1011,6 +1015,7 @@ void Server::acceptNew(std::intptr_t listenFdValue)
 void Server::onReadable(const std::shared_ptr<Conn>& c)
 {
     if (c->fd == kInvalidSocket) return;
+    if (c->readEof) return;      // peer ne half-close kar diya, ab aur padhna nahi
 
     if (c->handshaking) {
         const int r = tls::connAccept(c->ssl);
@@ -1027,6 +1032,7 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
     }
 
     char buffer[16384];
+    bool peerEof = false;
     for (;;) {
         int n;
         if (c->tls) {
@@ -1040,8 +1046,10 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
                 break;
             }
             if (n == 0) {
-                closeConn(c);
-                return;
+                // peer ne TLS close_notify bheja — pehle buffer me pada request
+                // process karo, phir band karo
+                peerEof = true;
+                break;
             }
             if (n < 0) {
                 closeConn(c);
@@ -1050,8 +1058,11 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
         } else {
             n = static_cast<int>(::recv(c->fd, buffer, static_cast<int>(sizeof(buffer)), 0));
             if (n == 0) {
-                closeConn(c);
-                return;
+                // peer ne write side band kar diya (half-close, jaise
+                // `nc -N`). Pehle jo request buffer me aa chuki hai use
+                // process karo, warna response bina jawab hi chala jata.
+                peerEof = true;
+                break;
             }
             if (n < 0) {
 #if defined(_WIN32)
@@ -1070,6 +1081,14 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
     }
 
     processInput(c);
+
+    if (peerEof && c->fd != kInvalidSocket) {
+        // Aage kuch padhna nahi hai (warna poll() baar-baar EOF par jagata rehta).
+        // closing flag sirf ab lagao — response out me pada ho ya worker me
+        // ban raha ho to loop use bhejne ke baad connection band karega.
+        c->readEof = true;
+        c->closing.store(true);
+    }
 
     // SSL_write ne WANT_READ kaha tha -> ab socket readable hai, write retry karo
     if (c->tlsWantRead && c->fd != kInvalidSocket) {
@@ -1508,12 +1527,15 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
                     protocolClose(1009, "message too big");
                     return;
                 }
-                // RFC 6455: text frame valid UTF-8 hona chahiye -> 1007
-                if (frame.opcode == WebSocketOpcode::Text && !isValidUtf8(frame.payload)) {
-                    protocolClose(1007, "invalid utf-8");
-                    return;
-                }
                 if (frame.fin) {
+                    // RFC 6455: poora text message valid UTF-8 hona chahiye -> 1007.
+                    // Fragment me ek multi-byte character do frames ke beech toot
+                    // sakta hai, isliye validate sirf aakhri frame par (aur
+                    // continuation wale branch me poore fragmentData par) hota hai.
+                    if (frame.opcode == WebSocketOpcode::Text && !isValidUtf8(frame.payload)) {
+                        protocolClose(1007, "invalid utf-8");
+                        return;
+                    }
                     WebSocketMessage msg;
                     msg.opcode = frame.opcode;
                     msg.data = frame.payload;

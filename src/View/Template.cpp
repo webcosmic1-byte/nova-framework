@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -27,6 +28,24 @@ namespace {
 void skipSpace(const std::string& s, std::size_t& p)
 {
     while (p < s.size() && std::isspace(static_cast<unsigned char>(s[p]))) ++p;
+}
+
+// sirf ek hi line ke space/tab — newline paar nahi karta
+// (directive ke baad '(' dhoondhte waqt chahiye: @endif\n(world) ka (world) arg nahi hai)
+void skipInlineSpace(const std::string& s, std::size_t& p)
+{
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+}
+
+// long long arithmetic — signed overflow UB hai, isliye checked helpers
+bool checkedAdd(long long a, long long b, long long& out) { return !__builtin_add_overflow(a, b, &out); }
+bool checkedSub(long long a, long long b, long long& out) { return !__builtin_sub_overflow(a, b, &out); }
+bool checkedMul(long long a, long long b, long long& out) { return !__builtin_mul_overflow(a, b, &out); }
+
+// LLONG_MIN / -1 aur LLONG_MIN % -1 bhi UB hai
+bool isIntDivOverflow(long long a, long long b)
+{
+    return a == std::numeric_limits<long long>::min() && b == -1;
 }
 
 std::string trimCopy(const std::string& text)
@@ -229,14 +248,22 @@ private:
                 if (left.isString() || right.isString()) {
                     left = Json(valueToString(left) + valueToString(right));
                 } else if (left.isNumberInteger() && right.isNumberInteger()) {
-                    left = Json(static_cast<long long>(left.toLong() + right.toLong()));
+                    long long sum = 0;
+                    if (!checkedAdd(left.toLong(), right.toLong(), sum)) {
+                        throw TemplateError("Template: integer overflow (+): " + s_);
+                    }
+                    left = Json(sum);
                 } else {
                     left = Json(valueToNumber(left) + valueToNumber(right));
                 }
             } else if (take("-")) {
                 const Json right = parseMul();
                 if (left.isNumberInteger() && right.isNumberInteger()) {
-                    left = Json(static_cast<long long>(left.toLong() - right.toLong()));
+                    long long diff = 0;
+                    if (!checkedSub(left.toLong(), right.toLong(), diff)) {
+                        throw TemplateError("Template: integer overflow (-): " + s_);
+                    }
+                    left = Json(diff);
                 } else {
                     left = Json(valueToNumber(left) - valueToNumber(right));
                 }
@@ -255,7 +282,11 @@ private:
             if (take("*")) {
                 const Json right = parseUnary();
                 if (left.isNumberInteger() && right.isNumberInteger()) {
-                    left = Json(static_cast<long long>(left.toLong() * right.toLong()));
+                    long long product = 0;
+                    if (!checkedMul(left.toLong(), right.toLong(), product)) {
+                        throw TemplateError("Template: integer overflow (*): " + s_);
+                    }
+                    left = Json(product);
                 } else {
                     left = Json(valueToNumber(left) * valueToNumber(right));
                 }
@@ -265,6 +296,7 @@ private:
                 if (rv == 0.0) {
                     left = Json(0);
                 } else if (left.isNumberInteger() && right.isNumberInteger() && right.toLong() != 0 &&
+                           !isIntDivOverflow(left.toLong(), right.toLong()) &&
                            left.toLong() % right.toLong() == 0) {
                     left = Json(static_cast<long long>(left.toLong() / right.toLong()));
                 } else {
@@ -275,7 +307,8 @@ private:
                 const double rv = valueToNumber(right);
                 if (rv == 0.0) {
                     left = Json(0);
-                } else if (left.isNumberInteger() && right.isNumberInteger()) {
+                } else if (left.isNumberInteger() && right.isNumberInteger() &&
+                           !isIntDivOverflow(left.toLong(), right.toLong())) {
                     left = Json(static_cast<long long>(left.toLong() % right.toLong()));
                 } else {
                     left = Json(std::fmod(valueToNumber(left), rv));
@@ -293,7 +326,13 @@ private:
         if (pos_ < s_.size() && s_[pos_] == '-') {
             ++pos_;
             const Json value = parseUnary();
-            if (value.isNumberInteger()) return Json(static_cast<long long>(-value.toLong()));
+            if (value.isNumberInteger()) {
+                long long negated = 0;
+                if (!checkedSub(0, value.toLong(), negated)) {
+                    throw TemplateError("Template: integer overflow (unary -): " + s_);
+                }
+                return Json(negated);
+            }
             return Json(-valueToNumber(value));
         }
         return parsePostfix();
@@ -786,6 +825,14 @@ private:
                 pos_ = end + 2;
                 continue;
             }
+            // ---- '@@' -> literal '@' (email jaise text ke liye) ----
+            // (ye branch pehle directive branch ke andar tha jahan word kabhi khaali
+            //  nahi hota -> @@ pahuncha hi nahi jata tha, a@@b.com me TemplateError aata tha)
+            if (src_[pos_] == '@' && pos_ + 1 < src_.size() && src_[pos_ + 1] == '@') {
+                text += '@';
+                pos_ += 2;
+                continue;
+            }
             // ---- directive: @word / @word(...) ----
             if (src_[pos_] == '@' && pos_ + 1 < src_.size() &&
                 std::isalpha(static_cast<unsigned char>(src_[pos_ + 1]))) {
@@ -796,14 +843,9 @@ private:
                     word += src_[pos_];
                     ++pos_;
                 }
-                // '@@' -> literal '@' (email jaise text ke liye)
-                if (word.empty()) {
-                    text += '@';
-                    continue;
-                }
                 std::string arg;
                 const std::size_t afterWord = pos_;
-                skipSpace(src_, pos_);
+                skipInlineSpace(src_, pos_);   // newline paar nahi karo (warna @endif\n(world) me (world) arg ban jata tha)
                 if (pos_ < src_.size() && src_[pos_] == '(') {
                     arg = readArgument();
                 } else {

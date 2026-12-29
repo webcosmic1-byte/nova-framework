@@ -5,8 +5,11 @@
 #include <nova/View/Template.hpp>
 #include <nova/View/View.hpp>
 
+#include <atomic>
 #include <cstdio>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <nova/File/FileSystem.hpp>
 
@@ -391,6 +394,72 @@ int main()
             threw6 = true;
         }
         checkBool("stray @else throws", threw6, true);
+    }
+
+    // ---- regression: '@@' literal '@' (email jaise text) ----
+    checkStr("@@ escape email", tpl.render("mail: a@@b.com", data()), "mail: a@b.com");
+    checkStr("@@ escape twice", tpl.render("x@@y and @@if", data()), "x@y and @if");
+
+    // ---- regression: directive ke baad newline wala '(' argument nahi hai ----
+    checkStr("directive then newline paren", tpl.render("@if($count == 3)yes@endif\n(world)", data()),
+             "yes\n(world)");
+    checkStr("else then newline paren", tpl.render("@if($count == 0)a@else\n(world)@endif", data()),
+             "\n(world)");
+    checkStr("directive space then paren arg", tpl.render("@if ($count == 3)yes@endif", data()), "yes");
+
+    // ---- regression: integer overflow -> TemplateError (signed overflow UB nahi) ----
+    {
+        checkStr("int arithmetic ok", tpl.render("{{ 1000000 * 1000000 }}", data()), "1000000000000");
+
+        bool addThrew = false;
+        try {
+            (void)tpl.render("{{ 9223372036854775807 + 1 }}", data());
+        } catch (const TemplateError&) {
+            addThrew = true;
+        }
+        checkBool("overflow + throws", addThrew, true);
+
+        bool subThrew = false;
+        try {
+            (void)tpl.render("{{ -9223372036854775807 - 2 }}", data());
+        } catch (const TemplateError&) {
+            subThrew = true;
+        }
+        checkBool("overflow - throws", subThrew, true);
+
+        bool mulThrew = false;
+        try {
+            (void)tpl.render("{{ 9223372036854775807 * 2 }}", data());
+        } catch (const TemplateError&) {
+            mulThrew = true;
+        }
+        checkBool("overflow * throws", mulThrew, true);
+
+        bool negThrew = false;
+        try {
+            (void)tpl.render("{{ -(-9223372036854775807 - 1) }}", data());
+        } catch (const TemplateError&) {
+            negThrew = true;
+        }
+        checkBool("overflow unary - throws", negThrew, true);
+    }
+
+    // ---- regression: View::shared() bhi mutex ke andar (share/clearShared ke saath race nahi) ----
+    {
+        std::atomic<int> done(0);
+        std::vector<std::thread> workers;
+        for (int t = 0; t < 4; ++t) {
+            workers.emplace_back([t, &done]() {
+                for (int i = 0; i < 200; ++i) {
+                    if (t % 2 == 0) View::share("k" + std::to_string(i), Json(i));
+                    else (void)View::shared();
+                }
+                ++done;
+            });
+        }
+        for (auto& worker : workers) worker.join();
+        checkInt("View::shared concurrent", done.load(), 4);
+        View::clearShared();
     }
 
     std::printf("\n====================\n");

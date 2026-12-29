@@ -4,6 +4,41 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (2026-12-29 bug review — 47 bugs)
+
+- **Net**: empty-payload message (`send("")`) ab pure ack nahi maana jaata — seq
+  record hota hai aur `deliverSeq_` aage badhta hai (window 32 par atak jaati thi);
+  `kMaxPayload` ab `kMaxDatagram - kHeaderSize` (65489) hai aur bada payload
+  `std::length_error` deta hai (pehle chup-chaap truncate hota tha); `sendTo()` ab
+  65507 (UDP limit) se compare karta hai, 65535 se nahi.
+- **Http**: half-close (EOF) par buffered request process hota hai aur response
+  bhi bheja jaata hai (pehle connection band ho jaata tha); WebSocket UTF-8 check
+  `fin` ke baad (fragments me toota multi-byte char ab 1007 nahi deta); `close(0)`
+  ab khali payload bhejta hai; Authorization header check case-insensitive;
+  Max-Age cookie ab creation time ke hisaab se expire hoti hai; cookie date me
+  hour/minute/second ke lower bounds + month ke din (31 Feb reject); `decrement(key,
+  INT_MIN)` ka wrap fix; absolute-form target `http://host?next=/home` ka path/query
+  theek.
+- **Game**: `EventBus::off()` dispatch ke dauraan `once()` listener ko rok deta hai;
+  `World::each()` callback me entity destroy karne par null deref nahi; `Transform::inverse()`
+  non-uniform scale ke liye sahi; `AnimationClip::floatTrack()/vec3Track()` ka
+  reference ab deque se stable; `Audio::distanceAttenuation` me `min > max` -> 0;
+  WAV `sampleRate` overflow check; `Font::setAdvance/setLineSpacing` ab 1..64 par
+  clamp karta hai; `CanvasTarget::getPixel()` bounds-checked.
+- **Format**: INI comment/quote aur unquote escaping; HTML `td/th/tr` auto-close
+  aur quoted attribute selector; TOML array-of-tables path, BOM, double `3.0` dump;
+  YAML escaped `#` aur top-level scalar dump/parse; XML nesting depth limit (256)
+  aur BOM; CSV ek khali cell wali row ka round-trip.
+- **Crypto/Json/View/File/Auth/String**: Argon2 tag length cap + `8 * parallelism`
+  overflow; Bcrypt cost 4..31 verify; JSON Patch ops sequentially (RFC 6902);
+  Template `@@` escape, `@endif\n(world)`, integer overflow check; `View::shared()`
+  par mutex; `directorySize()` stat fail; FileWatcher per-entry error_code aur
+  `clear()` pending_; Windows `isExecutable()`; `writeAll/appendAll` flush/close
+  failure; `Path("C:/").parent()`; `Str::shuffleChars()` thread_local RNG.
+- Tests: `tests/Game/GameFixRegressionTest.cpp` (66 checks),
+  `tests/Http/HttpFixRegressionTest.cpp` (57 checks) + har module ke existing test
+  file me regression block.
+
 ### Fixed (Windows CI tests — Tilemap / Renderer / EventLoop)
 
 - **Tilemap (TMX)**: gid ab `strtoull` se padha jaata hai (`parseGid`). Windows par

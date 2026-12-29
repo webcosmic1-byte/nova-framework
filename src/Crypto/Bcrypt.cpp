@@ -290,8 +290,10 @@ bool parseHash(std::string_view text, ParsedHash& out)
 
     if (text[4] < '0' || text[4] > '9' || text[5] < '0' || text[5] > '9') return false;
     const int cost = (text[4] - '0') * 10 + (text[5] - '0');
-    // untrusted hash me cost 31 tak ho sakta hai -> 2^31 rounds = DoS. Cap 20 (1M rounds).
-    if (cost < 4 || cost > 20) return false;
+    // Bcrypt::hash() cost 4..31 tak banata hai, isliye parser ko bhi wahi range
+    // manni chahiye — pehle cap 20 tha, to cost 21-31 wala hash kabhi verify hi
+    // nahi hota tha (isHash/costOf bhi fail). Upar maxCost hi asli DoS bound hai.
+    if (cost < Bcrypt::minCost || cost > Bcrypt::maxCost) return false;
 
     std::vector<std::uint8_t> saltBytes;
     if (!decodeBase64(std::string(text.substr(7, 22)), saltBytes)) return false;

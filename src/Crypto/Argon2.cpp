@@ -460,13 +460,18 @@ bool parseEncoded(std::string_view text, Encoded& out)
     if (out.params.memoryKiB > 1048576u) return false;     // 1 GiB se zyada
     if (out.params.iterations > 64u) return false;
     if (out.params.parallelism == 0 || out.params.parallelism > 16u) return false;
-    if (out.params.hashLength > 1024u) return false;
+    // hashLength abhi set nahi hua tha (niche hash decode ke baad hota hai) -> cap kabhi
+    // lagti hi nahi thi. Isliye pehle base64 ki lambai par cap lagao (1024 byte = 1368 char),
+    // tabhi bada tag bada allocation force nahi kar sakta.
+    if (parts[3].size() > 1024u) return false;
+    if (parts[4].size() > 1368u) return false;
 
     if (!b64Decode(parts[3], out.salt)) return false;
     if (!b64Decode(parts[4], out.hash)) return false;
     if (out.hash.empty()) return false;
 
     out.params.hashLength = static_cast<std::uint32_t>(out.hash.size());
+    if (out.params.hashLength > 1024u) return false;   // decoded bytes par bhi cap
     return true;
 }
 
@@ -483,7 +488,10 @@ std::vector<std::uint8_t> Argon2::derive(std::string_view password, std::string_
     if (params.parallelism < 1) throw CryptoError("Argon2: parallelism must be >= 1");
     if (params.iterations < 1) throw CryptoError("Argon2: iterations must be >= 1");
     if (params.hashLength < 4) throw CryptoError("Argon2: hashLength must be >= 4");
-    if (params.memoryKiB < 8 * params.parallelism) {
+    // 8 * parallelism uint32 me wrap ho jata tha (parallelism >= 2^29), aur baad me
+    // 4 * parallelism bhi 0 ho sakta tha (divide by zero / mPrime 0 -> OOB write).
+    // Isliye guard 64-bit me karo: iske baad 4 * parallelism kabhi overflow nahi karta.
+    if (static_cast<std::uint64_t>(params.memoryKiB) < 8ULL * params.parallelism) {
         throw CryptoError("Argon2: memoryKiB must be >= 8 * parallelism");
     }
     if (salt.size() < 8) throw CryptoError("Argon2: salt must be at least 8 bytes");

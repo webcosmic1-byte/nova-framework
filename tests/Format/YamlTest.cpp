@@ -80,6 +80,29 @@ server:
 
     // ---- galat input ----
     NOVA_CHECK_THROWS(Yaml::parse("key: [1, 2\n"));
-    NOVA_CHECK_THROWS(Yaml::parse("just some text without colon\n"));
+    // tab se indent karna YAML me galat hai
+    NOVA_CHECK_THROWS(Yaml::parse("a:\n\tb: 1\n"));
+
+    // ---- regression: double-quoted string me escaped quote ke baad ka '#' ----
+    {
+        const Json cfg = Yaml::parse("v: \"5\\\" # x\"\n");
+        NOVA_CHECK_STR_EQ(cfg["v"].asString(), "5\" # x");
+        // asli comment abhi bhi kata jata hai
+        const Json tail = Yaml::parse("v: \"a\" # comment\n");
+        NOVA_CHECK_STR_EQ(tail["v"].asString(), "a");
+    }
+
+    // ---- regression: top-level scalar/null ka dump -> parse round-trip ----
+    {
+        const std::string scalarText = Yaml::dump(Json("hello"));
+        NOVA_CHECK_STR_EQ(Yaml::parse(scalarText).asString(), "hello");
+        const Json nullDoc = Yaml::parse(Yaml::dump(Json()));
+        NOVA_CHECK_TRUE(nullDoc.isNull());
+        const Json intDoc = Yaml::parse(Yaml::dump(Json(42)));
+        NOVA_CHECK_EQ(intDoc.toInt(), 42);
+        // ek plain scalar document valid YAML hai
+        const Json plainDoc = Yaml::parse("just some text\n");
+        NOVA_CHECK_STR_EQ(plainDoc.asString(), "just some text");
+    }
 
 NOVA_TEST_END()

@@ -94,8 +94,14 @@ const char* kBase64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 
 std::mt19937& stringRandomEngine()
 {
-    static std::mt19937 engine(static_cast<std::uint32_t>(
-        std::chrono::system_clock::now().time_since_epoch().count()));
+    // thread_local: pehle ek hi shared engine par concurrent std::shuffle data race tha
+    thread_local std::mt19937 engine([] {
+        std::uint64_t seed = static_cast<std::uint64_t>(
+            std::chrono::system_clock::now().time_since_epoch().count());
+        std::random_device rd;
+        seed ^= static_cast<std::uint64_t>(rd()) << 17;
+        return static_cast<std::uint32_t>(seed ^ (seed >> 32));
+    }());
     return engine;
 }
 

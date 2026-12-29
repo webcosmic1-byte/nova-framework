@@ -84,15 +84,16 @@ Csv::Rows Csv::parse(std::string_view text, char delimiter)
         if (ch == '\n' || ch == '\r') {
             // row khatam (CRLF ko ek newline samjho)
             if (ch == '\r' && i + 1 < text.size() && text[i + 1] == '\n') ++i;
-            const bool atEnd = (i + 1 >= text.size());
             if (fieldStarted || !field.empty() || !row.empty()) {
                 row.push_back(std::move(field));
                 rows.push_back(std::move(row));
                 row.clear();
                 field.clear();
                 fieldStarted = false;
-            } else if (!atEnd) {
-                // khaali line = ek khaali field wali row (write/parse round-trip ke liye)
+            } else {
+                // khaali line = ek khaali field wali row (write/parse round-trip ke liye).
+                // Pehle aakhri newline ko "trailing newline" maan kar chhod diya jata tha,
+                // isliye write({{ "" }}) ka lone '\n' wapas 0 rows ban jata tha.
                 row.push_back(std::string());
                 rows.push_back(std::move(row));
                 row.clear();

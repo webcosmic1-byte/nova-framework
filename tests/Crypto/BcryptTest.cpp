@@ -60,6 +60,29 @@ NOVA_TEST_MAIN("nova::Bcrypt")
     NOVA_CHECK_THROWS(Bcrypt::hash("x", 3));
     NOVA_CHECK_THROWS(Bcrypt::hash("x", 32));
 
+    // ---- regression: cost 21..31 wala hash bhi pehchana jaye ----
+    // (hash() 31 tak cost deta hai, par parseHash 20 se upar reject kar deta tha ->
+    //  aisa hash kabhi verify/isHash/costOf nahi hota tha)
+    {
+        const std::string base = Bcrypt::hash("pw", 4);
+        std::string cost21 = base;
+        cost21[4] = '2';
+        cost21[5] = '1';
+        NOVA_CHECK_TRUE(Bcrypt::isHash(cost21));
+        NOVA_CHECK_EQ(Bcrypt::costOf(cost21), 21);
+
+        std::string cost31 = base;
+        cost31[4] = '3';
+        cost31[5] = '1';
+        NOVA_CHECK_TRUE(Bcrypt::isHash(cost31));
+        NOVA_CHECK_EQ(Bcrypt::costOf(cost31), 31);
+
+        std::string cost03 = base;
+        cost03[4] = '0';
+        cost03[5] = '3';
+        NOVA_CHECK_FALSE(Bcrypt::isHash(cost03));   // minCost se niche wala galat
+    }
+
     // ---- UTF-8 / khaali password ----
     {
         const std::string hash = Bcrypt::hash("", 4);
