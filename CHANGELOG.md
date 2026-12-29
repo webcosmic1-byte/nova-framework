@@ -4,6 +4,14 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — Template.cpp `__builtin_*_overflow`)
+
+- **Template**: `src/View/Template.cpp` ke checked arithmetic helpers (`checkedAdd`,
+  `checkedSub`, `checkedMul`) ab portable hain — `std::numeric_limits` se overflow
+  check hota hai. MSVC par `__builtin_add_overflow` / `__builtin_sub_overflow` /
+  `__builtin_mul_overflow` hote hi nahi (C3861), isliye Windows build fail ho raha
+  tha. Behaviour wahi: overflow par `TemplateError`.
+
 ### Fixed (2026-12-29 bug review — 47 bugs)
 
 - **Net**: empty-payload message (`send("")`) ab pure ack nahi maana jaata — seq

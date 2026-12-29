@@ -37,10 +37,49 @@ void skipInlineSpace(const std::string& s, std::size_t& p)
     while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
 }
 
-// long long arithmetic — signed overflow UB hai, isliye checked helpers
-bool checkedAdd(long long a, long long b, long long& out) { return !__builtin_add_overflow(a, b, &out); }
-bool checkedSub(long long a, long long b, long long& out) { return !__builtin_sub_overflow(a, b, &out); }
-bool checkedMul(long long a, long long b, long long& out) { return !__builtin_mul_overflow(a, b, &out); }
+// long long arithmetic — signed overflow UB hai, isliye checked helpers.
+// Portable (MSVC par __builtin_*_overflow nahi hote), isliye limits se check karte hain.
+bool checkedAdd(long long a, long long b, long long& out)
+{
+    const long long maxV = std::numeric_limits<long long>::max();
+    const long long minV = std::numeric_limits<long long>::min();
+    if ((b > 0 && a > maxV - b) || (b < 0 && a < minV - b)) { return false; }
+    out = a + b;
+    return true;
+}
+
+bool checkedSub(long long a, long long b, long long& out)
+{
+    const long long maxV = std::numeric_limits<long long>::max();
+    const long long minV = std::numeric_limits<long long>::min();
+    if ((b < 0 && a > maxV + b) || (b > 0 && a < minV + b)) { return false; }
+    out = a - b;
+    return true;
+}
+
+bool checkedMul(long long a, long long b, long long& out)
+{
+    const long long maxV = std::numeric_limits<long long>::max();
+    const long long minV = std::numeric_limits<long long>::min();
+    if (a == 0 || b == 0) {
+        out = 0;
+        return true;
+    }
+    if ((a == -1 && b == minV) || (b == -1 && a == minV)) { return false; }
+    if (a > 0) {
+        if (b > 0) {
+            if (a > maxV / b) { return false; }
+        } else if (b < minV / a) {
+            return false;
+        }
+    } else if (b > 0) {
+        if (a < minV / b) { return false; }
+    } else if (b < maxV / a) {
+        return false;      // dono negative -> product positive
+    }
+    out = a * b;
+    return true;
+}
 
 // LLONG_MIN / -1 aur LLONG_MIN % -1 bhi UB hai
 bool isIntDivOverflow(long long a, long long b)
