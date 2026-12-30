@@ -136,6 +136,11 @@ add_library(nova
         src/Http/Client.cpp
         src/Http/Hpack.cpp
         src/Http/Http2.cpp
+        src/Http3/Varint.cpp
+        src/Http3/Frame.cpp
+        src/Http3/Qpack.cpp
+        src/Http3/Message.cpp
+        src/Http3/Transport.cpp
         src/Grpc/Status.cpp
         src/Grpc/Message.cpp
         src/Grpc/Service.cpp

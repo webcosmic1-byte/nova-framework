@@ -136,6 +136,7 @@ int main() {
 | `<nova/Api/Api.hpp>` | `nova::Api` | Laravel-jaisa API layer: JSON response helpers, `Validator` (required/string/email/min/max/in/regex...), `resource()` REST routes, `cors()`/`requireJson()`/`bearerAuth()`/`apiKey()` middleware, `paginated()` |
 | `<nova/Http/Http2.hpp>` | `nova::Http2` — HPACK, frames, `ServerSession`, `Client` | HTTP/2 (h2c): HPACK header compression, frame codec, stream multiplexing, flow control, h2c server in `nova::Server`, small client |
 | `<nova/Grpc.hpp>` | `nova::Grpc` — `Status`, `Message` framing, `Service`/`Registry`, `Server`, `Client`, `Codec` | gRPC over the HTTP/2 layer: framing, status codes + trailers, service dispatch, client call, protobuf helpers |
+| `<nova/Http3.hpp>` | `nova::Http3` — varint, frames, QPACK, `Message`, `Transport`, `Client`/`Server` | HTTP/3 protocol layer: QUIC varints, HTTP/3 frame codec, QPACK (static table + dynamic table), request/response mapping, Alt-Svc, in-memory transport |
 | `<nova/GraphQL.hpp>` | `nova::GraphQL::Schema`, `Type`, `Parser`, `Executor`, `handle` | GraphQL: schema + resolvers, query parser (variables, fragments, directives), executor (validation, null propagation), HTTP handler |
 | `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates (`views/*.nova`, `.tpl` aur `.html` bhi chalta hai): `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
 | `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |

@@ -34,13 +34,14 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Section C: file storage** (`nova::Storage::Disk` local driver, HMAC `SignedUrl`, `S3Driver` (SigV4 signing + presigned URLs), `ImageInfo`, `storeUpload`) — `docs/storage.md`
 - **Section C: HTTP upgrade** (middleware pipeline + `Router::use/useAfter/group`, regex + optional route params, named routes + route cache, `MultipartForm` upload parsing, chunked/SSE streaming, ETag/Last-Modified 304 cache, content negotiation, gzip middleware, graceful shutdown + signals, `Client` retry/timeout/proxy/cookie jar/multipart/download, `Bench`) — `docs/http.md`
 - **Section C: API layer** (`Api::openApi()` OpenAPI 3.0 JSON from routes, `Resource` transformer, `Paginator`, API versioning (prefix + header), `Webhook` sign/verify/deliver/retry, Validator upgrade (dot notation, wildcards, custom messages, file/image, unique callback), error envelope + codes) — `docs/api.md`
+- **Section C: HTTP/3 protocol layer** (QUIC varints, HTTP/3 frames, QPACK, request/response mapping, Alt-Svc, in-memory transport; real QUIC transport abhi baaki) — `docs/http3.md`
 - **Section C: gRPC** (framing, status codes, service registry + server over HTTP/2, client, protobuf codec helpers) — `docs/grpc.md`
 - **Section C: HTTP/2** (HPACK + frame codec + h2c server in the existing Server + client) — `docs/http.md`
 - **Section C: GraphQL** (`nova::GraphQL::Schema` + parser + executor + HTTP handler) — `docs/graphql.md`
 - **Section C: i18n + Markdown** (`nova::I18n` catalogs, locale switch, pluralisation, `Accept-Language` detect; `nova::Markdown::render`) — `docs/i18n.md`
 
 ## Aage
-- HTTP/3 (QUIC — QUIC/TLS 1.3 library ke bina possible nahi)
+- HTTP/3 ka real QUIC transport (msquic / picoquic / quiche) — protocol layer ban chuka hai, transport plug karna baaki
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
 - AI client (OpenAI-compatible + streaming), embeddings, tool calling
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)

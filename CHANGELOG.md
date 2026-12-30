@@ -4,6 +4,18 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section C — HTTP/3 protocol layer)
+
+- **HTTP/3**: `nova::Http3` — QUIC variable-length integers (RFC 9000 §16), HTTP/3 frame
+  codec (DATA, HEADERS, CANCEL_PUSH, SETTINGS, PUSH_PROMISE, GOAWAY, MAX_PUSH_ID + unknown
+  frame skip), QPACK (99-entry static table, field section prefix, indexed/literal field
+  lines, Huffman names, dynamic table + encoder/decoder stream instructions), request /
+  response mapping (`:method`/`:scheme`/`:path`/`:authority`, lowercase headers, forbidden
+  header drop), `Alt-Svc` helper, and a transport-agnostic `Client`/`Server` over an
+  in-memory `Transport` (the plug point for a QUIC library) — `docs/http3.md`.
+- Tests: `tests/Http3/Http3Test.cpp` (635 checks, incl. RFC 9000 Appendix A vectors and a
+  loopback client -> server -> client exchange).
+
 ### Added (Section C — gRPC)
 
 - **gRPC**: `nova::Grpc` — length-prefixed message framing (1-byte flag + 4-byte big-endian

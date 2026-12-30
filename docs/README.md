@@ -10,6 +10,7 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [api.md](api.md) | Laravel-jaisa API layer — JSON responses, Validator, resource routes, middleware |
 | [graphql.md](graphql.md) | `nova::GraphQL` — schema, query parser, executor, HTTP handler |
 | [grpc.md](grpc.md) | `nova::Grpc` — framing, status codes, service registry, server over HTTP/2, client |
+| [http3.md](http3.md) | `nova::Http3` — QUIC varints, HTTP/3 frames, QPACK, request/response mapping, transport interface |
 | [client.md](client.md) | `nova::Http::Client` — bahar ki API ko call karna |
 | [view.md](view.md) | `nova::Template` (Blade-style), `nova::View`, `nova::CppTemplate` |
 | [json.md](json.md) | `nova::Json` + JsonPointer, JsonPatch, JsonFile, JsonBuilder, JsonSchema, errors |
