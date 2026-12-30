@@ -12,6 +12,8 @@
 
 #include <nova/Test.hpp>
 
+#include <cstdio>
+
 #include <nova/Api/Api.hpp>
 #include <nova/Async/EventLoop.hpp>
 #include <nova/Async/Promise.hpp>
@@ -272,7 +274,7 @@ void testFileCacheFixes()
     NOVA_CHECK_TRUE(nova::FileSystem::exists(path));
 
     // dobara store se cache phir kaam karta hai
-    cache.store("k", nova::Json("v2"), 0);
+    NOVA_CHECK_NO_THROW(cache.store("k", nova::Json("v2"), 0));
     NOVA_CHECK_TRUE(cache.fetch("k", value, expiresAt));
     NOVA_CHECK_STR_EQ(value.asString(), "v2");
 
@@ -558,6 +560,7 @@ void testPromiseSatisfyOnce()
 
 NOVA_TEST_MAIN("Core / utilities bug fixes")
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     testCheckEqCompare();
     testRateLimiterConcurrency();
     testCacheFixes();
