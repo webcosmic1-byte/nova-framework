@@ -1,7 +1,8 @@
 # HTTP/3 (nova::Http3)
 
 Ye document batata hai ki `nova-framework` me HTTP/3 protocol layer me kya-kya
-hai, kya abhi bhi missing hai (asli QUIC transport), aur use kaise karte hain.
+hai, asli QUIC transport (picoquic + picotls) kaise wired hai, aur use kaise
+karte hain.
 
 Sab kuch `include/nova/Http3.hpp` se ek hi include me aa jata hai.
 
@@ -20,11 +21,15 @@ Sab kuch `include/nova/Http3.hpp` se ek hi include me aa jata hai.
 | `include/nova/Http3/Qpack.hpp`, `src/Http3/Qpack.cpp` | QPACK header compression (RFC 9204) |
 | `include/nova/Http3/Message.hpp`, `src/Http3/Message.cpp` | `Http::Request`/`Http::Response` <-> pseudo headers, Alt-Svc |
 | `include/nova/Http3/Transport.hpp`, `src/Http3/Transport.cpp` | abstract transport, in-memory loopback, `Client`, `Server` |
+| `include/nova/Http3/QuicTransport.hpp`, `src/Http3/QuicTransport.cpp` | **asli QUIC transport**: `QuicServer` / `QuicClient` (picoquic + picotls, §9) |
 | `tests/Http3/Http3Test.cpp` | 600+ checks (varint, frames, SETTINGS, QPACK, mapping, loopback) |
+| `tests/Http3/QuicTransportTest.cpp` | 25 checks — asli QUIC loopback (GET + POST, status/body) |
 
-Sab kuch **pure C++17** hai — koi external library nahi, koi UDP socket nahi.
-Nayi dependency zero hai (Huffman ke liye `nova::Http::Hpack` ka hi code
-reuse kiya gaya hai, kyunki QPACK wahi Huffman table use karta hai).
+Protocol layer (Varint / Frame / Qpack / Message / Transport) **pure C++17** hai —
+koi external library nahi, koi UDP socket nahi. UDP + QUIC sirf
+`QuicTransport.hpp` me aata hai, aur wo bhi CMake ke peeche (picoquic, PRIVATE).
+Huffman ke liye `nova::Http::Hpack` ka hi code reuse hota hai, kyunki QPACK
+wahi Huffman table use karta hai.
 
 ---
 
@@ -281,26 +286,20 @@ frame me bhejta hai, server handler tak `req.body()` pahunchta hai.
 
 ## 7. Kya abhi bhi missing hai (agli round ke liye)
 
-Ye layer **protocol** hai, **transport** nahi. Asli network par chalane ke liye
-chahiye:
+Protocol layer **protocol** hai; asli UDP/QUIC transport ab §9 me wired hai
+(`QuicServer` / `QuicClient`, picoquic + picotls). Jo abhi bhi baaki hai:
 
-1. **QUIC transport library** — UDP socket, QUIC handshake (TLS 1.3), packet
-   framing, congestion control, retransmission, flow control. Koi bhi:
-   msquic (Windows/Linux), quiche (Rust, C API), picoquic, lsquic.
-   Bas `nova::Http3::Transport` ke do method implement karo:
-   - `send(streamId, bytes, fin)` -> QUIC stream send
-   - `receive(...)` -> QUIC stream recv
-2. **Blocked streams** — abhi decoder `RIC > totalInserts` par `false` deta
+1. **Blocked streams** — abhi decoder `RIC > totalInserts` par `false` deta
    hai; asli connection par request ko thoda rok kar encoder stream ka intezar
    karna hoga (`QPACK_BLOCKED_STREAMS`).
-3. **Stream-level flow control / backpressure** — `Transport::send` abhi
+2. **Stream-level flow control / backpressure** — `Transport::send` abhi
    synchronous hai.
-4. **Server push** — `PUSH_PROMISE`, `MAX_PUSH_ID`, `CANCEL_PUSH` ke frame
+3. **Server push** — `PUSH_PROMISE`, `MAX_PUSH_ID`, `CANCEL_PUSH` ke frame
    codec mojood hain, par `Client`/`Server` unhe use nahi karte.
-5. **QPACK dynamic table ka wire-level scheduling** — encoder stream
+4. **QPACK dynamic table ka wire-level scheduling** — encoder stream
    instructions aur request streams ke beech order/ack ka poora state machine
    (abhi encoder aur decoder dono manually feed hote hain).
-6. **Connection migration, 0-RTT, datagram frames** — QUIC layer ka kaam.
+5. **Connection migration, 0-RTT, datagram frames** — QUIC layer ka kaam.
 
 ## 8. Tests
 
@@ -324,3 +323,151 @@ ctest --test-dir build -R Http3Test --output-on-failure
   `:status`, Alt-Svc string + parse
 - loopback: GET, POST with body, do request ek saath, SETTINGS exchange,
   wire format (raw bytes me SETTINGS/HEADERS frame)
+
+---
+
+## 9. Asli QUIC transport (picoquic + picotls)
+
+`include/nova/Http3/QuicTransport.hpp` upar wale protocol layer ke **neeche** ek
+asli QUIC (RFC 9000 / 9001 / 9002) transport laga deta hai. Ye ek naya protocol
+nahi likhta — wahi `Frame`, `Qpack`, `Message` use karta hai jo §3–§5 me hain.
+
+### 9.1 Library kyun picoquic
+
+| | |
+| --- | --- |
+| QUIC | [picoquic](https://github.com/private-octopus/picoquic) (MIT) |
+| TLS 1.3 | [picotls](https://github.com/h2o/picotls) (MIT) — picoquic khud fetch karta hai |
+| Crypto backend | picotls ka **minicrypto** (`WITH_OPENSSL=OFF`) — cifra + micro-ecc, pure C |
+
+OpenSSL ki zaroorat nahi (sandbox/CI me headers nahi hote). Isi liye
+certificate bhi ECDSA P-256 / Ed25519 hona chahiye — RSA nahi, kyunki RSA
+minicrypto me nahi hai.
+
+### 9.2 CMake me kaise wired hai
+
+`CMakeLists.txt` me ek hi block hai (option + FetchContent):
+
+```cmake
+option(NOVA_ENABLE_HTTP3 "HTTP/3 over real QUIC (picoquic + picotls, ...)" ON)
+```
+
+- **ON (default)**: configure ke waqt picoquic fetch hota hai
+  (`FetchContent_Declare(nova_picoquic ... GIT_TAG <pin>)`), aur uska CMakeLists
+  `PICOQUIC_FETCH_PTLS=ON` ke saath picotls bhi le aata hai.
+  Mila -> `NOVA_HTTP3_ACTIVE=ON`, `target_compile_definitions(nova PRIVATE
+  NOVA_HAS_HTTP3=1)`, aur `picoquic-core` PRIVATE (`$<BUILD_INTERFACE:...>`)
+  link hota hai.
+- **OFF**: `-DNOVA_ENABLE_HTTP3=OFF` — kuch fetch nahi hota, `NOVA_HAS_HTTP3`
+  define nahi hota, `QuicServer`/`QuicClient` **stubs** ban jate hain (har call
+  `false` + `lastError()` me saaf message). Protocol layer waise hi chalta hai.
+- Fetch fail ho jaye (network band) to build nahi girta — `NOVA_HTTP3_ACTIVE`
+  OFF reh jata hai, wahi stubs.
+
+picoquic/picotls ke apne tools band hain: `picoquic_BUILD_TESTS=OFF`,
+`BUILD_DEMO=OFF`, `BUILD_PQBENCH=OFF`, `BUILD_LOGLIB=OFF`, `BUILD_LOGREADER=OFF`,
+`BUILD_HTTP=OFF`, `BUILD_PICO_SIM=OFF`; `WITH_OPENSSL=OFF`, `WITH_MBEDTLS=OFF`,
+`WITH_AEGIS=OFF`, `WITH_FUSION=OFF`, `WITH_BROTLI=OFF`, `WITH_DTRACE=OFF`.
+Unke targets par `-w` (unke warnings hamare nahi) aur picotls ke test binaries
+`EXCLUDE_FROM_ALL`.
+
+> **pkg-config shim**: picotls apne CMakeLists me `FIND_PACKAGE(PkgConfig
+> REQUIRED)` karta hai. Jahan `pkg-config` install hi nahi hai, wahan Nova
+> configure ke waqt ek chhota shim script (`<build>/nova-pkg-config-shim`) bana
+> deta hai jo `--version` ka jawab deta hai aur baaki sab par fail — taaki
+> optional deps (brotli etc.) saaf "not found" ho jayein.
+
+Third-party ka koi header public headers me nahi aata: `picoquic.h` sirf
+`src/Http3/QuicTransport.cpp` me include hota hai, aur link PRIVATE hai
+(nlohmann/json, cpp-httplib, sqlite ki tarah hi).
+
+### 9.3 QuicServer
+
+```cpp
+#include <nova/Http3.hpp>
+
+nova::Http3::QuicServer server;
+server.listen("127.0.0.1", 0, "cert.pem", "key.pem",      // port 0 = ephemeral
+              [](const nova::Http::Request& req) {
+                  return nova::Http::Response().setStatus(200).setBody("hello " + req.path());
+              });
+server.start();                  // packet loop background thread me
+std::uint16_t port = server.port();
+...
+server.stop();
+```
+
+Andar kya hota hai:
+
+1. `listen()` picoquic ka context banata hai (`picoquic_create`, cert + key,
+   ALPN `h3`, 10 s idle timeout) aur UDP port bind karta hai. `port = 0` par
+   pehle ek UDP socket probe se OS ka ephemeral port padha jata hai.
+2. `start()` `picoquic_packet_loop_v2()` ko ek thread me chalata hai — yahi
+   select()/socket loop hai (picoquic non-blocking hai). `stop()` ek atomic
+   flag set karta hai jo loop ke `time_check` callback me loop tod deta hai.
+3. Application callback (`picoquic_callback_stream_data` /
+   `stream_fin`) sirf client-initiated bidirectional streams (0, 4, 8 ...)
+   dekhta hai. Bytes `FrameReader` me jaate hain, HEADERS frame
+   `Qpack::Decoder` se decode hota hai, `Message::fieldsToRequest()` se
+   `Http::Request` banta hai, DATA frame body me jodta hai.
+4. Stream par FIN aate hi handler chalta hai; response ke HEADERS (+ DATA)
+   frames `Qpack::Encoder` se bante hain aur `picoquic_add_to_stream(..., fin=1)`
+   se ek hi baar me bhej diye jaate hain.
+5. `requestsHandled()` batata hai kitne request handle hue.
+
+### 9.4 QuicClient
+
+```cpp
+nova::Http3::QuicClient client;
+client.setVerify(false);          // loopback/self-signed; production me true
+nova::Http::Response res;
+nova::Http::Request req = nova::Http::Request::create("POST", "/echo");
+req.setBody("nova");
+if (client.request("127.0.0.1", port, req, res, 5000)) {
+    // res.status(), res.body(), res.header(...)
+}
+```
+
+- `request()` blocking hai: picoquic context + `picoquic_create_cnx` +
+  `picoquic_start_client_cnx`, phir `picoquic_packet_loop_v2` jab tak response
+  poora na ho ya timeout (default 5 s) na ho jaye.
+- Request ke HEADERS (+ DATA) wahi `Qpack::Encoder` / `encodeHeadersFrame`
+  se bante hain jo in-memory loopback me hote hain; connection ready hote hi
+  stream 0 par fin ke saath bhej diye jaate hain.
+- `setVerify(false)` (default) par `picoquic_set_null_verifier()` lagta hai —
+  self-signed certificate ke saath loopback test isi liye chalta hai.
+- Ek `request()` = ek naya QUIC connection (ek connection par ek request);
+  HTTP/3 me har request apne stream par hoti hai, to ek connection par kai
+  request bhejna agle round ka kaam hai.
+
+### 9.5 Certificate
+
+Repo me koi certificate commit nahi hai. Loopback test picoquic ke fetched
+source tree ka test certificate use karta hai —
+`<build>/_deps/nova_picoquic-src/certs/ecdsa/{cert,key}.pem` — aur wo path test
+ko CMake se `NOVA_HTTP3_TEST_CERT_DIR` ke roop me milta hai (define na ho to
+test sirf stubs check karta hai).
+
+### 9.6 Tests
+
+```bash
+cmake --build build --target QuicTransportTest
+ctest --test-dir build -R QuicTransportTest --output-on-failure
+```
+
+`tests/Http3/QuicTransportTest.cpp` (25 checks, sab loopback par, ephemeral port):
+
+- `quicAvailable()` true (build me transport hai)
+- `listen("127.0.0.1", 0, cert, key, handler)` -> port mila, abhi koi request nahi
+- galat cert path -> saaf `false` + `lastError()` bhara hua (crash nahi)
+- `start()` -> `running()` true
+- **GET "/"**: connect hua (`client.connected()`), `:status 200`, body
+  `"hello quic /"`, `content-type` header
+- **POST "/echo"** body `"nova"` ke saath: `:status 201`, body `"echo:nova"`,
+  `x-echo: 1` header
+- server ne dono request handle ki (`requestsHandled() == 2`), `stop()` ke baad
+  `running()` false
+- koi server na ho to client timeout par saaf `false` + error message deta hai
+
+TLS off wale build me (`-DNOVA_ENABLE_TLS=OFF`) ye test waise hi chalta hai —
+uska QUIC ka TLS 1.3 picotls ke andar hai, OpenSSL se koi lena-dena nahi.

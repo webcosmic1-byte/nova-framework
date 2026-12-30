@@ -4,6 +4,17 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section C — HTTP/3 real QUIC transport via picoquic)
+
+- **HTTP/3 QUIC transport**: picoquic + picotls (MIT, CMake FetchContent, pinned commit,
+  minicrypto — no OpenSSL needed) built as a PRIVATE dependency; new CMake option
+  `NOVA_ENABLE_HTTP3` (auto-detect, `NOVA_HAS_HTTP3` define). `nova::Http3::QuicServer`
+  (listen on a UDP port, TLS 1.3 with a cert/key, HTTP/3 request -> `Http::Response` handler)
+  and `nova::Http3::QuicClient` (connect, send an HTTP/3 request, read the response) on top
+  of the existing HTTP/3 protocol layer (frames + QPACK) — `docs/http3.md`.
+- Tests: `tests/Http3/QuicTransportTest.cpp` (25 checks: real loopback QUIC GET/POST,
+  ephemeral port, dead-port timeout, NOVA_ENABLE_HTTP3=OFF stub variant).
+
 ### Added (Section C — HTTP/3 protocol layer)
 
 - **HTTP/3**: `nova::Http3` — QUIC variable-length integers (RFC 9000 §16), HTTP/3 frame

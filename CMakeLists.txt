@@ -97,6 +97,95 @@ target_compile_options(nova_sqlite PRIVATE
 
 # Windows par sqlite ko bhi winsock/threade nahi chahiye (pure C, stdlib kaafi hai).
 
+# ---- Third-party: picoquic + picotls (asli QUIC transport, HTTP/3 ke liye) ----
+# picoquic (MIT, private-octopus) ek chhoti C library hai jo QUIC (RFC 9000/9001/9002)
+# ka poora implementation deti hai; TLS 1.3 ke liye picotls (MIT, h2o) chahiye.
+# picoquic ka CMakeLists khud PICOQUIC_FETCH_PTLS=ON par picotls fetch kar leta hai,
+# isliye repo me kuch nahi rakha jata.
+#
+# OpenSSL sandbox/CI me nahi hota, isliye WITH_OPENSSL=OFF -> picotls ka
+# "minicrypto" backend (cifra + micro-ecc, pure C, ECDSA P-256 / Ed25519 / AES-GCM).
+#
+# Sab kuch PRIVATE: picoquic ka koi header public headers me nahi aata
+# (nlohmann/json, cpp-httplib, sqlite ki tarah hi chhupa hua hai).
+#
+# Band karna ho to: -DNOVA_ENABLE_HTTP3=OFF (HTTP/3 ka protocol layer to rehta hi
+# hai, sirf asli QUIC transport nahi banta -> QuicServer/QuicClient stubs ban jate hain).
+option(NOVA_ENABLE_HTTP3 "HTTP/3 over real QUIC (picoquic + picotls, fetch at configure time; OFF = force off)" ON)
+
+set(NOVA_HTTP3_ACTIVE OFF)
+
+if (NOVA_ENABLE_HTTP3)
+    # picotls apne CMakeLists me FIND_PACKAGE(PkgConfig REQUIRED) karta hai. Kai
+    # minimal images me pkg-config hota hi nahi (jaise ye sandbox) -> ek chhota shim
+    # jo "--version" ka jawab deta hai aur baaki sab par fail hota hai, taaki
+    # pkg_check_modules (brotli etc.) sab "not found" ho jaye.
+    find_program(NOVA_PKG_CONFIG_EXECUTABLE NAMES pkg-config pkgconf)
+    if (NOT NOVA_PKG_CONFIG_EXECUTABLE AND NOT WIN32)
+        set(NOVA_PKG_CONFIG_SHIM "${CMAKE_BINARY_DIR}/nova-pkg-config-shim")
+        file(WRITE "${NOVA_PKG_CONFIG_SHIM}"
+                "#!/bin/sh\n"
+                "# Nova shim: koi .pc file nahi hai -> sab optional deps 'not found'.\n"
+                "if [ \"$1\" = \"--version\" ]; then echo 1.0; exit 0; fi\n"
+                "exit 1\n")
+        execute_process(COMMAND chmod +x "${NOVA_PKG_CONFIG_SHIM}")
+        set(PKG_CONFIG_EXECUTABLE "${NOVA_PKG_CONFIG_SHIM}" CACHE FILEPATH "pkg-config shim" FORCE)
+    endif ()
+
+    # picoquic/picotls ke apne tests, demo, benchmark, log tools band — hume sirf
+    # core library chahiye.
+    set(picoquic_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_PICO_SIM OFF CACHE BOOL "" FORCE)
+    set(BUILD_DEMO OFF CACHE BOOL "" FORCE)
+    set(BUILD_PQBENCH OFF CACHE BOOL "" FORCE)
+    set(BUILD_LOGLIB OFF CACHE BOOL "" FORCE)
+    set(BUILD_LOGREADER OFF CACHE BOOL "" FORCE)
+    set(BUILD_HTTP OFF CACHE BOOL "" FORCE)
+    # Crypto backend: OpenSSL nahi, picotls ka minicrypto (pure C).
+    set(WITH_OPENSSL OFF CACHE BOOL "" FORCE)
+    set(WITH_MBEDTLS OFF CACHE BOOL "" FORCE)
+    set(WITH_AEGIS OFF CACHE BOOL "" FORCE)
+    set(WITH_FUSION OFF CACHE BOOL "" FORCE)
+    set(WITH_BROTLI OFF CACHE BOOL "" FORCE)
+    set(WITH_DTRACE OFF CACHE BOOL "" FORCE)
+    set(PICOQUIC_FETCH_PTLS ON CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    # picoquic picotls ko apne tag par fetch karta hai; hum picoquic ko pin karte hain.
+    FetchContent_Declare(
+            nova_picoquic
+            GIT_REPOSITORY https://github.com/private-octopus/picoquic.git
+            GIT_TAG e38a107d8c5b3589001a5b50a136e88f38daf78e
+    )
+    FetchContent_MakeAvailable(nova_picoquic)
+
+    if (TARGET picoquic-core)
+        set(NOVA_HTTP3_ACTIVE ON)
+        # third-party code hai: uske warnings hamare nahi.
+        target_compile_options(picoquic-core PRIVATE
+                $<$<COMPILE_LANGUAGE:C>:-w>
+                $<$<COMPILE_LANGUAGE:CXX>:-w>)
+        if (TARGET picotls-core)
+            target_compile_options(picotls-core PRIVATE -w)
+        endif ()
+        if (TARGET picotls-minicrypto)
+            target_compile_options(picotls-minicrypto PRIVATE -w)
+        endif ()
+        # picotls apne test binaries bhi unconditionally banata hai — unhe build
+        # se hata dete hain (ALL se EXCLUDE) taaki `cmake --build build` jaldi ho.
+        foreach (_ptls_extra IN ITEMS test-minicrypto.t test-picotls.t test-quiclb.t
+                cli test-openssl.t test-mbedtls.t test-fusion.t)
+            if (TARGET ${_ptls_extra})
+                set_target_properties(${_ptls_extra} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+            endif ()
+        endforeach ()
+        message(STATUS "Nova: picoquic mila -> asli QUIC transport (HTTP/3) ON")
+    else ()
+        message(STATUS "Nova: picoquic build nahi hua -> QUIC transport OFF")
+    endif ()
+else ()
+    message(STATUS "Nova: NOVA_ENABLE_HTTP3=OFF -> asli QUIC transport OFF (stubs)")
+endif ()
+
 # ---- Library ----
 # Asli framework me GLOB nahi, file ke naam haath se likhte hai.
 # Nayi class banao to yaha ek line badhao, bas.
@@ -141,6 +230,7 @@ add_library(nova
         src/Http3/Qpack.cpp
         src/Http3/Message.cpp
         src/Http3/Transport.cpp
+        src/Http3/QuicTransport.cpp
         src/Grpc/Status.cpp
         src/Grpc/Message.cpp
         src/Grpc/Service.cpp
@@ -330,6 +420,13 @@ target_link_libraries(nova PRIVATE $<BUILD_INTERFACE:nova_sqlite>)
 # nova_sqlite ka include path sirf nova ke sources ko milta hai.
 target_include_directories(nova PRIVATE $<BUILD_INTERFACE:${nova_sqlite_src_SOURCE_DIR}>)
 
+# picoquic: PRIVATE link (BUILD_INTERFACE) — uske headers sirf Nova ke andar
+# (src/Http3/QuicTransport.cpp) use hote hain, user ke public headers me nahi.
+if (NOVA_HTTP3_ACTIVE)
+    target_link_libraries(nova PRIVATE $<BUILD_INTERFACE:picoquic-core>)
+    target_compile_definitions(nova PRIVATE NOVA_HAS_HTTP3=1)
+endif ()
+
 # Windows: winsock (Server/Client dono use karte hain)
 if (WIN32)
     target_link_libraries(nova PRIVATE ws2_32)
@@ -447,6 +544,13 @@ if (NOVA_BUILD_TESTS)
         if (NOVA_TLS_ACTIVE AND test_name STREQUAL "TlsTest")
             # TlsTest ke andar test-client ke liye OpenSSL directly use hota hai
             target_include_directories(${test_name} PRIVATE ${OPENSSL_INCLUDE_DIR})
+        endif ()
+        if (NOVA_HTTP3_ACTIVE AND test_name STREQUAL "QuicTransportTest")
+            # Loopback test ko ek certificate chahiye. Repo me cert commit nahi
+            # karte — picoquic ke fetched source tree ka test cert (certs/ecdsa)
+            # use hota hai.
+            target_compile_definitions(${test_name} PRIVATE
+                    NOVA_HTTP3_TEST_CERT_DIR="${nova_picoquic_SOURCE_DIR}/certs/ecdsa")
         endif ()
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach ()
