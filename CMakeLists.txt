@@ -121,14 +121,25 @@ if (NOVA_ENABLE_HTTP3)
     # jo "--version" ka jawab deta hai aur baaki sab par fail hota hai, taaki
     # pkg_check_modules (brotli etc.) sab "not found" ho jaye.
     find_program(NOVA_PKG_CONFIG_EXECUTABLE NAMES pkg-config pkgconf)
-    if (NOT NOVA_PKG_CONFIG_EXECUTABLE AND NOT WIN32)
-        set(NOVA_PKG_CONFIG_SHIM "${CMAKE_BINARY_DIR}/nova-pkg-config-shim")
-        file(WRITE "${NOVA_PKG_CONFIG_SHIM}"
-                "#!/bin/sh\n"
-                "# Nova shim: koi .pc file nahi hai -> sab optional deps 'not found'.\n"
-                "if [ \"$1\" = \"--version\" ]; then echo 1.0; exit 0; fi\n"
-                "exit 1\n")
-        execute_process(COMMAND chmod +x "${NOVA_PKG_CONFIG_SHIM}")
+    if (NOT NOVA_PKG_CONFIG_EXECUTABLE)
+        if (WIN32)
+            # Windows par pkg-config aksar hota hi nahi (GitHub runner par bhi)
+            # -> .bat shim (shell script Windows par nahi chalti).
+            set(NOVA_PKG_CONFIG_SHIM "${CMAKE_BINARY_DIR}/nova-pkg-config-shim.bat")
+            file(WRITE "${NOVA_PKG_CONFIG_SHIM}"
+                    "@echo off\r\n"
+                    "rem Nova shim: koi .pc file nahi hai -> sab optional deps 'not found'.\r\n"
+                    "if \"%1\"==\"--version\" (echo 1.0 & exit /b 0)\r\n"
+                    "exit /b 1\r\n")
+        else ()
+            set(NOVA_PKG_CONFIG_SHIM "${CMAKE_BINARY_DIR}/nova-pkg-config-shim")
+            file(WRITE "${NOVA_PKG_CONFIG_SHIM}"
+                    "#!/bin/sh\n"
+                    "# Nova shim: koi .pc file nahi hai -> sab optional deps 'not found'.\n"
+                    "if [ \"$1\" = \"--version\" ]; then echo 1.0; exit 0; fi\n"
+                    "exit 1\n")
+            execute_process(COMMAND chmod +x "${NOVA_PKG_CONFIG_SHIM}")
+        endif ()
         set(PKG_CONFIG_EXECUTABLE "${NOVA_PKG_CONFIG_SHIM}" CACHE FILEPATH "pkg-config shim" FORCE)
     endif ()
 
@@ -169,6 +180,19 @@ if (NOVA_ENABLE_HTTP3)
         endif ()
         if (TARGET picotls-minicrypto)
             target_compile_options(picotls-minicrypto PRIVATE -w)
+        endif ()
+        # Windows par picoquic/picotls ke headers `#ifdef _WINDOWS` dekhte hain (apna
+        # VS project ye define karta hai, CMake nahi karta) — MSVC par ye define
+        # na ho to wo POSIX headers (arpa/inet.h) include karne lagte hain aur
+        # build fail hota hai. Isliye yahan _WINDOWS de dete hain.
+        if (WIN32)
+            target_compile_definitions(picoquic-core PRIVATE _WINDOWS)
+            if (TARGET picotls-core)
+                target_compile_definitions(picotls-core PRIVATE _WINDOWS)
+            endif ()
+            if (TARGET picotls-minicrypto)
+                target_compile_definitions(picotls-minicrypto PRIVATE _WINDOWS)
+            endif ()
         endif ()
         # picotls apne test binaries bhi unconditionally banata hai — unhe build
         # se hata dete hain (ALL se EXCLUDE) taaki `cmake --build build` jaldi ho.
@@ -425,6 +449,12 @@ target_include_directories(nova PRIVATE $<BUILD_INTERFACE:${nova_sqlite_src_SOUR
 if (NOVA_HTTP3_ACTIVE)
     target_link_libraries(nova PRIVATE $<BUILD_INTERFACE:picoquic-core>)
     target_compile_definitions(nova PRIVATE NOVA_HAS_HTTP3=1)
+    if (WIN32)
+        # QuicTransport.cpp me `#if defined(_WINDOWS)` wala winsock include hai —
+        # wahi define sirf usi file ko do (baaki nova code _WIN32 dekhta hai).
+        set_source_files_properties(src/Http3/QuicTransport.cpp
+                PROPERTIES COMPILE_DEFINITIONS "_WINDOWS")
+    endif ()
 endif ()
 
 # Windows: winsock (Server/Client dono use karte hain)

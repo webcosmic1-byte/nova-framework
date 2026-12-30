@@ -18,6 +18,14 @@
 
 #if defined(NOVA_HAS_HTTP3)
 
+// picoquic ke headers Windows par <Windows.h> khud include karte hain — uske
+// min/max macro std::min/std::max ko tod dete hain, isliye pehle NOMINMAX.
+#if defined(_WINDOWS) || defined(_WIN32)
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#endif
+
 // picoquic + picotls ke headers sirf yahin (private) include hote hain.
 // User ke public headers me inka naam bhi nahi aata.
 #include <picoquic.h>

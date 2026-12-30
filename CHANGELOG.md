@@ -4,6 +4,16 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — picotls pkg-config shim + `_WINDOWS` define)
+
+- **CMake**: picotls apne CMakeLists me `FIND_PACKAGE(PkgConfig REQUIRED)` karta hai aur
+  GitHub ke Windows runner par pkg-config hota hi nahi — ab Windows par bhi ek chhota
+  `.bat` shim banta hai (`--version` -> 1.0, baaki sab "not found"). Saath hi picoquic /
+  picotls ke headers `#ifdef _WINDOWS` dekhte hain (unka VS project ye define karta hai,
+  CMake nahi) — isliye WIN32 par picoquic-core, picotls-core, picotls-minicrypto aur
+  `src/Http3/QuicTransport.cpp` ko `_WINDOWS` define milta hai, aur QuicTransport.cpp
+  picoquic headers se pehle `NOMINMAX` define karta hai.
+
 ### Added (Section C — HTTP/3 real QUIC transport via picoquic)
 
 - **HTTP/3 QUIC transport**: picoquic + picotls (MIT, CMake FetchContent, pinned commit,
