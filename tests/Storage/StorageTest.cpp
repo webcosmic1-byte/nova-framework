@@ -152,12 +152,14 @@ std::setvbuf(stdout, nullptr, _IONBF, 0);
     // ---- list ----
     const std::vector<std::string> all = disk.list();
     NOVA_CHECK_EQ(all.size(), static_cast<std::size_t>(4));
-    NOVA_CHECK_STR_EQ(all[0], "bin/data.bin");               // sorted
-    NOVA_CHECK_STR_EQ(all[3], "uploads/2026/photo.txt");
+    if (all.size() == 4) {
+        NOVA_CHECK_STR_EQ(all[0], "bin/data.bin");           // sorted
+        NOVA_CHECK_STR_EQ(all[3], "uploads/2026/photo.txt");
+    }
 
     const std::vector<std::string> uploads = disk.list("uploads/");
     NOVA_CHECK_EQ(uploads.size(), static_cast<std::size_t>(1));
-    NOVA_CHECK_STR_EQ(uploads[0], "uploads/2026/photo.txt");
+    if (uploads.size() == 1) NOVA_CHECK_STR_EQ(uploads[0], "uploads/2026/photo.txt");
     NOVA_CHECK_EQ(disk.count("uploads/"), static_cast<std::size_t>(1));
     NOVA_CHECK_EQ(disk.list("kuch-nahi/").size(), static_cast<std::size_t>(0));
 

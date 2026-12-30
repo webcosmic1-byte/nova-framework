@@ -8,6 +8,12 @@
 
 namespace nova {
 
+namespace {
+
+thread_local const ThreadPool* activeThreadPool = nullptr;
+
+} // namespace
+
 ThreadPool::ThreadPool(std::size_t threads)
 {
     // NOVA_THREADS (.env) set ho to wahi default; 0 / na ho to hardware_concurrency.
@@ -35,13 +41,17 @@ ThreadPool::~ThreadPool() { shutdown(); }
 
 void ThreadPool::workerLoop()
 {
+    activeThreadPool = this;
     for (;;) {
         std::function<void()> task;
 
         {
             std::unique_lock<std::mutex> lock(mutex_);
             cv_.wait(lock, [this] { return stopping_ || !tasks_.empty(); });
-            if (stopping_ && tasks_.empty()) return;
+            if (stopping_ && tasks_.empty()) {
+                activeThreadPool = nullptr;
+                return;
+            }
 
             task = std::move(tasks_.front());
             tasks_.pop();
@@ -90,6 +100,15 @@ void ThreadPool::waitAll()
 
 void ThreadPool::shutdown()
 {
+    if (activeThreadPool == this) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopping_ = true;
+        }
+        cv_.notify_all();
+        return;
+    }
+
     std::lock_guard<std::mutex> joinLock(joinMutex_);   // dusra shutdown() join khatam hone tak ruke
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -98,16 +117,8 @@ void ThreadPool::shutdown()
     }
     cv_.notify_all();
 
-    const std::thread::id self = std::this_thread::get_id();
     for (auto& worker : workers_) {
         if (!worker.joinable()) continue;
-        if (worker.get_id() == self) {
-            // Worker ke andar se shutdown()/~ThreadPool(): khud ko join karna
-            // resource_deadlock_would_occur / hang deta tha. Apne aap ko
-            // detach kar do, baaki workers normal join hote hain.
-            worker.detach();
-            continue;
-        }
         worker.join();
     }
     workers_.clear();
