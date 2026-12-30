@@ -119,10 +119,26 @@ namespace {
 
 bool pickEphemeralPort(std::uint16_t& outPort)
 {
-    const int fd = static_cast<int>(::socket(AF_INET, SOCK_DGRAM, 0));
+#if defined(_WINDOWS) || defined(_WIN32)
+    // Windows par socket() se pehle WSAStartup zaroori hai — warna
+    // WSANOTINITIALISED aata hai aur listen() hamesha false deta tha
+    // (picoquic khud WSAStartup baad me karta hai, yahan hum pehle jaate hain).
+    WSADATA wsa;
+    const bool wsaOk = (::WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+    if (!wsaOk) {
+        return false;
+    }
+    const SOCKET fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd == INVALID_SOCKET) {
+        ::WSACleanup();
+        return false;
+    }
+#else
+    const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) {
         return false;
     }
+#endif
     struct sockaddr_in addr;
     std::memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -133,14 +149,19 @@ bool pickEphemeralPort(std::uint16_t& outPort)
     if (::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
         struct sockaddr_in bound;
         std::memset(&bound, 0, sizeof(bound));
+#if defined(_WINDOWS) || defined(_WIN32)
+        int len = sizeof(bound);
+#else
         socklen_t len = sizeof(bound);
+#endif
         if (::getsockname(fd, reinterpret_cast<struct sockaddr*>(&bound), &len) == 0) {
             outPort = ntohs(bound.sin_port);
             ok = outPort != 0;
         }
     }
-#if defined(_WINDOWS)
+#if defined(_WINDOWS) || defined(_WIN32)
     ::closesocket(fd);
+    ::WSACleanup();
 #else
     ::close(fd);
 #endif

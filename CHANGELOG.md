@@ -4,6 +4,18 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI tests — InputMap reference, QUIC ephemeral port, diagnostics)
+
+- **Game/InputMap**: `bindings_` ab `std::deque` hai (pehle `std::vector`). `bindings(action)`
+  reference deta hai; naya action bind karne par vector reallocate hokar wo reference dangle
+  ho jaata tha -> Windows par `bindings.size()` 0 aata tha (GameBugfixTest check 20561).
+- **Http3/QuicTransport**: `pickEphemeralPort()` Windows par `WSAStartup` ke bina `socket()`
+  call karta tha -> WSANOTINITIALISED -> `QuicServer::listen()` hamesha false (QuicTransportTest).
+  Ab Windows par WSAStartup + proper `SOCKET` type + `WSACleanup`.
+- **StorageTest**: stdout unbuffered (`setvbuf`) — Windows par segfault hone par output kho
+  jaata tha, ab crash se pehle ka last check dikhega.
+- **Http2Test**: HTTP/1.1 response na aane par stderr par diagnostic (size + first bytes).
+
 ### Fixed (Windows CI test — CoreBugfixTest crash 0xc0000409)
 
 - **CoreBugfixTest**: Windows par `FileSystem::remove()` khuli hui file par throw karta

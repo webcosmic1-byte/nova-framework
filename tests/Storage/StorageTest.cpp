@@ -12,6 +12,7 @@
 #include <nova/Test.hpp>
 
 #include <cstdint>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <vector>
@@ -98,6 +99,11 @@ std::string tempRoot(const std::string& tag)
 } // namespace
 
 NOVA_TEST_MAIN("nova::Storage")
+
+// Windows CI par ye test segfault karta tha. ctest pipe me stdout buffered hota
+// hai, isliye crash par poora output kho jaata hai (kahan crash hua pata nahi
+// chalta). Unbuffered kar do -> crash se pehle ka last check dikh jayega.
+std::setvbuf(stdout, nullptr, _IONBF, 0);
 
 // ============================================================
 //  1. Disk driver

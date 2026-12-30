@@ -9,6 +9,7 @@
 #include <nova/Http/Server.hpp>
 #include <nova/Test.hpp>
 
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <string>
@@ -869,6 +870,13 @@ NOVA_TEST_MAIN("nova::Http::Hpack + Http2")
         NOVA_CHECK_TRUE(http1.connectTo(port));
         NOVA_CHECK_TRUE(http1.send("GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"));
         const std::string raw = http1.readAll();
+        if (raw.find("HTTP/1.1 200 OK") != 0) {
+            // Windows CI par yahi check fail hua tha (response khali aaya) — kya
+            // mila wo stderr par chhapo taaki agle run me wajah dikhe.
+            std::fprintf(stderr, "[diag] HTTP/1.1 raw size=%zu first=[%.120s]\n", raw.size(),
+                         raw.c_str());
+            std::fflush(stderr);
+        }
         NOVA_CHECK_TRUE(raw.find("HTTP/1.1 200 OK") == 0);
         NOVA_CHECK_TRUE(raw.find("hello h2c") != std::string::npos);
         http1.close();

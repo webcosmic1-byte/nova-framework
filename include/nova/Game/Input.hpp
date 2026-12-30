@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <utility>
+#include <deque>
 #include <vector>
 
 #include <nova/Game/Vec2.hpp>
@@ -231,7 +232,10 @@ private:
     const std::vector<Binding>* find(const std::string& action) const;
     float applyDeadzone(float value) const;
 
-    std::vector<std::pair<std::string, std::vector<Binding>>> bindings_;
+    // deque: bindings(action) reference deta hai, aur naya action bind karne par
+    // vector reallocate hokar wo reference dangle kar deta tha (MSVC par crash/0).
+    // deque push_back par purane elements ke references stable rehte hain.
+    std::deque<std::pair<std::string, std::vector<Binding>>> bindings_;
     float deadzone_ = 0.2f;
 };
 
