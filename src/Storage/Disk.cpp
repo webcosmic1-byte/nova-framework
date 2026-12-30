@@ -186,7 +186,9 @@ std::uintmax_t Disk::size(const std::string& key) const
 std::vector<std::string> Disk::list(const std::string& prefix) const
 {
     std::vector<std::string> out;
-    const std::string rootPrefix = root_ + "/";
+    std::string normalizedRoot = root_;
+    std::replace(normalizedRoot.begin(), normalizedRoot.end(), '\\', '/');
+    const std::string rootPrefix = normalizedRoot + "/";
     try {
         std::vector<std::string> entries;
         try {
@@ -194,11 +196,11 @@ std::vector<std::string> Disk::list(const std::string& prefix) const
         } catch (const std::exception&) {
             return out;                       // root hi nahi hai -> khali list
         }
-        for (const std::string& entry : entries) {
+        for (std::string entry : entries) {
             if (!FileSystem::isFile(entry)) continue;
+            std::replace(entry.begin(), entry.end(), '\\', '/');
             if (entry.compare(0, rootPrefix.size(), rootPrefix) != 0) continue;
             std::string key = entry.substr(rootPrefix.size());
-            std::replace(key.begin(), key.end(), '\\', '/');
             if (!prefix.empty() && key.compare(0, prefix.size(), prefix) != 0) continue;
             out.push_back(key);
         }

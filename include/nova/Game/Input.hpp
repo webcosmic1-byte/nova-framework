@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <deque>
 #include <string>
 #include <utility>
 #include <vector>
@@ -231,7 +232,7 @@ private:
     const std::vector<Binding>* find(const std::string& action) const;
     float applyDeadzone(float value) const;
 
-    std::vector<std::pair<std::string, std::vector<Binding>>> bindings_;
+    std::deque<std::pair<std::string, std::vector<Binding>>> bindings_;
     float deadzone_ = 0.2f;
 };
 

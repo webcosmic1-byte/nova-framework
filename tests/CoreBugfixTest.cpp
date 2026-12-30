@@ -12,6 +12,8 @@
 
 #include <nova/Test.hpp>
 
+#include <cstdio>
+
 #include <nova/Api/Api.hpp>
 #include <nova/Async/EventLoop.hpp>
 #include <nova/Async/Promise.hpp>
@@ -37,6 +39,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <future>
 #include <limits>
 #include <mutex>
 #include <stdexcept>
@@ -272,7 +275,7 @@ void testFileCacheFixes()
     NOVA_CHECK_TRUE(nova::FileSystem::exists(path));
 
     // dobara store se cache phir kaam karta hai
-    cache.store("k", nova::Json("v2"), 0);
+    NOVA_CHECK_NO_THROW(cache.store("k", nova::Json("v2"), 0));
     NOVA_CHECK_TRUE(cache.fetch("k", value, expiresAt));
     NOVA_CHECK_STR_EQ(value.asString(), "v2");
 
@@ -364,6 +367,9 @@ void testLogFixes()
     NOVA_CHECK_FALSE(fileSink->hasError());
     NOVA_CHECK_EQ(fileSink->written(), static_cast<std::uint64_t>(80));
     NOVA_CHECK_TRUE(nova::FileSystem::exists(path));
+    a.clearSinks();
+    b.clearSinks();
+    fileSink.reset();
     nova::FileSystem::remove(path);
     for (int i = 1; i <= 3; ++i) {
         nova::FileSystem::remove(path + "." + std::to_string(i));
@@ -374,18 +380,15 @@ void testLogFixes()
 
 void testThreadPoolSelfShutdown()
 {
-    std::atomic<bool> done{false};
     {
         nova::ThreadPool pool(2);
-        pool.submit([&pool, &done] {
-            pool.shutdown();   // khud worker thread se — pehle system_error/hang
-            done.store(true);
+        std::future<void> stopped = pool.submit([&pool] {
+            pool.shutdown();   // worker se shutdown request kare, khud ko join na kare
         });
-        for (int i = 0; i < 200 && !done.load(); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
+        NOVA_CHECK_NO_THROW(stopped.get());
+        NOVA_CHECK_FALSE(pool.isRunning());
+        pool.shutdown();       // owner thread workers ko join karta hai
     }
-    NOVA_CHECK_TRUE(done.load());
 }
 
 // ---- Date: ISO week number, year bound ----
@@ -558,6 +561,7 @@ void testPromiseSatisfyOnce()
 
 NOVA_TEST_MAIN("Core / utilities bug fixes")
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     testCheckEqCompare();
     testRateLimiterConcurrency();
     testCacheFixes();

@@ -2,11 +2,21 @@
 
 #include <nova/Crypto/Sha256.hpp>
 #include <nova/File/Directory.hpp>
+#include <nova/File/FileError.hpp>
 #include <nova/File/FileSystem.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
+#include <string>
+
+#if defined(_WIN32)
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#endif
 
 namespace nova {
 
@@ -26,11 +36,24 @@ void writeAtomic(const std::string& path, const std::string& text)
 {
     const std::string tmp = path + ".tmp." + uniqueSuffix();
     FileSystem::writeAll(tmp, text);
-    if (std::rename(tmp.c_str(), path.c_str()) == 0) return;
-    std::remove(path.c_str());
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        FileSystem::remove(tmp);   // dono fail: temp file chhod kar mat jao
+#if defined(_WIN32)
+    if (::MoveFileExA(tmp.c_str(), path.c_str(),
+                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) {
+        return;
     }
+    const DWORD error = ::GetLastError();
+    std::remove(tmp.c_str());
+    throw FileIoError("nova::FileCache: atomic replace failed (Windows error "
+                      + std::to_string(error) + "): " + path);
+#else
+    if (std::rename(tmp.c_str(), path.c_str()) == 0) return;
+    const int firstError = errno;
+    if (std::remove(path.c_str()) == 0 && std::rename(tmp.c_str(), path.c_str()) == 0) return;
+    const int error = errno != 0 ? errno : firstError;
+    std::remove(tmp.c_str());
+    throw FileIoError("nova::FileCache: atomic replace failed (error "
+                      + std::to_string(error) + "): " + path);
+#endif
 }
 
 std::int64_t nowSeconds()
