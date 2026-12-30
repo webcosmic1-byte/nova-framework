@@ -4,6 +4,36 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section C — gRPC)
+
+- **gRPC**: `nova::Grpc` — length-prefixed message framing (1-byte flag + 4-byte big-endian
+  length), all 17 status codes + `grpc-status`/`grpc-message` trailers, `Service`/`Registry`
+  (`/pkg.Service/Method` dispatch), `Server` over the HTTP/2 layer (HEADERS + DATA +
+  trailers, UNIMPLEMENTED for an unknown path), `Client` (call over `Http2::Client`),
+  `Codec` helpers on top of `nova::Protobuf` — `docs/grpc.md`.
+- Tests: `tests/Grpc/GrpcTest.cpp` (258 checks, incl. a real 127.0.0.1 client/server round trip).
+
+### Added (Section C — HTTP/2)
+
+- **HTTP/2**: `nova::Http2` — HPACK (static table, dynamic table + eviction, integer
+  prefix coding, Huffman decode from the RFC 7541 Appendix B table, indexed/literal/
+  never-indexed/size-update), frame codec (DATA, HEADERS, PRIORITY, RST_STREAM, SETTINGS,
+  PING, GOAWAY, WINDOW_UPDATE, CONTINUATION), h2c server session wired into the existing
+  `Server` accept loop (preface detection, stream -> Router -> response, flow control,
+  PING ACK, GOAWAY) and a small `Http2::Client` — `docs/http.md`.
+- Tests: `tests/Http/Http2Test.cpp` (284 checks, incl. RFC 7541 Appendix C vectors and a
+  real 127.0.0.1 HTTP/2 socket round trip).
+
+### Added (Section C — GraphQL)
+
+- **GraphQL**: `nova::GraphQL::Schema` (query/mutation root types, Object types with args +
+  resolvers, scalars String/Int/Float/Boolean/ID, List, NonNull, Enum, input objects),
+  query parser (operations, aliases, arguments, variables + defaults, fragments + spreads,
+  inline fragments, `@include`/`@skip`), executor (validation, nested resolvers, variable
+  substitution, null propagation for NonNull, `{"data":..., "errors":[...]}`), and a
+  `nova::GraphQL::handle(schema, req, res)` HTTP helper — `docs/graphql.md`.
+- Tests: `tests/GraphQL/GraphQLTest.cpp` (206 checks).
+
 ### Added (Section C — backend: auth, queue, mail, storage, HTTP upgrade, API layer, i18n)
 
 - **Auth & security**: `nova::ApiKey` (multi-key, header/query, constant-time), `SessionAuth`

@@ -134,7 +134,19 @@ add_library(nova
         src/Http/WebSocket.cpp
         src/Http/Tls.cpp
         src/Http/Client.cpp
+        src/Http/Hpack.cpp
+        src/Http/Http2.cpp
+        src/Grpc/Status.cpp
+        src/Grpc/Message.cpp
+        src/Grpc/Service.cpp
+        src/Grpc/Server.cpp
+        src/Grpc/Client.cpp
+        src/Grpc/Codec.cpp
         src/Api/Api.cpp
+        src/GraphQL/Types.cpp
+        src/GraphQL/Parser.cpp
+        src/GraphQL/Executor.cpp
+        src/GraphQL/Http.cpp
         src/View/Template.cpp
         src/View/View.cpp
         src/View/CppTemplate.cpp

@@ -134,6 +134,9 @@ int main() {
 | `<nova/Http/WebSocket.hpp>` | `nova::WebSocket`, `nova::WebSocketConnection` | RFC 6455 WebSocket: upgrade handshake, text/binary frames, ping/pong, close, fragmentation |
 | `<nova/Http/Client.hpp>` | `nova::Http::Client`, `nova::Http::ClientResponse` | HTTP client (Laravel ke `Http` facade jaisa): GET/POST/PUT/PATCH/DELETE, JSON body, token/basic auth, timeout, TLS verify |
 | `<nova/Api/Api.hpp>` | `nova::Api` | Laravel-jaisa API layer: JSON response helpers, `Validator` (required/string/email/min/max/in/regex...), `resource()` REST routes, `cors()`/`requireJson()`/`bearerAuth()`/`apiKey()` middleware, `paginated()` |
+| `<nova/Http/Http2.hpp>` | `nova::Http2` — HPACK, frames, `ServerSession`, `Client` | HTTP/2 (h2c): HPACK header compression, frame codec, stream multiplexing, flow control, h2c server in `nova::Server`, small client |
+| `<nova/Grpc.hpp>` | `nova::Grpc` — `Status`, `Message` framing, `Service`/`Registry`, `Server`, `Client`, `Codec` | gRPC over the HTTP/2 layer: framing, status codes + trailers, service dispatch, client call, protobuf helpers |
+| `<nova/GraphQL.hpp>` | `nova::GraphQL::Schema`, `Type`, `Parser`, `Executor`, `handle` | GraphQL: schema + resolvers, query parser (variables, fragments, directives), executor (validation, null propagation), HTTP handler |
 | `<nova/View/Template.hpp>` | `nova::Template` | Blade-style templates (`views/*.nova`, `.tpl` aur `.html` bhi chalta hai): `{{ }}`, `{!! !!}`, `@if`, `@foreach`, `@for`, `@while`, `@set`, `@include` |
 | `<nova/View/View.hpp>` | `nova::View` | template + data: `with()`, `share()`, `render()`, `toResponse()` |
 | `<nova/View/CppTemplate.hpp>` | `nova::CppTemplate` | HTML ke andar `@cpp{ ... }` blocks -> C++ source (build ke waqt `nova-tpl` se) |

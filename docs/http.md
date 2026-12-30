@@ -418,3 +418,180 @@ double ops = nova::Http::Bench::micro("hash", 10000, []{ /* kaam */ });
 
 Ek keep-alive connection par sequential GET; server connection band kare to
 dobara connect kar leta hai. CI me chhota rakhne ke liye requests kam (20-200) rakho.
+
+---
+
+## HTTP/2 (h2c) + HPACK
+
+`nova::Server` ab **HTTP/2** (RFC 7540) bhi bolta hai — **h2c prior-knowledge**
+ke saath, yaani plain TCP par (TLS/ALPN ke bina). Iske liye koi nayi third-party
+library nahi chahiye; HPACK (RFC 7541) aur frame codec dono framework ke andar hain.
+
+### Kaise pehchaanta hai
+
+Ek connection ka **pehla data** agar `PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n` (24 bytes)
+hai to wo connection HTTP/2 hai. Warna purana HTTP/1.1 path bilkul waise hi chalta
+hai jaisa pehle chalta tha — WebSocket, keep-alive, `100 Continue`, sab kuch.
+Ek hi `nova::Server` port par dono protocol handle karta hai.
+
+Server par koi extra config nahi: `router` wahi, handler wahi.
+
+```cpp
+nova::Router router;
+router.get("/hello", [](const nova::Http::Request&, nova::Http::Response& res) {
+    res.setBody("hello h2c");
+});
+
+nova::Server server(router);
+server.setHost("127.0.0.1").setPort(8080);
+server.startAsync();
+// curl --http2-prior-knowledge http://127.0.0.1:8080/hello
+```
+
+### Kya kya support hai
+
+| Cheez | Status |
+|---|---|
+| Connection preface + SETTINGS exchange + ACK | haan |
+| DATA (padding ke saath) | haan |
+| HEADERS (padding + priority ke saath) | haan |
+| CONTINUATION (bada header block) | haan |
+| PRIORITY | parse hota hai, ignore (RFC 7540 me deprecated) |
+| RST_STREAM | stream drop |
+| PING / PING ACK | haan (wahi 8 bytes wapas) |
+| GOAWAY | shutdown par bhejta hai, peer ka GOAWAY samajhta hai |
+| WINDOW_UPDATE | DATA aane par connection + stream window wapas |
+| SETTINGS: HEADER_TABLE_SIZE, ENABLE_PUSH, MAX_CONCURRENT_STREAMS, MAX_FRAME_SIZE | bheje/maane jate hain |
+| Server push (PUSH_PROMISE) | nahi (ENABLE_PUSH = 0 bhejte hain) |
+| TLS + ALPN h2 | nahi (abhi sirf h2c) |
+
+Default max frame size 16384 bytes hai; bada response kai DATA frames me toot kar
+jata hai, aur bada header block HEADERS + CONTINUATION me.
+
+Har stream ka `:method`, `:path`, `:scheme`, `:authority` pseudo-header normal
+`nova::Http::Request` ban jata hai (`req.method()`, `req.path()`, `req.header(...)`,
+`req.body()`), phir wahi `Router::handle()` chalta hai jo HTTP/1.1 me chalta hai, aur
+`nova::Http::Response` wapas HPACK HEADERS + DATA frames me badal jata hai.
+Hop-by-hop headers (`connection`, `transfer-encoding`, `keep-alive`, `upgrade`)
+HTTP/2 me nahi jate.
+
+### HPACK — `include/nova/Http/Hpack.hpp`
+
+```cpp
+#include <nova/Http.hpp>
+
+nova::Http::Hpack::Encoder enc;
+std::string block = enc.encode({
+    {":method", "GET"}, {":scheme", "http"},
+    {":path", "/api/users"}, {":authority", "example.com"},
+});
+
+nova::Http::Hpack::Decoder dec;
+std::vector<nova::Http::Hpack::HeaderField> fields;
+if (!dec.decode(block, fields)) { /* corrupt block */ }
+```
+
+- **Static table**: 61 entries (RFC 7541 Appendix A) — `staticTable()`,
+  `staticEntry(index, field)`, `staticTableSize()`.
+- **Dynamic table**: FIFO, size limit (`name + value + 32` bytes per entry),
+  limit badalne par purani entries evict. `setMaxTableSize()`, `tableSize()`,
+  `entryCount()`, `clearTable()`.
+- **Integer**: `encodeInteger(value, prefixBits, firstByteHighBits)` aur
+  `decodeInteger(data, pos, prefixBits, out)` — N-bit prefix, 5/6/7/8 sab.
+- **String literal**: `encodeString(value, huffman)` / `decodeString(...)`.
+  Decode raw aur Huffman dono; encode default **raw** (Huffman optional,
+  `setHuffman(true)`).
+- **Huffman**: RFC 7541 Appendix B ka poora 257-symbol table
+  (`src/Http/HpackHuffmanTable.inc`), `huffmanEncode`, `huffmanDecode`,
+  `huffmanEncodedLength`. Galat padding / EOS stream ke andar -> `false`.
+- **Field representations**: indexed field, literal with incremental indexing
+  (default), literal without indexing, literal never indexed, aur dynamic table
+  size update (`encodeSizeUpdate`). Decoder size update ko sirf block ke shuru me
+  leta hai, warna block reject.
+
+```cpp
+// table me daale bina bhejna
+std::string s = enc.encodeField("x-secret", "hunter2",
+                                nova::Http::Hpack::Indexing::NeverIndexed);
+```
+
+### Frame codec — `include/nova/Http/Http2.hpp`
+
+```cpp
+using namespace nova::Http::Http2;
+
+Frame f = makeHeaders(1, block, /*endStream=*/false);
+std::string wire = f.serialize();               // 9-byte header + payload
+
+Frame parsed; std::size_t consumed = 0;
+int rc = parseFrame(buffer, parsed, consumed);  // 1 = mila, 0 = aur chahiye, -1 = frame size error
+```
+
+- `encodeFrameHeader(length, type, flags, streamId)` /
+  `decodeFrameHeader(data, len, out)` — 9-byte header, R bit ignore.
+- `parseFrame(buffer, frame, consumed, maxFrameSize = 16384)` — partial buffer
+  par 0, `maxFrameSize` se bada frame -1 (`FRAME_SIZE_ERROR`).
+- `parseDataPayload` (padding), `parseHeadersPayload` (padding + priority, dependency,
+  weight, exclusive), `parseSettingsPayload`, `parsePingPayload`,
+  `parseGoawayPayload`, `parseWindowUpdatePayload`, `parseRstStreamPayload`,
+  `parsePriorityPayload`.
+- Factories: `makeSettings`, `makeSettingsAck`, `makePing`, `makeGoaway`,
+  `makeRstStream`, `makeWindowUpdate`, `makeData`, `makeHeaders`, `makePriority`.
+- `preface()` / `kPrefaceSize` / `kDefaultMaxFrameSize` / `kDefaultWindowSize`,
+  `FrameType`, `FrameFlags`, `ErrorCode`, `SettingId` enums.
+
+### ServerSession (transport se azaad)
+
+```cpp
+nova::Http::Http2::ServerSession session(
+    [&](const std::string& bytes) { /* socket par bhejo */ },
+    [&](nova::Http::Request& req, nova::Http::Response& res) { router.handle(req, res); });
+
+session.start();            // apne SETTINGS
+session.feed(bytes);        // peer se aaye bytes (preface ke saath)
+session.shutdown();         // GOAWAY
+session.failed();           // protocol error?
+```
+
+`Server::processInput()` isi ko call karta hai; isliye session ko alag se test karna
+aasan hai (emit callback ko buffer me jama kar lo).
+
+### Client — chhota blocking h2c client
+
+```cpp
+#include <nova/Http.hpp>
+
+nova::Http::Http2::Client client;
+client.setHost("127.0.0.1").setPort(8080).setTimeout(5000);
+
+nova::Http::Http2::ClientResponse res;
+if (client.request("GET", "/hello", "", res)) {
+    res.status;                     // 200
+    res.body;                       // "hello h2c"
+    res.header("content-type");     // case-insensitive
+}
+```
+
+Ek call = ek connection: preface + SETTINGS + HEADERS (+ DATA), phir response ke
+HEADERS/DATA padh kar status/headers/body return. SETTINGS aur PING ka ACK bhi
+bhej deta hai, GOAWAY/RST_STREAM par fail karta hai.
+
+### Tests
+
+`tests/Http/Http2Test.cpp` — 284 checks:
+
+- HPACK integers (RFC 7541 §5.1 + Appendix C.1 vectors: 10, 1337, 42)
+- Huffman decode (`www.example.com`, `no-cache`), round-trip, galat padding
+- Static table (61 entries, index 2/16/38/61)
+- RFC 7541 Appendix C.2.1 / C.2.2 / C.4.1 / C.4.2 / C.4.3 vectors
+- Encoder/Decoder round-trip, dynamic table, eviction, size 0, size update
+- Frame codec: header bytes, round-trip, partial buffer, frame size error,
+  DATA padding, HEADERS padding + priority, SETTINGS/PING/GOAWAY/WINDOW_UPDATE/
+  RST_STREAM/PRIORITY payloads
+- `ServerSession`: SETTINGS ACK, PING ACK, POST request -> HEADERS + DATA,
+  WINDOW_UPDATE, dusri stream usi connection par, GOAWAY, galat preface,
+  bada frame, CONTINUATION
+- Asli socket par (`127.0.0.1`, port 0): raw HTTP/2 client socket se preface +
+  SETTINGS + HEADERS + DATA, router ka body, PING ACK, 40 KB response kai DATA
+  frames me, aur **usi server par HTTP/1.1** abhi bhi chalta hai
+- Built-in `Http2::Client` se GET/POST/404

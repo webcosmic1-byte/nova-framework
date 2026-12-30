@@ -39,6 +39,8 @@
 #include "TlsInternal.hpp"
 #include "WebSocketInternal.hpp"
 
+#include <nova/Http/Http2.hpp>
+
 namespace nova {
 
 namespace {
@@ -357,6 +359,13 @@ struct Server::Conn {
     // peer ne write side band kar diya (half-close) — is connection par aur
     // padhna nahi hai; poll() me POLLIN interest hat jata hai
     bool readEof = false;
+
+    // ---- HTTP/2 (h2c prior-knowledge) ----
+    // Pehle bytes "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" the? Tab ye connection
+    // HTTP/2 hai; warna purana HTTP/1.1 path hi chalta hai.
+    bool h2Checked = false;
+    bool h2 = false;
+    std::shared_ptr<Http::Http2::ServerSession> h2Session;
 };
 
 struct Server::Loop {
@@ -667,7 +676,18 @@ bool Server::start()
         std::vector<std::shared_ptr<Conn>> all;
         all.reserve(loop_->conns.size());
         for (auto& kv : loop_->conns) all.push_back(kv.second);
-        for (auto& c : all) closeConn(c);
+        for (auto& c : all) {
+            if (c->h2 && c->h2Session) {
+                // HTTP/2 connection ko GOAWAY bhejo (best effort, phir band)
+                c->h2Session->shutdown();
+                std::lock_guard<std::mutex> lock(c->outMutex);
+                if (c->fd != kInvalidSocket && !c->out.empty()) {
+                    ::send(c->fd, c->out.data(), static_cast<int>(c->out.size()), 0);
+                    c->out.clear();
+                }
+            }
+            closeConn(c);
+        }
         loop_->conns.clear();
     }
     loop_.reset();
@@ -1285,6 +1305,42 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
 
 void Server::processInput(const std::shared_ptr<Conn>& c)
 {
+    // ---- HTTP/2 (h2c prior-knowledge) ----
+    // Pehle 24 bytes preface hain to connection HTTP/2 hai. Jab tak itne
+    // bytes na aayein wait karo; pehla byte hi mismatch ho to HTTP/1.1.
+    if (!c->h2 && !c->h2Checked) {
+        const std::string& pre = Http::Http2::preface();
+        if (c->in.size() >= Http::Http2::kPrefaceSize && c->in.compare(0, Http::Http2::kPrefaceSize, pre) == 0) {
+            c->h2Checked = true;
+            c->h2 = true;
+            std::weak_ptr<Conn> weak = c;
+            auto emit = [this, weak](const std::string& bytes) {
+                auto conn = weak.lock();
+                if (!conn) return;
+                queueOutput(conn, bytes);
+            };
+            auto handle = [this](Http::Request& req, Http::Response& res) {
+                res = process(req);
+            };
+            c->h2Session = std::make_shared<Http::Http2::ServerSession>(emit, handle);
+        } else if (c->in.size() < Http::Http2::kPrefaceSize &&
+                   pre.compare(0, c->in.size(), c->in) == 0) {
+            return;                       // preface ka hi shuru hai, aur aane do
+        } else {
+            c->h2Checked = true;          // HTTP/1.1
+        }
+    }
+
+    if (c->h2) {
+        if (c->h2Session && !c->in.empty()) {
+            std::string bytes;
+            bytes.swap(c->in);
+            c->h2Session->feed(bytes);
+            if (c->h2Session->failed() || c->h2Session->goawaySent()) c->closing.store(true);
+        }
+        return;
+    }
+
     if (c->websocket) {
         c->wsBuffer.append(c->in);
         c->in.clear();
