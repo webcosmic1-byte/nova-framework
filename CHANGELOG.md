@@ -4,6 +4,15 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — FindPkgConfig shim hamesha, detection par bharosa nahi)
+
+- **CMake**: pichli koshish me shim sirf tab banti thi jab `find_program(pkg-config)` kuch
+  na mile. GitHub ke Windows runner par Strawberry Perl ka `pkg-config.bat` mil jaata hai,
+  isliye shim banti hi nahi thi — aur CMake ka FindPkgConfig us `.bat` ko validator me
+  reject kar deta hai -> configure `Could NOT find PkgConfig` par ruk jaata tha. Ab
+  `NOVA_ENABLE_HTTP3=ON` hone par shim module **hamesha** banti hai (pkg-config ki
+  zaroorat hi nahi).
+
 ### Fixed (Windows CI — FindPkgConfig shim module instead of an executable shim)
 
 - **CMake**: picoquic ke saath aane wala picotls `FIND_PACKAGE(PkgConfig REQUIRED)` karta
