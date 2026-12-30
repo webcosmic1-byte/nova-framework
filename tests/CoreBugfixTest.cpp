@@ -380,15 +380,15 @@ void testThreadPoolSelfShutdown()
     {
         nova::ThreadPool pool(2);
         std::future<void> stopped = pool.submit([&pool] {
-            std::fprintf(stderr, "self-shutdown task entered\n");
+            std::printf("DEBUG task entered\n");
             pool.shutdown();   // worker se shutdown request kare, khud ko join na kare
-            std::fprintf(stderr, "self-shutdown task returned\n");
+            std::printf("DEBUG task returned\n");
         });
         NOVA_CHECK_NO_THROW(stopped.get());
-        std::fprintf(stderr, "self-shutdown future completed\n");
+        std::printf("DEBUG future completed\n");
         NOVA_CHECK_FALSE(pool.isRunning());
         pool.shutdown();       // owner thread workers ko join karta hai
-        std::fprintf(stderr, "self-shutdown pool joined\n");
+        std::printf("DEBUG pool joined\n");
     }
 }
 
@@ -571,8 +571,11 @@ NOVA_TEST_MAIN("Core / utilities bug fixes")
     testFileCacheFixes();
     testStringViewRvalue();
     testLogFixes();
+    std::printf("DEBUG log test returned\n");
     testThreadPoolSelfShutdown();
+    std::printf("DEBUG threadpool test returned\n");
     testDateFixes();
+    std::printf("DEBUG date test returned\n");
     testRingBufferBounds();
     testConfigEnvBool();
     testEventLoopIntervalDrift();

@@ -102,19 +102,14 @@ void ThreadPool::waitAll()
 
 void ThreadPool::shutdown()
 {
-    if (activeThreadPool != nullptr) {
-        std::fprintf(stderr, "ThreadPool::shutdown this=%p active=%p\n",
-                     static_cast<const void*>(this),
-                     static_cast<const void*>(activeThreadPool));
-    }
     if (activeThreadPool == this) {
-        std::fprintf(stderr, "ThreadPool::shutdown worker branch\n");
+        std::printf("DEBUG ThreadPool self branch entered\n");
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_ = true;
         }
         cv_.notify_all();
-        std::fprintf(stderr, "ThreadPool::shutdown worker branch returned\n");
+        std::printf("DEBUG ThreadPool self branch returned\n");
         return;
     }
 
