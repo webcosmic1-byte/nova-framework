@@ -4,6 +4,19 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI tests — Disk::list separators, half-close response drop)
+
+- **Storage/Disk::list()**: Windows par `listRecursive()` backslash wale paths deta hai,
+  isliye `root_ + "/"` prefix match nahi hota tha aur list hamesha khali aati thi
+  (StorageTest check 23 -> phir `all[0]` par segfault). Ab dono side `/` par normalize
+  hote hain.
+- **Http/Server**: `POLLHUP` / peer EOF par `closing` flag tabhi lagta hai jab koi request
+  in-flight na ho. Pehle handler chalte waqt bhi lag jaata tha aur `queueOutput` closing
+  dekh kar response drop kar deta tha -> client ko khali response (Windows par h2 ke baad
+  wali HTTP/1.1 request me yahi hua).
+- **Http2Test**: HTTP/1.1 response galat aane par ek retry + `[diag]`/`[diag2]` stderr
+  print (conns count, response size, first bytes).
+
 ### Fixed (Windows CI tests — InputMap reference, QUIC ephemeral port, diagnostics)
 
 - **Game/InputMap**: `bindings_` ab `std::deque` hai (pehle `std::vector`). `bindings(action)`

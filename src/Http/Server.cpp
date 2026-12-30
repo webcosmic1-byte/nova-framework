@@ -947,8 +947,14 @@ void Server::acceptLoop()
                     // worker me ban raha ho ya out me pada ho to pehle bhejne
                     // do — closing sweep uske baad connection band karegi.
                     c->readEof = true;
-                    if (!c->closing.load()) c->closing.store(true);
-                    if (!c->inFlight.load() && !wantWrite(*c)) closeConn(c);
+                    // inFlight ho to closing abhi MAT lagao: queueOutput closing
+                    // dekh kar response drop kar deta hai (client ko khali
+                    // response milta tha). Response queue hone ke baad worker
+                    // khud closing set karta hai.
+                    if (!c->inFlight.load()) {
+                        if (!c->closing.load()) c->closing.store(true);
+                        if (!wantWrite(*c)) closeConn(c);
+                    }
                 }
             }
         }
@@ -1144,7 +1150,10 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
         // closing flag sirf ab lagao — response out me pada ho ya worker me
         // ban raha ho to loop use bhejne ke baad connection band karega.
         c->readEof = true;
-        c->closing.store(true);
+        // inFlight (handler chal raha hai) ho to closing abhi nahi: queueOutput
+        // closing par response drop karta hai -> client ko khali response milta.
+        // Worker response queue karke khud closing set karta hai.
+        if (!c->inFlight.load()) c->closing.store(true);
     }
 
     // SSL_write ne WANT_READ kaha tha -> ab socket readable hai, write retry karo

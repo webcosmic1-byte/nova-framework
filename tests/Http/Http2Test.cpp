@@ -873,8 +873,17 @@ NOVA_TEST_MAIN("nova::Http::Hpack + Http2")
         if (raw.find("HTTP/1.1 200 OK") != 0) {
             // Windows CI par yahi check fail hua tha (response khali aaya) — kya
             // mila wo stderr par chhapo taaki agle run me wajah dikhe.
-            std::fprintf(stderr, "[diag] HTTP/1.1 raw size=%zu first=[%.120s]\n", raw.size(),
-                         raw.c_str());
+            std::fprintf(stderr, "[diag] HTTP/1.1 raw size=%zu first=[%.120s] conns=%zu\n",
+                         raw.size(), raw.c_str(), server.activeConnections());
+            // doosri koshish: agar ye chalti hai to pehli connection ke saath
+            // kuch transient hua tha (h2 connection ka teardown).
+            RawSocket http1b;
+            const bool c2 = http1b.connectTo(port);
+            const bool s2 = c2 && http1b.send("GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                              "Connection: close\r\n\r\n");
+            const std::string raw2 = s2 ? http1b.readAll() : std::string();
+            std::fprintf(stderr, "[diag2] retry connect=%d send=%d size=%zu first=[%.120s]\n",
+                         static_cast<int>(c2), static_cast<int>(s2), raw2.size(), raw2.c_str());
             std::fflush(stderr);
         }
         NOVA_CHECK_TRUE(raw.find("HTTP/1.1 200 OK") == 0);

@@ -186,7 +186,12 @@ std::uintmax_t Disk::size(const std::string& key) const
 std::vector<std::string> Disk::list(const std::string& prefix) const
 {
     std::vector<std::string> out;
-    const std::string rootPrefix = root_ + "/";
+    // Windows par listRecursive() "C:\\...\\root\\hello.txt" jaisa backslash path
+    // deta hai — pehle '/' par normalize karo, warna root prefix match hi nahi
+    // hota aur list() hamesha khali aati thi (StorageTest wahan crash karta tha).
+    std::string rootNorm = root_;
+    std::replace(rootNorm.begin(), rootNorm.end(), '\\', '/');
+    const std::string rootPrefix = rootNorm + "/";
     try {
         std::vector<std::string> entries;
         try {
@@ -194,11 +199,12 @@ std::vector<std::string> Disk::list(const std::string& prefix) const
         } catch (const std::exception&) {
             return out;                       // root hi nahi hai -> khali list
         }
-        for (const std::string& entry : entries) {
-            if (!FileSystem::isFile(entry)) continue;
+        for (const std::string& rawEntry : entries) {
+            if (!FileSystem::isFile(rawEntry)) continue;
+            std::string entry = rawEntry;
+            std::replace(entry.begin(), entry.end(), '\\', '/');
             if (entry.compare(0, rootPrefix.size(), rootPrefix) != 0) continue;
             std::string key = entry.substr(rootPrefix.size());
-            std::replace(key.begin(), key.end(), '\\', '/');
             if (!prefix.empty() && key.compare(0, prefix.size(), prefix) != 0) continue;
             out.push_back(key);
         }
