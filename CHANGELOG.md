@@ -4,6 +4,14 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI build — picotls sockaddr_in6 / ws2tcpip)
+
+- **CMake**: picotls.c Windows par `sockaddr_in6` / `AF_INET6` / `inet_pton` use karta
+  hai, jo `<ws2tcpip.h>` me hote hain — `wincompat.h` sirf `<Winsock2.h>` include karta
+  hai, isliye MSVC me `C2079: 'sockaddr_in6' undefined struct`. Ab WIN32 par picotls ke
+  targets ko ek chhota force-include header milta hai (winsock2.h + ws2tcpip.h) aur
+  `_WIN32_WINNT=0x0A00`.
+
 ### Fixed (Windows CI build — picotls wincompat.h + wintimeofday)
 
 - **CMake**: picotls ka `picotls.h` Windows par `wincompat.h` include karta hai, aur wo

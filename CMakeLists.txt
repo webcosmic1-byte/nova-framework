@@ -209,6 +209,23 @@ if (NOVA_ENABLE_HTTP3)
                             "${nova_picoquic_SOURCE_DIR}/picoquic")
                 endif ()
             endforeach ()
+            # picotls.c Windows par sockaddr_in6 / AF_INET6 / inet_pton use karta hai,
+            # jo <ws2tcpip.h> me hote hain — wincompat.h sirf <Winsock2.h> include
+            # karta hai -> MSVC me C2079: 'sockaddr_in6' undefined. Isliye picotls ke
+            # sources me ek chhota force-include header dete hain (winsock2 + ws2tcpip)
+            # aur _WIN32_WINNT bhi.
+            file(WRITE "${CMAKE_BINARY_DIR}/nova-win-ws2tcpip.h"
+                    "#pragma once\n"
+                    "#ifndef NOMINMAX\n#  define NOMINMAX\n#endif\n"
+                    "#include <winsock2.h>\n"
+                    "#include <ws2tcpip.h>\n")
+            foreach (_nova_ptls_tgt IN ITEMS picotls-core picotls-minicrypto)
+                if (TARGET ${_nova_ptls_tgt})
+                    target_compile_definitions(${_nova_ptls_tgt} PRIVATE _WIN32_WINNT=0x0A00)
+                    target_compile_options(${_nova_ptls_tgt} PRIVATE
+                            $<$<C_COMPILER_ID:MSVC>:/FI${CMAKE_BINARY_DIR}/nova-win-ws2tcpip.h>)
+                endif ()
+            endforeach ()
         endif ()
         # picotls apne test binaries bhi unconditionally banata hai — unhe build
         # se hata dete hain (ALL se EXCLUDE) taaki `cmake --build build` jaldi ho.
