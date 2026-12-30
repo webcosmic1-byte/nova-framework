@@ -367,6 +367,9 @@ void testLogFixes()
     NOVA_CHECK_FALSE(fileSink->hasError());
     NOVA_CHECK_EQ(fileSink->written(), static_cast<std::uint64_t>(80));
     NOVA_CHECK_TRUE(nova::FileSystem::exists(path));
+    a.clearSinks();
+    b.clearSinks();
+    fileSink.reset();
     nova::FileSystem::remove(path);
     for (int i = 1; i <= 3; ++i) {
         nova::FileSystem::remove(path + "." + std::to_string(i));
@@ -380,15 +383,11 @@ void testThreadPoolSelfShutdown()
     {
         nova::ThreadPool pool(2);
         std::future<void> stopped = pool.submit([&pool] {
-            std::printf("DEBUG task entered\n");
             pool.shutdown();   // worker se shutdown request kare, khud ko join na kare
-            std::printf("DEBUG task returned\n");
         });
         NOVA_CHECK_NO_THROW(stopped.get());
-        std::printf("DEBUG future completed\n");
         NOVA_CHECK_FALSE(pool.isRunning());
         pool.shutdown();       // owner thread workers ko join karta hai
-        std::printf("DEBUG pool joined\n");
     }
 }
 
@@ -571,11 +570,8 @@ NOVA_TEST_MAIN("Core / utilities bug fixes")
     testFileCacheFixes();
     testStringViewRvalue();
     testLogFixes();
-    std::printf("DEBUG log test returned\n");
     testThreadPoolSelfShutdown();
-    std::printf("DEBUG threadpool test returned\n");
     testDateFixes();
-    std::printf("DEBUG date test returned\n");
     testRingBufferBounds();
     testConfigEnvBool();
     testEventLoopIntervalDrift();

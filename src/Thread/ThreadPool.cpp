@@ -6,8 +6,6 @@
 
 #include <nova/Config.hpp>
 
-#include <cstdio>
-
 namespace nova {
 
 namespace {
@@ -103,13 +101,11 @@ void ThreadPool::waitAll()
 void ThreadPool::shutdown()
 {
     if (activeThreadPool == this) {
-        std::printf("DEBUG ThreadPool self branch entered\n");
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_ = true;
         }
         cv_.notify_all();
-        std::printf("DEBUG ThreadPool self branch returned\n");
         return;
     }
 
