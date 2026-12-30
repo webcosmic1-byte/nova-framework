@@ -364,12 +364,14 @@ Session& Session::setLifetime(int seconds)
 {
     lifetime_ = seconds;
     expiresAt_ = lastActivity_ + lifetime_;
+    dirty_ = true;                   // naya expiry persist ho (isDirty() hook)
     return *this;
 }
 
 Session& Session::setExpiresAt(std::int64_t epochSeconds)
 {
     expiresAt_ = epochSeconds;
+    dirty_ = true;                   // explicit expiry bhi dirty hai
     return *this;
 }
 
@@ -494,6 +496,7 @@ SessionStore::SessionStore() = default;
 
 Session& SessionStore::create()
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     Session s;
     s.setLifetime(lifetime_);
     const std::string id = s.id();
@@ -503,6 +506,7 @@ Session& SessionStore::create()
 
 Session& SessionStore::create(const std::string& id)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     // Session fixation se bachao: invalid id ho to naya random id banao.
     // Aur jo id pehle se store me hai usko kabhi wapas na do — uspe purana
     // data (attacker ka set kiya hua) chipka hota hai; naya session banao.
@@ -515,6 +519,7 @@ Session& SessionStore::create(const std::string& id)
 
 Session* SessionStore::find(const std::string& id)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = sessions_.find(id);
     if (it == sessions_.end()) return nullptr;
     if (it->second.isExpired()) {
@@ -526,6 +531,7 @@ Session* SessionStore::find(const std::string& id)
 
 const Session* SessionStore::find(const std::string& id) const
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = sessions_.find(id);
     if (it == sessions_.end()) return nullptr;
     if (it->second.isExpired()) return nullptr;
@@ -539,11 +545,13 @@ bool SessionStore::exists(const std::string& id) const
 
 bool SessionStore::destroy(const std::string& id)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     return sessions_.erase(id) > 0;
 }
 
 bool SessionStore::save(const Session& session)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!Session::isValidId(session.id())) return false;
     sessions_[session.id()] = session;
     return true;
@@ -551,11 +559,13 @@ bool SessionStore::save(const Session& session)
 
 std::size_t SessionStore::count() const
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     return sessions_.size();
 }
 
 std::size_t SessionStore::purgeExpired()
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::size_t removed = 0;
     for (auto it = sessions_.begin(); it != sessions_.end();) {
         if (it->second.isExpired()) {
@@ -570,11 +580,13 @@ std::size_t SessionStore::purgeExpired()
 
 void SessionStore::clear()
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     sessions_.clear();
 }
 
 std::vector<std::string> SessionStore::ids() const
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<std::string> out;
     out.reserve(sessions_.size());
     for (const auto& item : sessions_) out.push_back(item.first);
@@ -583,11 +595,13 @@ std::vector<std::string> SessionStore::ids() const
 
 int SessionStore::lifetime() const
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     return lifetime_;
 }
 
 SessionStore& SessionStore::setLifetime(int seconds)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     lifetime_ = seconds;
     return *this;
 }
@@ -599,6 +613,7 @@ const std::string& SessionStore::cookieName() const
 
 SessionStore& SessionStore::setCookieName(const std::string& name)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     cookieName_ = name;
     return *this;
 }

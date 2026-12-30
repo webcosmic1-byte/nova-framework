@@ -329,18 +329,67 @@ std::string AesCbc::decrypt(std::string_view ciphertext, std::string_view key, s
         std::memcpy(chain, ciphertext.data() + offset, 16);
     }
 
-    // PKCS#7 padding check
-    const auto pad = static_cast<std::uint8_t>(out.back());
-    if (pad == 0 || pad > 16 || pad > out.size()) {
-        throw CryptoError("AesCbc: bad padding (wrong key or iv?)");
-    }
-    for (std::size_t i = out.size() - pad; i < out.size(); ++i) {
-        if (static_cast<std::uint8_t>(out[i]) != pad) {
-            throw CryptoError("AesCbc: bad padding (wrong key or iv?)");
+    // PKCS#7 padding check.
+    // Padding oracle se bachne ke liye: (a) ek hi error message har failure par,
+    // (b) saare pad bytes check hote hain (early exit nahi -> timing se pata nahi
+    // chalta ki kitne bytes sahi the), (c) pad ki validity aur pad-length ka
+    // check bhi ek hi boolean me fold hota hai.
+    const std::size_t pad = static_cast<std::uint8_t>(out.back());
+    unsigned bad = (pad == 0 || pad > 16 || pad > out.size()) ? 1u : 0u;
+    if (bad == 0) {
+        for (std::size_t i = out.size() - pad; i < out.size(); ++i) {
+            bad |= (static_cast<std::uint8_t>(out[i]) != pad) ? 1u : 0u;
         }
+    }
+    if (bad != 0) {
+        throw CryptoError("AesCbc: decrypt failed (bad padding, key ya iv)");
     }
     out.resize(out.size() - pad);
     return out;
+}
+
+// ============================================================
+//  AesCbc::seal / open — encrypt-then-MAC (HMAC-SHA256)
+// ============================================================
+
+std::string AesCbc::seal(std::string_view plaintext, std::string_view key, std::string_view iv)
+{
+    if (iv.size() != 16) throw CryptoError("AesCbc: iv must be 16 bytes");
+    const std::string ciphertext = encrypt(plaintext, key, iv);
+
+    // MAC = HMAC-SHA256(iv || ciphertext), key se derive ki hui mac key
+    std::string macKey(key);
+    macKey += "nova::AesCbc::mac";
+    std::string macInput(iv);
+    macInput += ciphertext;
+    const std::vector<std::uint8_t> mac = Hmac::sha256(macKey, macInput);
+
+    std::string out(iv);
+    out += ciphertext;
+    out.append(reinterpret_cast<const char*>(mac.data()), mac.size());
+    return out;
+}
+
+std::string AesCbc::open(std::string_view sealed, std::string_view key)
+{
+    // sealed = 16-byte iv || ciphertext || 32-byte tag
+    if (sealed.size() < 16 + 16 + 32) throw CryptoError("AesCbc: open failed (sealed data chhota hai)");
+    const std::string_view iv = sealed.substr(0, 16);
+    const std::string_view body = sealed.substr(16, sealed.size() - 16 - 32);
+    const std::string_view tag = sealed.substr(sealed.size() - 32, 32);
+
+    std::string macKey(key);
+    macKey += "nova::AesCbc::mac";
+    std::string macInput(iv);
+    macInput += std::string(body);
+    const std::vector<std::uint8_t> mac = Hmac::sha256(macKey, macInput);
+    const std::string expected(reinterpret_cast<const char*>(mac.data()), mac.size());
+
+    // tag pehle check (decrypt se pehle) — constant-time compare
+    if (!Hmac::equals(expected, std::string(tag))) {
+        throw CryptoError("AesCbc: open failed (MAC match nahi hua)");
+    }
+    return decrypt(body, key, iv);
 }
 
 // ============================================================

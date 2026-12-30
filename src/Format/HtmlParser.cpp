@@ -33,12 +33,24 @@ std::string decodeEntities(std::string_view text)
         else if (body == "apos") out += '\'';
         else if (body == "nbsp") out += ' ';
         else if (!body.empty() && body[0] == '#') {
+            // std::stoul trailing junk ("&#x41zzz;") aur leading space/sign chupchap leta tha
             unsigned long cp = 0;
-            try {
-                if (body.size() > 1 && (body[1] == 'x' || body[1] == 'X')) cp = std::stoul(std::string(body.substr(2)), nullptr, 16);
-                else cp = std::stoul(std::string(body.substr(1)), nullptr, 10);
-            } catch (...) { ok = false; }
-            if (ok && cp <= 0x10FFFF) {
+            const bool hex = body.size() > 2 && (body[1] == 'x' || body[1] == 'X');
+            const std::string_view digits = hex ? body.substr(2) : body.substr(1);
+            ok = !digits.empty();
+            for (char ch : digits) {
+                if (!ok) break;
+                int d = -1;
+                if (ch >= '0' && ch <= '9') d = ch - '0';
+                else if (hex && ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+                else if (hex && ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+                if (d < 0) { ok = false; break; }
+                cp = cp * static_cast<unsigned long>(hex ? 16 : 10) + static_cast<unsigned long>(d);
+                if (cp > 0x10FFFFul) { ok = false; break; }
+            }
+            if (ok) {
+                // NUL aur surrogates invalid hain -> U+FFFD (Html.cpp jaisa hi policy)
+                if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
                 if (cp < 0x80) out += static_cast<char>(cp);
                 else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
                 else if (cp < 0x10000) { out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }

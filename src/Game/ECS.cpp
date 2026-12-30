@@ -77,10 +77,9 @@ void World::clear()
     stores_.clear();
 }
 
-const std::string& World::name(Entity entity) const
+std::string World::name(Entity entity) const
 {
-    static const std::string empty;
-    if (!alive(entity)) { return empty; }
+    if (!alive(entity)) { return std::string(); }
     return slots_[entity.id].name;
 }
 

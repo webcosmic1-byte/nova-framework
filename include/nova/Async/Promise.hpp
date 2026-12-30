@@ -40,7 +40,11 @@ public:
     {
         {
             std::lock_guard<std::mutex> lock(state_->mutex_);
-            if (state_->ready_) throw std::logic_error("nova::Promise already satisfied");
+            // satisfied_ ek hi critical section me set hota hai; ready_ to
+            // markReady() me baad me lagta hai, isliye do thread dono
+            // check pass kar leti thin.
+            if (satisfied_) throw std::logic_error("nova::Promise already satisfied");
+            satisfied_ = true;
             state_->value.emplace(std::move(value));
         }
         state_->markReady();
@@ -50,7 +54,8 @@ public:
     {
         {
             std::lock_guard<std::mutex> lock(state_->mutex_);
-            if (state_->ready_) throw std::logic_error("nova::Promise already satisfied");
+            if (satisfied_) throw std::logic_error("nova::Promise already satisfied");
+            satisfied_ = true;
             state_->error_ = std::move(e);
         }
         state_->markReady();
@@ -70,6 +75,7 @@ public:
 
 private:
     std::shared_ptr<detail::FutureState<T>> state_;
+    bool satisfied_ = false;   // state_->mutex_ ke andar hi padha/likha jaata hai
 };
 
 // ============================================================
@@ -91,7 +97,8 @@ public:
     {
         {
             std::lock_guard<std::mutex> lock(state_->mutex_);
-            if (state_->ready_) throw std::logic_error("nova::Promise already satisfied");
+            if (satisfied_) throw std::logic_error("nova::Promise already satisfied");
+            satisfied_ = true;
         }
         state_->markReady();
     }
@@ -100,7 +107,8 @@ public:
     {
         {
             std::lock_guard<std::mutex> lock(state_->mutex_);
-            if (state_->ready_) throw std::logic_error("nova::Promise already satisfied");
+            if (satisfied_) throw std::logic_error("nova::Promise already satisfied");
+            satisfied_ = true;
             state_->error_ = std::move(e);
         }
         state_->markReady();
@@ -120,6 +128,7 @@ public:
 
 private:
     std::shared_ptr<detail::FutureState<void>> state_;
+    bool satisfied_ = false;   // state_->mutex_ ke andar hi padha/likha jaata hai
 };
 
 // ============================================================

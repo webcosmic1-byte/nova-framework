@@ -5,6 +5,7 @@
 #include <nova/Database/Schema.hpp>
 
 #include <cctype>
+#include <locale>
 #include <sstream>
 #include <utility>
 
@@ -73,7 +74,11 @@ std::string Schema::literal(const Value& value)
     case Value::Type::Int:
         return std::to_string(value.toInt());
     case Value::Type::Double: {
+        // precision(6) default tha -> 0.123456789 "0.123457" ban jaata tha.
+        // 17 significant digits = poora round-trip (mysql::valueToLiteral jaisa).
         std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out.precision(17);
         out << value.toDouble();
         return out.str();
     }
@@ -172,7 +177,25 @@ Column& Column::onDelete(const std::string& action)
     if (action.empty()) {
         throw DbError("onDelete action khaali nahi ho sakta");
     }
-    onDelete_ = action;
+    // Referential action DDL me seedha jaata hai — isliye whitelist zaroori.
+    // (CASCADE / SET NULL / SET DEFAULT / RESTRICT / NO ACTION)
+    std::string upper;
+    upper.reserve(action.size());
+    for (char c : action) {
+        upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    }
+    std::size_t first = 0;
+    while (first < upper.size() && upper[first] == ' ') ++first;
+    std::size_t last = upper.size();
+    while (last > first && upper[last - 1] == ' ') --last;
+    upper = upper.substr(first, last - first);
+    const bool allowed = upper == "CASCADE" || upper == "SET NULL" || upper == "SET DEFAULT" ||
+                         upper == "RESTRICT" || upper == "NO ACTION";
+    if (!allowed) {
+        throw DbError("onDelete action allowed nahi hai: '" + action +
+                      "' (CASCADE / SET NULL / SET DEFAULT / RESTRICT / NO ACTION)");
+    }
+    onDelete_ = upper;
     return *this;
 }
 
@@ -219,7 +242,14 @@ std::string Column::definitionImpl(bool withUnique) const
         out += " UNIQUE";
     }
     if (hasDefault_) {
-        out += " DEFAULT " + Schema::literal(default_);
+        // PostgreSQL boolean column par `DEFAULT 1` invalid hai (integer default
+        // boolean column ke liye) -> TRUE/FALSE chahiye. SQLite/MySQL `1`/`0` hi lete hain.
+        const bool boolColumn = type_ == dialect_.typeName(Dialect::ColumnType::Boolean);
+        if (dialect_.isPostgres() && boolColumn && default_.type() == Value::Type::Int) {
+            out += default_.toInt() != 0 ? " DEFAULT TRUE" : " DEFAULT FALSE";
+        } else {
+            out += " DEFAULT " + Schema::literal(default_);
+        }
     }
     if (!refTable_.empty()) {
         out += " REFERENCES " + quote(dialect_, refTable_);
@@ -331,6 +361,16 @@ Column& Table::raw(const std::string& name, const std::string& type)
 {
     if (type.empty()) {
         throw DbError("raw column ka type khaali nahi ho sakta: " + name);
+    }
+    // Type string DDL me bina quote jaati hai — isliye sirf type-name ke legal
+    // characters allow karo (quote/; -- jaise DDL injection wale nahi).
+    for (char c : type) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        const bool ok = std::isalnum(u) != 0 || c == ' ' || c == '_' || c == '(' || c == ')' ||
+                        c == ',' || c == '[' || c == ']';
+        if (!ok) {
+            throw DbError("raw column ka type me '" + std::string(1, c) + "' allowed nahi hai: " + type);
+        }
     }
     return push(name, type);
 }
@@ -616,6 +656,7 @@ void Schema::rename(Connection& conn, const std::string& from, const std::string
 bool Schema::hasColumn(Connection& conn, const std::string& table, const std::string& column)
 {
     validateIdentifier(table, "table name");
+    validateIdentifier(column, "column name");
     return conn.dialect().hasColumn(conn, table, column);
 }
 

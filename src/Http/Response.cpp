@@ -659,8 +659,11 @@ bool Response::isJson() const
 
 Response& Response::setCookie(const Cookie& cookie)
 {
+    // RFC 6265 identity = (name, domain, path). Sirf name se match karne par
+    // same naam ka doosra cookie (alag Path/Domain) chup-chaap ud jata tha.
     for (auto& c : cookies_) {
-        if (c.name() == cookie.name()) {
+        if (c.name() == cookie.name() && c.path() == cookie.path()
+            && c.domain() == cookie.domain()) {
             c = cookie;
             return *this;
         }
@@ -676,8 +679,15 @@ Response& Response::setCookie(const std::string& name, const std::string& value)
 
 Response& Response::removeCookie(const std::string& name)
 {
+    return removeCookie(name, "/", "");
+}
+
+Response& Response::removeCookie(const std::string& name, const std::string& path,
+                                 const std::string& domain)
+{
     Cookie c = Cookie::expired(name);
-    c.setPath("/");
+    c.setPath(path);
+    if (!domain.empty()) c.setDomain(domain);
     return setCookie(c);
 }
 
@@ -685,6 +695,15 @@ bool Response::hasCookie(const std::string& name) const
 {
     for (const auto& c : cookies_) {
         if (c.name() == name) return true;
+    }
+    return false;
+}
+
+bool Response::hasCookie(const std::string& name, const std::string& path,
+                         const std::string& domain) const
+{
+    for (const auto& c : cookies_) {
+        if (c.name() == name && c.path() == path && c.domain() == domain) return true;
     }
     return false;
 }

@@ -171,8 +171,12 @@ public:
     // ---- cookies ----
     Response& setCookie(const Cookie& cookie);
     Response& setCookie(const std::string& name, const std::string& value);
-    Response& removeCookie(const std::string& name);      // expired Set-Cookie
+    Response& removeCookie(const std::string& name);      // expired Set-Cookie (Path=/)
+    Response& removeCookie(const std::string& name, const std::string& path,
+                           const std::string& domain = "");
     bool hasCookie(const std::string& name) const;
+    bool hasCookie(const std::string& name, const std::string& path,
+                   const std::string& domain = "") const;
     const std::vector<Cookie>& cookies() const;
     Response& clearCookies();
     std::vector<std::string> cookieHeaders() const;       // har cookie ka Set-Cookie line

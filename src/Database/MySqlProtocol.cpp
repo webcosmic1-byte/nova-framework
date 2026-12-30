@@ -230,7 +230,9 @@ std::string escapeString(const std::string& text)
         case '\n': out += "\\n"; break;
         case '\r': out += "\\r"; break;
         case '\\': out += "\\\\"; break;
-        case '\'': out += "\\'"; break;
+        // Quote ko `''` se escape karo (backslash ke bajaye) — ye MySQL ke
+        // dono modes me safe hai, NO_BACKSLASH_ESCAPES me bhi.
+        case '\'': out += "''"; break;
         case '"': out += "\\\""; break;
         case '\x1a': out += "\\Z"; break;
         default: out.push_back(ch); break;

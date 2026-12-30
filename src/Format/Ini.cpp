@@ -73,6 +73,58 @@ std::string stripComment(std::string_view line)
     return std::string(line);
 }
 
+// key ka asli '=' dhoondo (quoted key ke andar wala '=' skip) — stripComment ka scan yahi hai
+std::size_t findKeyEquals(std::string_view line)
+{
+    std::size_t k = 0;
+    while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+    if (k < line.size() && (line[k] == '"' || line[k] == '\'')) {   // quoted key
+        const char quote = line[k];
+        ++k;
+        while (k < line.size() && line[k] != quote) ++k;
+        if (k < line.size()) ++k;
+    }
+    for (; k < line.size(); ++k) {
+        if (line[k] == '=') return k;
+    }
+    return std::string_view::npos;
+}
+
+// key ya value ko quote/escape karke likho (dump -> parse round-trip safe rahe)
+std::string quoteIni(const std::string& text, bool isKey)
+{
+    bool needQuote = text.empty();
+    for (char ch : text) {
+        if (ch == '#' || ch == ';' || ch == '\n' || ch == '\r' || ch == '"' || ch == '\\') {
+            needQuote = true;
+            break;
+        }
+        if (isKey && (ch == '=' || ch == '\'' || ch == ' ' || ch == '\t')) {
+            needQuote = true;
+            break;
+        }
+    }
+    if (!needQuote && !text.empty() &&
+        (text.front() == ' ' || text.front() == '\t' || text.back() == ' ' || text.back() == '\t')) {
+        needQuote = true;
+    }
+    if (!needQuote) return text;
+
+    std::string q = "\"";
+    for (char ch : text) {
+        switch (ch) {
+        case '\\': q += "\\\\"; break;
+        case '"': q += "\\\""; break;
+        case '\n': q += "\\n"; break;
+        case '\r': q += "\\r"; break;
+        case '\t': q += "\\t"; break;
+        default: q += ch; break;
+        }
+    }
+    q += '"';
+    return q;
+}
+
 std::string unquote(const std::string& value)
 {
     if (value.size() >= 2) {
@@ -137,11 +189,12 @@ Ini Ini::parse(std::string_view text)
             continue;
         }
 
-        const std::size_t eq = line.find('=');
+        const std::size_t eq = findKeyEquals(line);
         if (eq == std::string::npos) {
             throw FormatError("Ini::parse: '=' missing: " + line);
         }
-        const std::string key = trim(line.substr(0, eq));
+        // quoted key ke andar wale '=' par split nahi (stripComment ke saath consistent)
+        const std::string key = unquote(trim(line.substr(0, eq)));
         const std::string value = unquote(trim(line.substr(eq + 1)));
         if (key.empty()) throw FormatError("Ini::parse: khaali key");
 
@@ -261,31 +314,9 @@ std::string Ini::dump() const
             out += '[' + section.name + "]\n";
         }
         for (const auto& entry : section.entries) {
-            // value me # ; quote newline ho to quote karke likho (warna re-read par toot jata hai)
-            std::string value = entry.second;
-            bool needQuote = value.find('#') != std::string::npos || value.find(';') != std::string::npos ||
-                             value.find('\n') != std::string::npos || value.find('\r') != std::string::npos ||
-                             value.find('"') != std::string::npos ||
-                             (!value.empty() && (value.front() == ' ' || value.front() == '\t' ||
-                                                 value.back() == ' ' || value.back() == '\t'));
-            if (needQuote) {
-                // newline/CR bhi escape hote hain — raw newline likhne se file hi
-                // do lines me toot jati thi aur parse() wapas nahi padh paata tha
-                std::string q = "\"";
-                for (char ch : value) {
-                    switch (ch) {
-                    case '\\': q += "\\\\"; break;
-                    case '"': q += "\\\""; break;
-                    case '\n': q += "\\n"; break;
-                    case '\r': q += "\\r"; break;
-                    case '\t': q += "\\t"; break;
-                    default: q += ch; break;
-                    }
-                }
-                q += '"';
-                value = q;
-            }
-            out += entry.first + " = " + value + "\n";
+            // key aur value dono quote/escape hote hain (key me # ; = newline ho to
+            // pehle dump() aisa line likhta tha jo parse() wapas nahi padh paata tha)
+            out += quoteIni(entry.first, true) + " = " + quoteIni(entry.second, false) + "\n";
         }
         if (!section.entries.empty()) out += "\n";
     }

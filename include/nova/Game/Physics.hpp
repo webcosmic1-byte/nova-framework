@@ -144,6 +144,8 @@ public:
 
 private:
     void resolveContact(Contact& contact);
+    void stepOnce(float dt, float dampingDt);
+    int subStepCount(float dt) const;
 
     std::deque<Body> bodies_;
     std::vector<Contact> contacts_;

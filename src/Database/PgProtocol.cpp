@@ -53,8 +53,10 @@ std::string base64Encode(const std::string& bytes)
 std::string base64Decode(const std::string& text)
 {
     std::string out;
-    int buffer = 0;
-    int bits = 0;
+    // unsigned accumulator + consumed bits ka mask: signed int par `<< 6`
+    // overflow undefined behaviour tha (SCRAM salt jaise lambe input par).
+    unsigned int buffer = 0;
+    unsigned int bits = 0;
     for (char ch : text) {
         int value = -1;
         if (ch >= 'A' && ch <= 'Z') value = ch - 'A';
@@ -64,11 +66,12 @@ std::string base64Decode(const std::string& text)
         else if (ch == '/') value = 63;
         else if (ch == '=') break;
         if (value < 0) continue;
-        buffer = (buffer << 6) | value;
+        buffer = (buffer << 6) | static_cast<unsigned int>(value);
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
             out.push_back(static_cast<char>((buffer >> bits) & 0xff));
+            buffer &= (bits == 0) ? 0u : ((1u << bits) - 1u);   // kharch ho chuke bits hatao
         }
     }
     return out;
@@ -250,6 +253,8 @@ std::vector<Value> parseDataRow(const std::string& payload, const std::vector<Co
             values.push_back(Value());
             continue;
         }
+        if (pos + static_cast<std::size_t>(length) > payload.size())
+            throw DbError("postgres: truncated DataRow");
         const std::string text = payload.substr(pos, static_cast<std::size_t>(length));
         pos += static_cast<std::size_t>(length);
 

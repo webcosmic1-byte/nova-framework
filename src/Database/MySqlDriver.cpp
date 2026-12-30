@@ -26,8 +26,17 @@ constexpr unsigned int kClientConnectWithDb = 0x00000008;
 constexpr unsigned int kClientProtocol41 = 0x00000200;
 constexpr unsigned int kClientTransactions = 0x00002000;
 constexpr unsigned int kClientSecureConnection = 0x00008000;
-constexpr unsigned int kClientMultiResults = 0x00020000;
 constexpr unsigned int kClientPluginAuth = 0x00080000;
+
+// open() ke dauraan kuch bhi throw ho to socket band kar do (fd leak na ho)
+struct CloseOnFailure {
+    SocketStream& sock;
+    bool& ready;
+    ~CloseOnFailure()
+    {
+        if (!ready) sock.close();
+    }
+};
 
 std::string readLenEncString(const std::string& buf, std::size_t& pos)
 {
@@ -57,10 +66,10 @@ std::string sslRequestPacket(std::uint32_t capabilities)
     out.push_back(static_cast<char>((capabilities >> 8) & 0xff));
     out.push_back(static_cast<char>((capabilities >> 16) & 0xff));
     out.push_back(static_cast<char>((capabilities >> 24) & 0xff));
-    out.push_back(static_cast<char>(0x00));   // max packet: 16 MB
+    out.push_back(static_cast<char>(0x00));   // max packet: 16 MB (little-endian 0x01000000)
+    out.push_back(static_cast<char>(0x00));
     out.push_back(static_cast<char>(0x00));
     out.push_back(static_cast<char>(0x01));
-    out.push_back(static_cast<char>(0x00));
     out.push_back(static_cast<char>(45));     // utf8mb4_general_ci
     out.append(23, '\0');                    // filler — koi auth data nahi
     return out;                               // 32 bytes
@@ -78,8 +87,9 @@ MySqlDriver::~MySqlDriver() { close(); }
 void MySqlDriver::writePacket(const std::string& payload)
 {
     std::size_t offset = 0;
+    std::size_t chunk = 0;
     do {
-        const std::size_t chunk = std::min<std::size_t>(payload.size() - offset, 0xffffff);
+        chunk = std::min<std::size_t>(payload.size() - offset, 0xffffff);
         std::string head;
         head.push_back(static_cast<char>(chunk & 0xff));
         head.push_back(static_cast<char>((chunk >> 8) & 0xff));
@@ -88,7 +98,10 @@ void MySqlDriver::writePacket(const std::string& payload)
         sock_.write(head);
         if (chunk > 0) sock_.write(payload.data() + offset, chunk);
         offset += chunk;
-    } while (offset < payload.size());
+        // Payload ka size 0xffffff ka exact multiple ho to protocol ke hisaab se
+        // ek extra khaali packet chahiye, warna server baaki data ka intezaar
+        // karta rehta hai (hang).
+    } while (offset < payload.size() || chunk == 0xffffff);
 }
 
 std::string MySqlDriver::readPacket()
@@ -125,10 +138,20 @@ void MySqlDriver::open(const std::string& dsn)
 
     sock_.connect(parsed.host, parsed.port, timeouts.connectMs);
     sock_.setTimeouts(timeouts.readMs, timeouts.writeMs);
+    CloseOnFailure guard{sock_, ready_};
     handshake(parsed, ssl);
     ready_ = true;
     changes_ = 0;
     lastInsertId_ = 0;
+
+    // Backslash escaping par depend karne ke bajaye sql_mode se
+    // NO_BACKSLASH_ESCAPES hata do (warna `\'` escape hi nahi rehta).
+    try {
+        exec("SET SESSION sql_mode = REPLACE(@@sql_mode,'NO_BACKSLASH_ESCAPES','')");
+    } catch (const DbError&) {
+        // purana/limited server ise reject kar sakta hai — upar wala `''`
+        // escaping tab bhi safe rehta hai, isliye connect fail nahi karte.
+    }
 }
 
 void MySqlDriver::handshake(const Dsn& dsn, const SslConfig& ssl)
@@ -148,9 +171,11 @@ void MySqlDriver::handshake(const Dsn& dsn, const SslConfig& ssl)
     std::string plugin = server.authPlugin.empty() ? "mysql_native_password" : server.authPlugin;
     const std::string scramble = server.authPluginData;
 
+    // kClientMultiResults advertise nahi karte: runQuery() sirf pehla result
+    // set padhta hai, baaki packets socket me pade reh jaate (desync).
     unsigned int capabilities = kClientLongPassword | kClientLongFlag | kClientProtocol41 |
                                 kClientTransactions | kClientSecureConnection |
-                                kClientMultiResults | kClientPluginAuth;
+                                kClientPluginAuth;
     if (!dsn.database.empty()) capabilities |= kClientConnectWithDb;
     capabilities &= server.capabilities != 0 ? server.capabilities : capabilities;
 
@@ -172,22 +197,26 @@ void MySqlDriver::handshake(const Dsn& dsn, const SslConfig& ssl)
     response.push_back(static_cast<char>((capabilities >> 8) & 0xff));
     response.push_back(static_cast<char>((capabilities >> 16) & 0xff));
     response.push_back(static_cast<char>((capabilities >> 24) & 0xff));
-    response.push_back(static_cast<char>(0x00));   // max packet: 16 MB
+    response.push_back(static_cast<char>(0x00));   // max packet: 16 MB (0x01000000)
+    response.push_back(static_cast<char>(0x00));
     response.push_back(static_cast<char>(0x00));
     response.push_back(static_cast<char>(0x01));
-    response.push_back(static_cast<char>(0x00));
     response.push_back(static_cast<char>(45));     // utf8mb4_general_ci
     response.append(23, '\0');
     response += dsn.user;
     response.push_back('\0');
     response.push_back(static_cast<char>(auth.size()));
     response += auth;
-    if (!dsn.database.empty()) {
+    // Sirf wahi fields bhejo jo server ne advertise kiye hain — warna packet
+    // ka tail server ko unexpected milega (auth fail / protocol error).
+    if ((capabilities & kClientConnectWithDb) != 0 && !dsn.database.empty()) {
         response += dsn.database;
         response.push_back('\0');
     }
-    response += plugin;
-    response.push_back('\0');
+    if ((capabilities & kClientPluginAuth) != 0) {
+        response += plugin;
+        response.push_back('\0');
+    }
 
     if (tls) {
         // SSLRequest (seq 1, 32 bytes, bina auth data) -> TLS handshake ->
@@ -341,9 +370,9 @@ ResultSet MySqlDriver::query(const std::string& sql, const std::vector<Value>& p
 void MySqlDriver::begin() { exec("START TRANSACTION"); }
 void MySqlDriver::commit() { exec("COMMIT"); }
 void MySqlDriver::rollback() { exec("ROLLBACK"); }
-void MySqlDriver::savepoint(const std::string& name) { exec("SAVEPOINT " + name); }
-void MySqlDriver::releaseSavepoint(const std::string& name) { exec("RELEASE SAVEPOINT " + name); }
-void MySqlDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEPOINT " + name); }
+void MySqlDriver::savepoint(const std::string& name) { exec("SAVEPOINT " + validateSavepointName(name)); }
+void MySqlDriver::releaseSavepoint(const std::string& name) { exec("RELEASE SAVEPOINT " + validateSavepointName(name)); }
+void MySqlDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEPOINT " + validateSavepointName(name)); }
 
 // ============================================================
 //  MySqlStatement — text protocol par bana prepared statement
@@ -354,7 +383,7 @@ namespace {
 class MySqlStatement : public Statement {
 public:
     MySqlStatement(MySqlDriver& driver, std::string sql)
-        : driver_(driver), sql_(std::move(sql)),
+        : driver_(driver), token_(driver.lifetimeToken()), sql_(std::move(sql)),
           bindings_(mysql::placeholderCount(sql_)), index_(0), changes_(0)
     {
     }
@@ -369,6 +398,7 @@ public:
 
     bool step() override
     {
+        requireDriver();
         if (!executed_) {
             result_ = driver_.runQuery(mysql::bindParams(sql_, bindings_));
             changes_ = driver_.changes();
@@ -387,7 +417,12 @@ public:
 
     std::vector<std::string> columns() const override
     {
-        return executed_ ? result_.columnNames() : std::vector<std::string>();
+        // Query lazily step() par chalti hai — column naam maangne par
+        // execute kar do, warna pehle step se pehle khaali list milti thi.
+        if (!executed_) {
+            const_cast<MySqlStatement*>(this)->runOnce();
+        }
+        return result_.columnNames();
     }
 
     void reset() override
@@ -404,7 +439,26 @@ public:
     long long changes() const override { return changes_; }
 
 private:
+    void requireDriver() const
+    {
+        // Driver pehle mar gaya ho (Connection close/destroy) to dangling
+        // reference par call karne ke bajaye saaf error do.
+        if (token_.expired())
+            throw DbError("mysql: statement's connection is closed", 0, sql_);
+    }
+
+    void runOnce()
+    {
+        requireDriver();
+        if (executed_) return;
+        result_ = driver_.runQuery(mysql::bindParams(sql_, bindings_));
+        changes_ = driver_.changes();
+        index_ = 0;
+        executed_ = true;
+    }
+
     MySqlDriver& driver_;
+    std::weak_ptr<int> token_;
     std::string sql_;
     std::vector<Value> bindings_;
     ResultSet result_;

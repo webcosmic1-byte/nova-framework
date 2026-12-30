@@ -54,14 +54,26 @@ std::size_t EventLoop::runOnce()
         const TimePoint now = Clock::now();
         while (!timers_.empty() && timers_.begin()->first <= now) {
             auto it = timers_.begin();
+            const TimePoint deadline = it->first;
             Task task = it->second;
             timers_.erase(it);
 
             if (task.cancelled()) continue;
 
-            // Interval wala kaam agle round ke liye phir se schedule ho jata hai.
+            // Interval wala kaam agle round ke liye phir se schedule ho jata
+            // hai. Deadline purani deadline + interval se banti hai (stale
+            // `now` se nahi), aur chhoote hue ticks skip kar dete hain —
+            // warna slow callback ke baad timer past me pada rehta tha aur
+            // turant-fire ka hot loop ban jata tha.
             if (task.state() && task.state()->interval.count() > 0) {
-                timers_.emplace(now + task.state()->interval, task);
+                const auto interval = task.state()->interval;
+                TimePoint next = deadline + interval;
+                if (next <= now) {
+                    const auto behind = now - next;
+                    const auto steps = (behind / interval) + 1;
+                    next += interval * steps;
+                }
+                timers_.emplace(next, task);
             }
             ready.push_back(task);
         }

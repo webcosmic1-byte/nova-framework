@@ -50,12 +50,22 @@ private:
 //  encrypt() hamesha PKCS#7 padding lagata hai (plaintext 16 ka multiple ho
 //  to bhi ek poora block). decrypt() padding check karta hai — galat key /
 //  galat IV / bina padding wala data -> CryptoError.
+//
+//  Note: plain CBC authenticated nahi hai (malleable + padding oracle).
+//  Server code me AesGcm (AEAD) use karo; CBC zaroori ho to seal()/open().
 // ============================================================
 class AesCbc {
 public:
     static std::string encrypt(std::string_view plaintext, std::string_view key, std::string_view iv,
                                bool padding = true);
     static std::string decrypt(std::string_view ciphertext, std::string_view key, std::string_view iv);
+
+    // ---- authenticated CBC (encrypt-then-MAC, HMAC-SHA256) ----
+    // Plain CBC malleable hai aur padding error ek oracle hai. Naya code
+    // AesGcm use kare; jo CBC hi chahiye wo seal()/open() use kare:
+    //   sealed = iv(16) || ciphertext || HMAC-SHA256(iv || ciphertext)
+    static std::string seal(std::string_view plaintext, std::string_view key, std::string_view iv);
+    static std::string open(std::string_view sealed, std::string_view key);
 };
 
 // ============================================================

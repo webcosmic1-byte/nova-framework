@@ -437,6 +437,20 @@ Router& resource(Router& router, const std::string& base, const ResourceHandlers
 //  Middleware
 // ============================================================
 
+namespace {
+
+// Error response naya object banata hai; `res = error(...)` karne se pehle ki
+// middleware (jaise cors()) ke lagaye headers mit jaate the. Isliye purane
+// response ke headers naye par copy kar dete hain.
+Http::Response keepHeaders(const Http::Response& previous, Http::Response fresh)
+{
+    const auto headers = previous.headers();
+    for (const auto& item : headers) fresh.setHeader(item.first, item.second);
+    return fresh;
+}
+
+} // namespace
+
 RouteMiddleware cors(const std::string& allowOrigin, const std::string& allowMethods,
                      const std::string& allowHeaders)
 {
@@ -463,7 +477,8 @@ RouteMiddleware requireJson()
             const bool isJson = type == "application/json"
                              || (type.size() > 5 && type.compare(type.size() - 5, 5, "+json") == 0);
             if (!isJson) {
-                res = error("Content-Type must be application/json", Http::Status::UnsupportedMediaType);
+                res = keepHeaders(res, error("Content-Type must be application/json",
+                                             Http::Status::UnsupportedMediaType));
                 return false;
             }
         }
@@ -476,7 +491,7 @@ RouteMiddleware bearerAuth(const std::string& token)
     return [token](const Http::Request& req, Http::Response& res) {
         // timing-safe compare (pehle != short-circuit karta tha)
         if (token.empty() || !Hmac::equals(req.bearerToken(), token)) {
-            res = unauthorized("Invalid or missing bearer token");
+            res = keepHeaders(res, unauthorized("Invalid or missing bearer token"));
             return false;
         }
         return true;
@@ -487,7 +502,7 @@ RouteMiddleware apiKey(const std::string& headerName, const std::string& key)
 {
     return [headerName, key](const Http::Request& req, Http::Response& res) {
         if (key.empty() || !Hmac::equals(req.header(headerName), key)) {
-            res = unauthorized("Invalid or missing API key");
+            res = keepHeaders(res, unauthorized("Invalid or missing API key"));
             return false;
         }
         return true;
@@ -509,7 +524,7 @@ RouteMiddleware rateLimit(int maxAttempts, int decaySeconds, std::shared_ptr<Rat
         res.setHeader("X-RateLimit-Remaining", std::to_string(result.remaining));
 
         if (!result.allowed) {
-            res = error("Too many requests", 429);
+            res = keepHeaders(res, error("Too many requests", 429));
             res.setHeader("Retry-After", std::to_string(result.retryAfter));
             res.setHeader("X-RateLimit-Limit", std::to_string(result.limit));
             res.setHeader("X-RateLimit-Remaining", "0");

@@ -83,6 +83,22 @@ long long schemaLimit(const json& m)
 // Bahut gehri schema/value se stack overflow se bachao
 constexpr int kMaxSchemaDepth = 512;
 
+// key schema ke patternProperties me se kisi ek regex se match karti hai?
+bool keyMatchesPatterns(const json& schema, const std::string& key)
+{
+    if (!schema.contains("patternProperties")) return false;
+    const json& patterns = schema["patternProperties"];
+    if (!patterns.is_object()) return false;
+    for (auto it = patterns.begin(); it != patterns.end(); ++it) {
+        try {
+            if (std::regex_search(key, std::regex(it.key()))) return true;
+        } catch (const std::regex_error&) {
+            // schema me galat regex: ignore (pattern validation me bhi wahi hota hai)
+        }
+    }
+    return false;
+}
+
 void validateNode(const json& value, const json& schema, const std::string& path,
                   std::vector<std::string>& errs, int depth = 0)
 {
@@ -149,11 +165,27 @@ void validateNode(const json& value, const json& schema, const std::string& path
         }
         if (schema.contains("exclusiveMinimum")) {
             const json& m = schema["exclusiveMinimum"];
-            if (m.is_number() && !(value > m)) errs.push_back(where + ": must be greater than " + m.dump());
+            if (m.is_number()) {
+                if (!(value > m)) errs.push_back(where + ": must be greater than " + m.dump());
+            } else if (m.is_boolean() && m.get<bool>() && schema.contains("minimum")) {
+                // draft-04: "minimum": 5, "exclusiveMinimum": true
+                const json& mn = schema["minimum"];
+                if (mn.is_number() && !(value > mn)) {
+                    errs.push_back(where + ": must be greater than " + mn.dump());
+                }
+            }
         }
         if (schema.contains("exclusiveMaximum")) {
             const json& m = schema["exclusiveMaximum"];
-            if (m.is_number() && !(value < m)) errs.push_back(where + ": must be less than " + m.dump());
+            if (m.is_number()) {
+                if (!(value < m)) errs.push_back(where + ": must be less than " + m.dump());
+            } else if (m.is_boolean() && m.get<bool>() && schema.contains("maximum")) {
+                // draft-04: "maximum": 5, "exclusiveMaximum": true
+                const json& mx = schema["maximum"];
+                if (mx.is_number() && !(value < mx)) {
+                    errs.push_back(where + ": must be less than " + mx.dump());
+                }
+            }
         }
     }
 
@@ -215,8 +247,21 @@ void validateNode(const json& value, const json& schema, const std::string& path
         if (schema.contains("items")) {
             const json& it = schema["items"];
             if (it.is_array()) {
-                for (std::size_t i = 0; i < n && i < it.size(); ++i)
+                const std::size_t tupleSize = it.size();
+                for (std::size_t i = 0; i < n && i < tupleSize; ++i)
                     validateNode(value[i], it[i], childPath(path, std::to_string(i)), errs, depth + 1);
+                // tuple ke baad wale items: pehle kuch bhi check nahi hota tha,
+                // isliye "additionalItems": false ka koi asar nahi tha
+                if (n > tupleSize && schema.contains("additionalItems")) {
+                    const json& ai = schema["additionalItems"];
+                    if (ai.is_boolean()) {
+                        if (!ai.get<bool>())
+                            errs.push_back(where + ": additional items are not allowed");
+                    } else if (ai.is_object()) {
+                        for (std::size_t i = tupleSize; i < n; ++i)
+                            validateNode(value[i], ai, childPath(path, std::to_string(i)), errs, depth + 1);
+                    }
+                }
             } else {
                 for (std::size_t i = 0; i < n; ++i)
                     validateNode(value[i], it, childPath(path, std::to_string(i)), errs, depth + 1);
@@ -256,12 +301,30 @@ void validateNode(const json& value, const json& schema, const std::string& path
                 }
             }
         }
+        // patternProperties: jo key pattern se match karti hai use us subschema se check karo
+        if (schema.contains("patternProperties") && schema["patternProperties"].is_object()) {
+            const json& patterns = schema["patternProperties"];
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                for (auto p = patterns.begin(); p != patterns.end(); ++p) {
+                    bool match = false;
+                    try {
+                        match = std::regex_search(it.key(), std::regex(p.key()));
+                    } catch (const std::regex_error&) {
+                        match = false;
+                    }
+                    if (match)
+                        validateNode(it.value(), p.value(), childPath(path, it.key()), errs, depth + 1);
+                }
+            }
+        }
         if (schema.contains("additionalProperties")) {
             const json& ap = schema["additionalProperties"];
             const bool hasProps = schema.contains("properties") && schema["properties"].is_object();
 
             for (auto it = value.begin(); it != value.end(); ++it) {
                 if (hasProps && schema["properties"].contains(it.key())) continue;
+                // patternProperties se match hone wali key "additional" nahi hai
+                if (keyMatchesPatterns(schema, it.key())) continue;
 
                 if (ap.is_boolean()) {
                     if (!ap.get<bool>())

@@ -63,8 +63,11 @@ public:
     int width() const { return width_; }
     int height() const { return height_; }
     float tileSize() const { return tileSize_; }
+    // tile ki vertical height (non-square TMX maps ke liye). setTileSize()
+    // dono ko ek jaisa kar deta hai; loadTmx() tileheight alag rakh sakta hai.
+    float tileHeight() const { return tileSizeY_; }
 
-    void setTileSize(float tileSize);            // <= 0 ignore
+    void setTileSize(float tileSize);            // <= 0 ignore (dono axis)
     void resize(int width, int height);          // jitna fit ho utna data bacha rehta hai
 
     // ---- layers ----
@@ -116,6 +119,7 @@ private:
     int width_ = 0;
     int height_ = 0;
     float tileSize_ = 32.0f;
+    float tileSizeY_ = 32.0f;               // tile ki height (square map me == tileSize_)
     std::vector<Layer> layers_;
     std::vector<unsigned char> solid_;      // 1 = solid
     std::string lastError_;

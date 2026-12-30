@@ -48,7 +48,13 @@ void* ArenaAllocator::allocate(std::size_t size, std::size_t alignment)
 
     Chunk* chunk = current();
     if (chunk != nullptr) {
-        const std::size_t start = alignUp(chunk->offset, alignment);
+        // Alignment ABSOLUTE address par lagni chahiye: chunk->data kisi
+        // alignment par aligned ho sakta hai, par usi chunk se maangi gayi
+        // agli allocation ko zyada alignment chahiye ho to offset ko data ke
+        // address se adjust karna padega (warna data + k*alignment mis-aligned).
+        const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(chunk->data) + chunk->offset;
+        const std::size_t pad = (alignment - (address % alignment)) % alignment;
+        const std::size_t start = chunk->offset + pad;
         if (start <= chunk->size && size <= chunk->size - start) {
             chunk->offset = start + size;
             used_ += size;
@@ -56,26 +62,30 @@ void* ArenaAllocator::allocate(std::size_t size, std::size_t alignment)
         }
     }
 
-    // naya chunk (over-aligned ke liye base pointer bhi align karo)
+    // naya chunk
     const std::size_t need = size + alignment;
     const std::size_t chunkSize = (need > chunkSize_) ? need : chunkSize_;
-    auto* data = static_cast<std::uint8_t*>(std::malloc(chunkSize));
-    if (data == nullptr) throw std::bad_alloc();
+    // alignment padding ke liye extra jagah
+    auto* raw = static_cast<std::uint8_t*>(std::malloc(chunkSize + alignment));
+    if (raw == nullptr) throw std::bad_alloc();
 
-    // malloc max_align_t tak aligned hai; usse zyada alignment chahiye to data ko aage karo
-    const std::size_t start = (alignment > alignof(std::max_align_t))
-                                  ? (alignment - (reinterpret_cast<std::uintptr_t>(data) % alignment)) % alignment
-                                  : 0;
-    chunks_.push_back(Chunk{data, chunkSize, 0});
+    // Base pointer ko hi alignment tak round karo. Pehle sirf pehli allocation
+    // ke liye `start` jodta tha, isliye usi chunk se agli over-aligned
+    // allocation (data + k*alignment) mis-aligned milti thi.
+    const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(raw);
+    const std::size_t pad = (alignment - (address % alignment)) % alignment;
+    std::uint8_t* data = raw + pad;
+
+    chunks_.push_back(Chunk{data, chunkSize, 0, raw});
     chunk = &chunks_.back();
-    chunk->offset = start + size;
+    chunk->offset = size;          // data pehle se aligned hai -> offset 0 se shuru
     used_ += size;
-    return chunk->data + start;
+    return chunk->data;
 }
 
 void ArenaAllocator::reset()
 {
-    for (auto& chunk : chunks_) std::free(chunk.data);
+    for (auto& chunk : chunks_) std::free(chunk.raw != nullptr ? chunk.raw : chunk.data);
     chunks_.clear();
     used_ = 0;
 }

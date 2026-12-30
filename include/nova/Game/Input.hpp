@@ -149,18 +149,20 @@ private:
     static std::size_t index(GamepadButton button);
     static std::size_t index(GamepadAxis axis);
 
-    std::array<bool, static_cast<std::size_t>(Key::Count)> keyDown_{};
-    std::array<bool, static_cast<std::size_t>(Key::Count)> keyPressed_{};
-    std::array<bool, static_cast<std::size_t>(Key::Count)> keyReleased_{};
+    // Count + 1: aakhri (extra) element out-of-range enum ka sentinel slot hai —
+    // kabhi set nahi hota, isliye galat enum par hamesha false/0 milta hai
+    std::array<bool, static_cast<std::size_t>(Key::Count) + 1> keyDown_{};
+    std::array<bool, static_cast<std::size_t>(Key::Count) + 1> keyPressed_{};
+    std::array<bool, static_cast<std::size_t>(Key::Count) + 1> keyReleased_{};
 
-    std::array<bool, static_cast<std::size_t>(MouseButton::Count)> mouseDown_{};
-    std::array<bool, static_cast<std::size_t>(MouseButton::Count)> mousePressed_{};
-    std::array<bool, static_cast<std::size_t>(MouseButton::Count)> mouseReleased_{};
+    std::array<bool, static_cast<std::size_t>(MouseButton::Count) + 1> mouseDown_{};
+    std::array<bool, static_cast<std::size_t>(MouseButton::Count) + 1> mousePressed_{};
+    std::array<bool, static_cast<std::size_t>(MouseButton::Count) + 1> mouseReleased_{};
 
-    std::array<bool, static_cast<std::size_t>(GamepadButton::Count)> padDown_{};
-    std::array<bool, static_cast<std::size_t>(GamepadButton::Count)> padPressed_{};
-    std::array<bool, static_cast<std::size_t>(GamepadButton::Count)> padReleased_{};
-    std::array<float, static_cast<std::size_t>(GamepadAxis::Count)> padAxis_{};
+    std::array<bool, static_cast<std::size_t>(GamepadButton::Count) + 1> padDown_{};
+    std::array<bool, static_cast<std::size_t>(GamepadButton::Count) + 1> padPressed_{};
+    std::array<bool, static_cast<std::size_t>(GamepadButton::Count) + 1> padReleased_{};
+    std::array<float, static_cast<std::size_t>(GamepadAxis::Count) + 1> padAxis_{};
 
     Vec2 mousePosition_;
     Vec2 mouseDelta_;

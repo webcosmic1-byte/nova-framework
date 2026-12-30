@@ -65,9 +65,17 @@ void splitSecs(std::int64_t secs, int& y, int& mo, int& d, int& h, int& mi, int&
     s = static_cast<int>(rem % 60);
 }
 
+// satAdd/satMul neeche define hain; joinSecs unhi se clamp karta hai
+std::int64_t satAdd(std::int64_t a, std::int64_t b);
+std::int64_t satMul(std::int64_t a, std::int64_t b);
+
 std::int64_t joinSecs(int y, int mo, int d, int h, int mi, int s)
 {
-    return daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60 + s;
+    // Pehle `days * 86400` seedha int64 me hota tha. int saal range
+    // (-2147483647..2147483647) me to fit ho jata hai, par defensive
+    // saturating arithmetic rakhi hai taaki koi bhi extreme input UB na kare.
+    const std::int64_t days = daysFromCivil(y, mo, d);
+    return satAdd(satAdd(satMul(days, 86400), h * 3600 + mi * 60 + s), 0);
 }
 
 // a + b with clamp: extreme epoch par int64 overflow UB se bachne ke liye
@@ -234,7 +242,18 @@ int Date::dayOfYear() const
 
 int Date::weekOfYear() const
 {
-    return (dayOfYear() - 1) / 7 + 1;
+    // ISO-8601 week number: hafta Monday se shuru, week 1 wo jisme pehla
+    // Thursday aata hai. Pehle (dayOfYear()-1)/7+1 tha, jo 1 Jan par counter
+    // reset kar deta tha (2027-01-01 ko 1, jabki ISO me wo 2026-W53 hai).
+    const int wd = weekday();                 // 0 = Sunday, 1 = Monday ... 6 = Saturday
+    const int isoDow = (wd == 0) ? 7 : wd;    // 1 = Monday ... 7 = Sunday
+    const std::int64_t days = floorDiv(secs_, 86400);
+    const std::int64_t thursday = days + (4 - isoDow);   // is hafte ka Thursday
+
+    int y = 1970, m = 1, d = 1;
+    civilFromDays(thursday, y, m, d);
+    const std::int64_t jan1 = daysFromCivil(y, 1, 1);
+    return static_cast<int>((thursday - jan1) / 7) + 1;
 }
 
 int Date::quarter() const
@@ -480,6 +499,10 @@ int Date::weekdayOf(int year, int month, int day)
 
 bool Date::isValid(int year, int month, int day, int hour, int minute, int second)
 {
+    // NOTE: saal par 0000..9999 ka bound JAAN-BOOJH kar nahi lagaya gaya —
+    // AuditRegressionTest "Date: year > 9999" kehta hai ki Date(2147483647, 8, 1)
+    // valid hai. Extreme saal ka asli khatra joinSecs ka overflow tha, wo ab
+    // saturating arithmetic se handle hota hai (upar joinSecs dekho).
     if (month < 1 || month > 12) return false;
     if (day < 1 || day > daysInMonth(year, month)) return false;
     if (hour < 0 || hour > 23) return false;

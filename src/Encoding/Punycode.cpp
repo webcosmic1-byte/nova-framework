@@ -208,16 +208,22 @@ std::vector<std::uint32_t> punycodeDecode(std::string_view input)
             if (pos >= input.size()) throw EncodingError("Punycode::decode: truncated input");
             const int digit = decodeDigit(input[pos++]);
             if (digit < 0) throw EncodingError("Punycode::decode: invalid character");
-            i += static_cast<std::uint32_t>(digit) * w;
+            const std::uint32_t d = static_cast<std::uint32_t>(digit);
+            // RFC 3492 §6.2: overflow detect karo (warna wrap hokar galat code point banta tha)
+            if (w == 0 || d > (0xFFFFFFFFu - i) / w) throw EncodingError("Punycode::decode: overflow");
+            i += d * w;
 
             const std::uint32_t t = (k <= bias) ? kTMin : (k >= bias + kTMax ? kTMax : k - bias);
-            if (static_cast<std::uint32_t>(digit) < t) break;
+            if (d < t) break;
+            if (w > 0xFFFFFFFFu / (kBase - t)) throw EncodingError("Punycode::decode: overflow");
             w *= (kBase - t);
         }
 
         const std::uint32_t count = static_cast<std::uint32_t>(out.size() + 1);
         bias = adapt(i - oldI, count, oldI == 0);
-        n += i / count;
+        const std::uint32_t delta = i / count;
+        if (n > 0xFFFFFFFFu - delta) throw EncodingError("Punycode::decode: overflow");
+        n += delta;
         i %= count;
 
         if (n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF)) {

@@ -432,7 +432,13 @@ bool Canvas::blitImage(const Image& image, int x, int y)
 // ============================================================
 //  SpriteAtlas
 // ============================================================
-SpriteAtlas::SpriteAtlas(const Image& image) : image_(image)
+const Image& SpriteAtlas::emptyImage()
+{
+    static const Image kEmpty;
+    return kEmpty;
+}
+
+SpriteAtlas::SpriteAtlas(const Image& image) : image_(std::make_shared<const Image>(image))
 {
 }
 
@@ -517,9 +523,9 @@ std::string SpriteAtlas::regionName(int index) const
 Sprite SpriteAtlas::sprite(const std::string& name) const
 {
     const int index = regionIndex(name);
-    if (index < 0 || image_.empty()) { return Sprite(); }
-    return Sprite::fromRegion(std::make_shared<const Image>(image_),
-                              rects_[static_cast<std::size_t>(index)]);
+    if (index < 0 || image_ == nullptr || image_->empty()) { return Sprite(); }
+    // sheet ka wahi ek shared pointer — poori image ki copy nahi hoti
+    return Sprite::fromRegion(image_, rects_[static_cast<std::size_t>(index)]);
 }
 
 Sprite SpriteAtlas::sprite(const std::string& name, Rgba tint) const

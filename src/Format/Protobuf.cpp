@@ -56,7 +56,7 @@ int wireTypeFor(Protobuf::Type type)
 }
 
 // integer field ka value: pehle integer accessor (double se 2^53 ke baad precision udd jati thi)
-std::uint64_t toUInt64Value(const Json& value)
+std::uint64_t toUInt64Value(const Json& value, bool isSigned = false)
 {
     if (value.isString()) {
         const std::string text = value.asString();
@@ -77,7 +77,15 @@ std::uint64_t toUInt64Value(const Json& value)
     }
     if (value.isNumber()) {
         const double d = value.toDouble();
-        if (d < -9223372036854775808.0 || d > 18446744073709551615.0) {
+        if (isSigned) {
+            // signed field: negative double pehle signed me convert karo
+            // (negative ko seedha uint64 me cast karna UB tha)
+            if (!(d >= -9223372036854775808.0) || d > 9223372036854775807.0) {
+                throw FormatError("Protobuf: number integer range se bahar");
+            }
+            return static_cast<std::uint64_t>(static_cast<std::int64_t>(d));
+        }
+        if (!(d >= 0.0) || d > 18446744073709551615.0) {
             throw FormatError("Protobuf: number integer range se bahar");
         }
         return static_cast<std::uint64_t>(d);
@@ -102,7 +110,7 @@ void encodeSingle(std::string& out, int fieldNumber, Protobuf::Type type, const 
     }
     case Protobuf::Type::SInt32:
     case Protobuf::Type::SInt64: {
-        const std::int64_t v = static_cast<std::int64_t>(toUInt64Value(value));
+        const std::int64_t v = static_cast<std::int64_t>(toUInt64Value(value, true));
         writeVarint(out, zigzagEncode(v));
         break;
     }
@@ -195,6 +203,12 @@ Json Protobuf::decode(const Schema& schema, std::string_view bytes)
             continue;
         }
 
+        // declared type ka wire type match karna chahiye, warna garbage silently parse hota tha
+        const std::uint32_t expectedWire = static_cast<std::uint32_t>(wireTypeFor(field->type));
+        if (wireType != expectedWire) {
+            throw FormatError("Protobuf: field " + std::to_string(field->number) + " ka wire type galat hai");
+        }
+
         Json value;
         switch (field->type) {
         case Type::Int32:
@@ -206,7 +220,9 @@ Json Protobuf::decode(const Schema& schema, std::string_view bytes)
         case Type::UInt32:
         case Type::UInt64: {
             const std::uint64_t raw = readVarint(data, pos);
-            value = Json(static_cast<long long>(raw));
+            // UInt64 INT64_MAX se bada ho sakta hai -> unsigned hi rakho
+            if (raw > 0x7FFFFFFFFFFFFFFFULL) value = Json(raw);
+            else value = Json(static_cast<long long>(raw));
             break;
         }
         case Type::SInt32:

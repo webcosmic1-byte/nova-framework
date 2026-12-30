@@ -1,6 +1,7 @@
 #include <nova/RateLimiter.hpp>
 
 #include <algorithm>
+#include <limits>
 
 namespace nova {
 
@@ -21,12 +22,13 @@ std::string RateLimiter::storageKey(const std::string& key)
 int RateLimiter::hit(const std::string& key, int decaySeconds)
 {
     const std::string k = storageKey(key);
-    if (!cache_.has(k)) {
-        cache_.put(k, Json(1), safeDecay(decaySeconds));
-        return 1;
-    }
-    // increment TTL ko wahi rakhta hai (window reset nahi hota)
-    return static_cast<int>(cache_.increment(k));
+    // Atomic: has() + put() / increment() alag-alag the, isliye parallel
+    // requests ek hi count par ruk jaati thin. Ab driver ke andar ek hi
+    // critical section me counter badhta hai (nayi key ko TTL bhi milta hai).
+    long long next = 0;
+    cache_.driver().incrementIfBelow(k, std::numeric_limits<long long>::max(),
+                                     safeDecay(decaySeconds), next);
+    return static_cast<int>(next);
 }
 
 int RateLimiter::attempts(const std::string& key)
@@ -68,16 +70,20 @@ RateLimitResult RateLimiter::attempt(const std::string& key, int maxAttempts, in
         return result;
     }
 
-    if (tooManyAttempts(key, maxAttempts)) {
+    // Allow/deny ka faisla atomic increment ke result se hota hai (pehle
+    // tooManyAttempts() aur hit() do alag calls thi — beech me race).
+    long long count = 0;
+    const bool allowed = cache_.driver().incrementIfBelow(storageKey(key), maxAttempts,
+                                                          safeDecay(decaySeconds), count);
+    if (!allowed) {
         result.allowed = false;
         result.remaining = 0;
         result.retryAfter = std::max(1, availableIn(key));
         return result;
     }
 
-    const int count = hit(key, decaySeconds);
     result.allowed = true;
-    result.remaining = std::max(0, maxAttempts - count);
+    result.remaining = std::max(0, maxAttempts - static_cast<int>(count));
     result.retryAfter = 0;
     return result;
 }

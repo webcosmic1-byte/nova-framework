@@ -39,6 +39,16 @@ std::string pgValueText(const Value& value)
     return std::string();
 }
 
+// open() ke dauraan kuch bhi throw ho to TCP socket band kar do (fd leak na ho)
+struct CloseOnFailure {
+    SocketStream& sock;
+    bool& ready;
+    ~CloseOnFailure()
+    {
+        if (!ready) sock.close();
+    }
+};
+
 std::string randomNonce(std::size_t length)
 {
     static const char* alphabet =
@@ -109,6 +119,8 @@ void PostgresDriver::open(const std::string& dsn)
 
     sock_.connect(parsed.host, parsed.port, timeouts.connectMs);
     sock_.setTimeouts(timeouts.readMs, timeouts.writeMs);
+    // Kuch bhi throw ho to TCP socket band kar do (fd leak na ho)
+    CloseOnFailure guard{sock_, ready_};
 
     // ---- SSLRequest negotiation (PostgreSQL ka "SSL handshake": ek byte) ----
     if (ssl.wantTls) {
@@ -142,6 +154,9 @@ void PostgresDriver::open(const std::string& dsn)
     // Password wahi auth ke waqt chahiye — parsed ko member me rakhne ke bajaye
     // authenticate() ko password de dete hain.
     const std::string password = parsed.password;
+
+    pg::ScramProof scramProof;
+    bool scramProofValid = false;
 
     char type = 0;
     while (true) {
@@ -180,9 +195,23 @@ void PostgresDriver::open(const std::string& dsn)
             } else if (code == 11) {            // SASLContinue
                 if (!scramStarted_) throw DbError("postgres: unexpected SASL continue");
                 const std::string serverFirst = payload.substr(4);
-                const pg::ScramProof proof = pg::scramProof(password, scramClientFirstBare_, serverFirst);
-                sendMessage('p', proof.clientFinal);
+                scramProof = pg::scramProof(password, scramClientFirstBare_, serverFirst);
+                scramProofValid = true;
+                sendMessage('p', scramProof.clientFinal);
             } else if (code == 12) {            // SASLFinal
+                // SCRAM ka mutual authentication: server apni signature `v=` bhejta
+                // hai. Isko verify kiye bina MITM password jaane bina bhi exchange
+                // poora kar sakta hai.
+                if (!scramProofValid)
+                    throw DbError("postgres: unexpected SASL final");
+                const std::string serverFinal = payload.substr(4);
+                if (serverFinal.compare(0, 2, "v=") != 0)
+                    throw DbError("postgres: SASL authentication failed: " + serverFinal);
+                std::string serverSignature = serverFinal.substr(2);
+                const std::size_t nul = serverSignature.find('\0');
+                if (nul != std::string::npos) serverSignature.resize(nul);
+                if (serverSignature != scramProof.serverSignature)
+                    throw DbError("postgres: server signature verification failed");
                 continue;
             } else {
                 throw DbError("postgres: unsupported authentication method (code " +
@@ -373,9 +402,9 @@ long long PostgresDriver::lastInsertId() const
 void PostgresDriver::begin() { exec("BEGIN"); }
 void PostgresDriver::commit() { exec("COMMIT"); }
 void PostgresDriver::rollback() { exec("ROLLBACK"); }
-void PostgresDriver::savepoint(const std::string& name) { exec("SAVEPOINT " + name); }
-void PostgresDriver::releaseSavepoint(const std::string& name) { exec("RELEASE SAVEPOINT " + name); }
-void PostgresDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEPOINT " + name); }
+void PostgresDriver::savepoint(const std::string& name) { exec("SAVEPOINT " + validateSavepointName(name)); }
+void PostgresDriver::releaseSavepoint(const std::string& name) { exec("RELEASE SAVEPOINT " + validateSavepointName(name)); }
+void PostgresDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEPOINT " + validateSavepointName(name)); }
 
 // ============================================================
 //  PgStatement — extended query protocol par bana prepared statement
@@ -385,7 +414,8 @@ namespace {
 
 class PgStatement : public Statement {
 public:
-    PgStatement(PostgresDriver& driver, std::string sql) : driver_(driver), sql_(std::move(sql))
+    PgStatement(PostgresDriver& driver, std::string sql)
+        : driver_(driver), token_(driver.lifetimeToken()), sql_(std::move(sql))
     {
         prepareOnServer();
     }
@@ -400,6 +430,7 @@ public:
 
     bool step() override
     {
+        requireDriver();
         if (!executed_) {
             ResultSet result = driver_.extendedQuery(sql_, bindings_, nullptr);
             rows_.clear();
@@ -434,6 +465,12 @@ public:
     long long changes() const override { return changes_; }
 
 private:
+    void requireDriver() const
+    {
+        if (token_.expired())
+            throw DbError("postgres: statement's connection is closed", 0, sql_);
+    }
+
     void prepareOnServer()
     {
         if (!driver_.isOpen()) throw DbError("postgres: connection is not open");
@@ -473,6 +510,7 @@ private:
     }
 
     PostgresDriver& driver_;
+    std::weak_ptr<int> token_;
     std::string sql_;
     std::vector<Value> bindings_;
     std::vector<std::string> columns_;

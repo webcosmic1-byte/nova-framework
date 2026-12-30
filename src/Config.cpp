@@ -406,9 +406,11 @@ bool Config::envBool(const std::string& key, bool defaultValue)
 {
     const char* value = std::getenv(key.c_str());
     if (value == nullptr) return defaultValue;
-    const std::string text = value;
-    if (text == "1" || text == "true" || text == "TRUE" || text == "yes" || text == "on") return true;
-    if (text == "0" || text == "false" || text == "FALSE" || text == "no" || text == "off" || text.empty()) return false;
+    // getBool()/Map::getBool() case-insensitive hain — envBool bhi wahi hona
+    // chahiye ("True"/"YES"/"On" pehle chup-chaap default de deta tha).
+    const std::string text = lowerCopy(value);
+    if (text == "1" || text == "true" || text == "yes" || text == "on") return true;
+    if (text == "0" || text == "false" || text == "no" || text == "off" || text.empty()) return false;
     return defaultValue;
 }
 

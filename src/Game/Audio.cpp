@@ -461,7 +461,15 @@ bool AudioMixer::setVoiceVolume(int id, float volume)
     AudioVoice* voice = findMutable(id);
     if (voice == nullptr) return false;
     voice->baseVolume = volume < 0.0f ? 0.0f : volume;
-    voice->volume = voice->baseVolume;
+    // spatial voice ka volume = baseVolume * attenuation (update3D() jaisa hi).
+    // Pehle seedha baseVolume daal dete the, isliye attenuation ud jaati thi.
+    if (voice->spatial) {
+        const float distance = listener_.position.distance(voice->position);
+        voice->volume = voice->baseVolume
+                        * distanceAttenuation(distance, voice->minDistance, voice->maxDistance);
+    } else {
+        voice->volume = voice->baseVolume;
+    }
     return true;
 }
 

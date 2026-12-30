@@ -15,7 +15,12 @@ template <typename E>
 std::size_t enumIndex(E value, E count)
 {
     const int index = static_cast<int>(value);
-    if (index < 0 || index >= static_cast<int>(count)) { return 0; }
+    if (index < 0 || index >= static_cast<int>(count)) {
+        // out-of-range -> sentinel slot (array ka aakhri extra element), jo kabhi
+        // set nahi hota. Pehle slot 0 (Left/A/LeftX) par map ho jaata tha, isliye
+        // mouseButtonDown(static_cast<MouseButton>(99)) left button bata deta tha.
+        return static_cast<std::size_t>(count);
+    }
     return static_cast<std::size_t>(index);
 }
 
@@ -156,6 +161,7 @@ void Input::clear()
 void Input::pressKey(Key key)
 {
     const std::size_t i = index(key);
+    if (i >= static_cast<std::size_t>(Key::Count)) { return; }   // sentinel slot
     if (!keyDown_[i]) {
         keyDown_[i] = true;
         keyPressed_[i] = true;
@@ -165,6 +171,7 @@ void Input::pressKey(Key key)
 void Input::releaseKey(Key key)
 {
     const std::size_t i = index(key);
+    if (i >= static_cast<std::size_t>(Key::Count)) { return; }
     if (keyDown_[i]) {
         keyDown_[i] = false;
         keyReleased_[i] = true;
@@ -201,6 +208,7 @@ void Input::setMousePosition(const Vec2& position)
 void Input::setMouseButton(MouseButton button, bool down)
 {
     const std::size_t i = index(button);
+    if (i >= static_cast<std::size_t>(MouseButton::Count)) { return; }
     if (down) {
         if (!mouseDown_[i]) {
             mouseDown_[i] = true;
@@ -223,6 +231,7 @@ void Input::addScroll(float amount) { scroll_ += amount; }
 void Input::setGamepadButton(GamepadButton button, bool down)
 {
     const std::size_t i = index(button);
+    if (i >= static_cast<std::size_t>(GamepadButton::Count)) { return; }
     if (down) {
         if (!padDown_[i]) {
             padDown_[i] = true;
@@ -240,9 +249,11 @@ bool Input::gamepadButtonReleased(GamepadButton button) const { return padReleas
 
 void Input::setGamepadAxis(GamepadAxis axis, float value)
 {
+    const std::size_t i = index(axis);
+    if (i >= static_cast<std::size_t>(GamepadAxis::Count)) { return; }
     if (value > 1.0f) { value = 1.0f; }
     if (value < -1.0f) { value = -1.0f; }
-    padAxis_[index(axis)] = value;
+    padAxis_[i] = value;
 }
 
 float Input::gamepadAxis(GamepadAxis axis) const { return padAxis_[index(axis)]; }

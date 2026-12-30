@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -86,7 +87,8 @@ private:
 
     const std::vector<Vec2>& verticesOf(int index) const;
 
-    std::vector<Polygon> polygons_;
+    // deque: addPolygon() ke baad bhi inka reference stable rehta hai
+    std::deque<Polygon> polygons_;
     bool built_ = false;
 };
 

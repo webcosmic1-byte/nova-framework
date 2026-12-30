@@ -278,9 +278,11 @@ public:
     SpriteAtlas() = default;
     explicit SpriteAtlas(const Image& image);
 
-    void setImage(const Image& image) { image_ = image; }
-    const Image& image() const { return image_; }
-    bool hasImage() const { return !image_.empty(); }
+    void setImage(const Image& image) { image_ = std::make_shared<const Image>(image); }
+    // ek hi shared sheet — sprite() isi pointer ko share karta hai (copy nahi hoti)
+    const std::shared_ptr<const Image>& imagePtr() const { return image_; }
+    const Image& image() const { return image_ != nullptr ? *image_ : emptyImage(); }
+    bool hasImage() const { return image_ != nullptr && !image_->empty(); }
 
     // image ko cellWidth x cellHeight ke grid me kaato; naam = prefix + index
     // (row-major: pehli row pehle). Aakhri adhoora row/column chhod diya jaata hai.
@@ -306,7 +308,9 @@ public:
     const std::string& lastError() const { return lastError_; }
 
 private:
-    Image image_;
+    static const Image& emptyImage();
+
+    std::shared_ptr<const Image> image_;
     std::vector<std::string> names_;
     std::vector<SpriteRect> rects_;
     std::string lastError_;

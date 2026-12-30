@@ -135,6 +135,34 @@ std::size_t valueSize(const Json& v)
     return 0;
 }
 
+// Json value -> long long, bina UB ke (double bahut bada / NaN ho to false)
+bool valueToLongChecked(const Json& v, long long& out)
+{
+    if (v.isNumberInteger()) {
+        try {
+            out = v.toLong();
+            return true;
+        } catch (const JsonError&) {
+            return false;
+        }
+    }
+    const double d = valueToNumber(v);
+    if (!std::isfinite(d)) return false;
+    if (d < -9223372036854775808.0 || d >= 9223372036854775808.0) return false;
+    out = static_cast<long long>(d);
+    return true;
+}
+
+// array index: sirf poora integer (1.5 / NaN / bahut bada -> false)
+bool indexToInt(const Json& v, long long& out)
+{
+    if (v.isNumberFloat()) {
+        const double d = v.toDouble();
+        if (!std::isfinite(d) || std::floor(d) != d) return false;
+    }
+    return valueToLongChecked(v, out);
+}
+
 // ---------- C++ helpers registry ----------
 
 std::map<std::string, Template::Helper>& helperRegistry()
@@ -184,7 +212,7 @@ public:
 
     Json parse()
     {
-        Json value = parseOr();
+        Json value = parseOr(true);
         skipSpace(s_, pos_);
         if (pos_ != s_.size()) {
             throw TemplateError("Template: expression samajh nahi aaya \"" + s_ + "\"");
@@ -225,52 +253,62 @@ private:
         return s_.substr(start, pos_ - start);
     }
 
-    Json parseOr()
+    Json parseOr(bool eval)
     {
-        Json left = parseAnd();
+        Json left = parseAnd(eval);
         while (take("||")) {
-            const Json right = parseAnd();
-            left = Json(truthy(left) || truthy(right));
+            // short-circuit: left sach ho to RHS evaluate hi nahi hota (Blade/PHP jaisa)
+            const bool needRight = eval && !truthy(left);
+            const Json right = parseAnd(needRight);
+            if (eval) left = Json(truthy(left) || truthy(right));
         }
         return left;
     }
 
-    Json parseAnd()
+    Json parseAnd(bool eval)
     {
-        Json left = parseNot();
+        Json left = parseNot(eval);
         while (take("&&")) {
-            const Json right = parseNot();
-            left = Json(truthy(left) && truthy(right));
+            const bool needRight = eval && truthy(left);
+            const Json right = parseNot(needRight);
+            if (eval) left = Json(truthy(left) && truthy(right));
         }
         return left;
     }
 
-    Json parseNot()
+    Json parseNot(bool eval)
     {
         if (peek("!") && !peek("!=")) {
             pos_ += 1;
-            return Json(!truthy(parseNot()));
+            const Json inner = parseNot(eval);
+            return eval ? Json(!truthy(inner)) : Json();
         }
-        return parseCompare();
+        return parseCompare(eval);
     }
 
-    Json parseCompare()
+    Json parseCompare(bool eval)
     {
-        Json left = parseAdd();
+        Json left = parseAdd(eval);
         for (;;) {
             skipSpace(s_, pos_);
             if (take("==")) {
-                left = Json(left == parseAdd());
+                const Json right = parseAdd(eval);
+                if (eval) left = Json(left == right);
             } else if (take("!=")) {
-                left = Json(!(left == parseAdd()));
+                const Json right = parseAdd(eval);
+                if (eval) left = Json(!(left == right));
             } else if (take("<=")) {
-                left = Json(left <= parseAdd());
+                const Json right = parseAdd(eval);
+                if (eval) left = Json(left <= right);
             } else if (take(">=")) {
-                left = Json(left >= parseAdd());
+                const Json right = parseAdd(eval);
+                if (eval) left = Json(left >= right);
             } else if (take("<")) {
-                left = Json(left < parseAdd());
+                const Json right = parseAdd(eval);
+                if (eval) left = Json(left < right);
             } else if (take(">")) {
-                left = Json(left > parseAdd());
+                const Json right = parseAdd(eval);
+                if (eval) left = Json(left > right);
             } else {
                 break;
             }
@@ -278,13 +316,14 @@ private:
         return left;
     }
 
-    Json parseAdd()
+    Json parseAdd(bool eval)
     {
-        Json left = parseMul();
+        Json left = parseMul(eval);
         for (;;) {
             skipSpace(s_, pos_);
             if (take("+")) {
-                const Json right = parseMul();
+                const Json right = parseMul(eval);
+                if (!eval) continue;
                 if (left.isString() || right.isString()) {
                     left = Json(valueToString(left) + valueToString(right));
                 } else if (left.isNumberInteger() && right.isNumberInteger()) {
@@ -297,7 +336,8 @@ private:
                     left = Json(valueToNumber(left) + valueToNumber(right));
                 }
             } else if (take("-")) {
-                const Json right = parseMul();
+                const Json right = parseMul(eval);
+                if (!eval) continue;
                 if (left.isNumberInteger() && right.isNumberInteger()) {
                     long long diff = 0;
                     if (!checkedSub(left.toLong(), right.toLong(), diff)) {
@@ -314,13 +354,14 @@ private:
         return left;
     }
 
-    Json parseMul()
+    Json parseMul(bool eval)
     {
-        Json left = parseUnary();
+        Json left = parseUnary(eval);
         for (;;) {
             skipSpace(s_, pos_);
             if (take("*")) {
-                const Json right = parseUnary();
+                const Json right = parseUnary(eval);
+                if (!eval) continue;
                 if (left.isNumberInteger() && right.isNumberInteger()) {
                     long long product = 0;
                     if (!checkedMul(left.toLong(), right.toLong(), product)) {
@@ -331,7 +372,8 @@ private:
                     left = Json(valueToNumber(left) * valueToNumber(right));
                 }
             } else if (take("/")) {
-                const Json right = parseUnary();
+                const Json right = parseUnary(eval);
+                if (!eval) continue;
                 const double rv = valueToNumber(right);
                 if (rv == 0.0) {
                     left = Json(0);
@@ -343,7 +385,8 @@ private:
                     left = Json(valueToNumber(left) / rv);
                 }
             } else if (take("%")) {
-                const Json right = parseUnary();
+                const Json right = parseUnary(eval);
+                if (!eval) continue;
                 const double rv = valueToNumber(right);
                 if (rv == 0.0) {
                     left = Json(0);
@@ -360,12 +403,13 @@ private:
         return left;
     }
 
-    Json parseUnary()
+    Json parseUnary(bool eval)
     {
         skipSpace(s_, pos_);
         if (pos_ < s_.size() && s_[pos_] == '-') {
             ++pos_;
-            const Json value = parseUnary();
+            const Json value = parseUnary(eval);
+            if (!eval) return Json();
             if (value.isNumberInteger()) {
                 long long negated = 0;
                 if (!checkedSub(0, value.toLong(), negated)) {
@@ -375,33 +419,50 @@ private:
             }
             return Json(-valueToNumber(value));
         }
-        return parsePostfix();
+        return parsePostfix(eval);
     }
 
-    Json parsePostfix()
+    Json parsePostfix(bool eval)
     {
-        Json value = parsePrimary();
+        Json value = parsePrimary(eval);
         for (;;) {
             skipSpace(s_, pos_);
             if (pos_ < s_.size() && s_[pos_] == '.') {
                 ++pos_;
                 const std::string name = readIdent();
                 if (name.empty()) throw TemplateError("Template: '.' ke baad naam chahiye");
-                value = value[name];
+                // member access sirf object par. Pehle Json::operator[] seedha
+                // nlohmann par jata tha aur non-object par JsonTypeError throw karta
+                // tha jo render() se bahar nikal jata tha -> ab null.
+                if (eval && value.isObject() && value.contains(name)) value = value[name];
+                else value = Json();
             } else if (pos_ < s_.size() && s_[pos_] == '[') {
                 ++pos_;
-                const Json index = parseOr();
+                const Json index = parseOr(eval);
                 skipSpace(s_, pos_);
                 if (pos_ >= s_.size() || s_[pos_] != ']') {
                     throw TemplateError("Template: '[' band nahi hua");
                 }
                 ++pos_;
-                if (index.isNumber()) {
-                    const long long i = index.toLong();
-                    if (i < 0) value = Json();
-                    else value = value[static_cast<std::size_t>(i)];
+                if (!eval) {
+                    value = Json();
+                } else if (index.isNumber()) {
+                    long long i = 0;
+                    if (!indexToInt(index, i) || i < 0) {
+                        value = Json();
+                    } else if (value.isArray()) {
+                        const std::size_t idx = static_cast<std::size_t>(i);
+                        value = (idx < value.size()) ? value[idx] : Json();
+                    } else if (value.isObject()) {
+                        const std::string key = std::to_string(i);
+                        value = value.contains(key) ? value[key] : Json();
+                    } else {
+                        value = Json();
+                    }
                 } else {
-                    value = value[valueToString(index)];
+                    const std::string key = valueToString(index);
+                    if (value.isObject() && value.contains(key)) value = value[key];
+                    else value = Json();
                 }
             } else {
                 break;
@@ -452,7 +513,7 @@ private:
         throw TemplateError("Template: aisa function nahi hai: " + name + "()");
     }
 
-    Json parsePrimary()
+    Json parsePrimary(bool eval)
     {
         skipSpace(s_, pos_);
         if (pos_ >= s_.size()) {
@@ -471,11 +532,11 @@ private:
                 return Json::array();
             }
             for (;;) {
-                const Json first = parseOr();
+                const Json first = parseOr(eval);
                 skipSpace(s_, pos_);
                 if (peek("=>")) {
                     pos_ += 2;
-                    const Json value = parseOr();
+                    const Json value = parseOr(eval);
                     entries.emplace_back(valueToString(first), value);
                     keyed = true;
                 } else {
@@ -497,6 +558,7 @@ private:
                 }
                 throw TemplateError("Template: array literal band nahi hua (']' missing)");
             }
+            if (!eval) return Json();
             if (!keyed) {
                 std::vector<Json> values;
                 values.reserve(entries.size());
@@ -514,13 +576,13 @@ private:
 
         if (c == '(') {
             ++pos_;
-            const Json value = parseOr();
+            const Json value = parseOr(eval);
             skipSpace(s_, pos_);
             if (pos_ >= s_.size() || s_[pos_] != ')') {
                 throw TemplateError("Template: '(' band nahi hua \"" + s_ + "\"");
             }
             ++pos_;
-            return value;
+            return eval ? value : Json();
         }
 
         if (c == '\'' || c == '"') {
@@ -546,6 +608,7 @@ private:
             ++pos_;
             const std::string name = readIdent();
             if (name.empty()) throw TemplateError("Template: $ ke baad variable ka naam chahiye");
+            if (!eval) return Json();
             // dev-mode: data me na ho to chup-chaap khali mat chhodo — warn karo.
             // (compiled template bhi isi parser se guzarta hai)
             if (ctx_.isObject() && !ctx_.contains(name)) Template::noteMissingKey(name);
@@ -587,7 +650,7 @@ private:
                     ++pos_;
                 } else {
                     for (;;) {
-                        args.push_back(parseOr());
+                        args.push_back(parseOr(eval));
                         skipSpace(s_, pos_);
                         if (pos_ < s_.size() && s_[pos_] == ',') {
                             ++pos_;
@@ -600,8 +663,11 @@ private:
                         throw TemplateError("Template: " + ident + "() ke arguments galat hain");
                     }
                 }
+                // short-circuit wali dead branch me helper call mat karo
+                if (!eval) return Json();
                 return callFunction(ident, args);
             }
+            if (!eval) return Json();
             return ctx_[ident];
         }
 
@@ -611,8 +677,13 @@ private:
 
 Json evaluateExpression(const std::string& expression, const Json& context)
 {
-    ExpressionParser parser(expression, context);
-    return parser.parse();
+    try {
+        ExpressionParser parser(expression, context);
+        return parser.parse();
+    } catch (const JsonError& e) {
+        // module ka contract: expression evaluation se sirf TemplateError bahar aata hai
+        throw TemplateError(std::string("Template: expression error: ") + e.what());
+    }
 }
 
 // ---------- statement (@set, @for) ----------
@@ -632,19 +703,35 @@ void execStatement(const std::string& statement, Json& ctx)
     if (name.empty()) throw TemplateError("Template: statement me variable ka naam nahi hai");
     skipSpace(stmt, pos);
 
+    // compound assignment / ++ / -- : checked arithmetic (signed overflow UB tha,
+    // aur double -> long long cast range se bahar bhi UB hai)
     if (pos + 1 < stmt.size() && stmt[pos] == '+' && stmt[pos + 1] == '+') {
-        ctx[name] = Json(static_cast<long long>(valueToNumber(ctx[name]) + 1));
+        long long current = 0;
+        long long next = 0;
+        if (!valueToLongChecked(ctx[name], current) || !checkedAdd(current, 1, next)) {
+            throw TemplateError("Template: " + name + "++ overflow / number nahi hai");
+        }
+        ctx[name] = Json(next);
         return;
     }
     if (pos + 1 < stmt.size() && stmt[pos] == '-' && stmt[pos + 1] == '-') {
-        ctx[name] = Json(static_cast<long long>(valueToNumber(ctx[name]) - 1));
+        long long current = 0;
+        long long next = 0;
+        if (!valueToLongChecked(ctx[name], current) || !checkedSub(current, 1, next)) {
+            throw TemplateError("Template: " + name + "-- overflow / number nahi hai");
+        }
+        ctx[name] = Json(next);
         return;
     }
     if (pos + 1 < stmt.size() && stmt[pos] == '+' && stmt[pos + 1] == '=') {
         const Json right = evaluateExpression(stmt.substr(pos + 2), ctx);
         const Json left = ctx[name];
         if (left.isNumberInteger() && right.isNumberInteger()) {
-            ctx[name] = Json(static_cast<long long>(left.toLong() + right.toLong()));
+            long long sum = 0;
+            if (!checkedAdd(left.toLong(), right.toLong(), sum)) {
+                throw TemplateError("Template: integer overflow (+=) " + name);
+            }
+            ctx[name] = Json(sum);
         } else {
             ctx[name] = Json(valueToNumber(left) + valueToNumber(right));
         }
@@ -654,7 +741,11 @@ void execStatement(const std::string& statement, Json& ctx)
         const Json right = evaluateExpression(stmt.substr(pos + 2), ctx);
         const Json left = ctx[name];
         if (left.isNumberInteger() && right.isNumberInteger()) {
-            ctx[name] = Json(static_cast<long long>(left.toLong() - right.toLong()));
+            long long diff = 0;
+            if (!checkedSub(left.toLong(), right.toLong(), diff)) {
+                throw TemplateError("Template: integer overflow (-=) " + name);
+            }
+            ctx[name] = Json(diff);
         } else {
             ctx[name] = Json(valueToNumber(left) - valueToNumber(right));
         }
@@ -730,7 +821,8 @@ std::vector<std::string> splitArgs(const std::string& text)
         }
         current += c;
     }
-    if (!trimCopy(current).empty() || !out.empty()) out.push_back(trimCopy(current));
+    // trailing comma ('a', 'b',) ka phantom khali argument mat banao
+    if (!trimCopy(current).empty()) out.push_back(trimCopy(current));
     return out;
 }
 
@@ -905,6 +997,9 @@ private:
                 flushText();
 
                 if (word == "if") {
+                    if (trimCopy(arg).empty()) {
+                        throw TemplateError("Template: @if me condition khaali hai");
+                    }
                     Node node;
                     node.kind = Node::Kind::If;
                     node.conditions.push_back(arg);
@@ -913,6 +1008,9 @@ private:
                         std::vector<Node> body = parseBlock({"elseif", "else", "endif"}, stop);
                         node.bodies.push_back(std::move(body));
                         if (stop == "elseif") {
+                            if (trimCopy(lastArg_).empty()) {
+                                throw TemplateError("Template: @elseif me condition khaali hai");
+                            }
                             node.conditions.push_back(lastArg_);
                             continue;
                         }
@@ -1355,12 +1453,24 @@ struct RenderState {
     std::map<std::string, std::vector<std::string>> stacks;
     std::string extendsName;
     std::set<int> onceDone;
+    // is render ke liye ek hi csrf token (process-global nahi)
+    std::string csrfToken;
+    // jo sections inline @section('name', $value) se bane hain -> @yield par escape
+    std::set<std::string> inlineSections;
 };
 
 thread_local RenderState* gState = nullptr;
+// sabse aakhri render me jo csrf token use hua (caller ise session me rakh sakta hai)
+thread_local std::string gLastCsrfToken;
 
-struct BreakSignal {};
-struct ContinueSignal {};
+// @break / @continue ke liye control signals. Pehle ye khali struct the —
+// std::exception nahi, isliye loop ke bahar nikalne par caller ka
+// catch (const std::exception&) inhe pakad hi nahi pata tha.
+struct ControlSignal : std::exception {
+    const char* what() const noexcept override { return "nova::Template: control signal"; }
+};
+struct BreakSignal : ControlSignal {};
+struct ContinueSignal : ControlSignal {};
 
 void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                  const Template& tpl, int depth);
@@ -1670,10 +1780,13 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 const std::string name = valueToString(evaluateExpression(node.text, ctx));
                 if (!node.text2.empty()) {
                     state.sections[name] = valueToString(evaluateExpression(node.text2, ctx));
+                    // inline value escape-able hai (block body HTML hai, ye data hai)
+                    state.inlineSections.insert(name);
                     break;
                 }
                 std::string body;
                 renderBody(node.bodies[0], ctx, body, tpl, depth);
+                state.inlineSections.erase(name);      // block body = HTML, escape nahi
                 if (node.mode == 1) {
                     state.sections[name] += body;                  // @append
                 } else if (node.mode == 2) {
@@ -1701,7 +1814,10 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 if (it != state.sections.end() && !it->second.empty()) {
                     std::string value = it->second;
                     replaceAll(value, kParentMarker, "");
-                    out += value;
+                    // @section('name', $value) data hai -> Echo ki tarah escape
+                    out += (state.inlineSections.count(name) != 0 && tpl.escapeEnabled())
+                               ? escapeHtml(value)
+                               : value;
                 } else if (!node.text2.empty()) {
                     // default value bhi Echo ki tarah escape (pehle raw XSS sink tha)
                     const std::string text = valueToString(evaluateExpression(node.text2, ctx));
@@ -1753,13 +1869,11 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 break;
             }
             case Node::Kind::Csrf: {
-                // per-request token: render data me "_token" do (session se), warna static fallback
-                std::string token = Template::csrfToken();
-                if (ctx.isObject() && ctx.contains("_token") && ctx["_token"].isString() &&
-                    !ctx["_token"].asString().empty()) {
-                    token = ctx["_token"].asString();
-                }
-                out += "<input type=\"hidden\" name=\"_token\" value=\"" + escapeHtml(token) + "\">";
+                // token render() me tay hota hai (data ka "_token", ya explicit
+                // setCsrfToken, warna is render ka naya random token).
+                // Process-wide shared token kabhi nahi.
+                out += "<input type=\"hidden\" name=\"_token\" value=\"" + escapeHtml(state.csrfToken) +
+                       "\">";
                 break;
             }
             case Node::Kind::ErrorDir: {
@@ -1975,7 +2089,20 @@ std::string Template::render(const std::string& source, const Json& data) const
     RenderState localState;
     RenderState* previous = gState;
     const bool topLevel = (gState == nullptr);
-    if (topLevel) gState = &localState;
+    if (topLevel) {
+        // per-render csrf token: data ka "_token" > explicit setCsrfToken >
+        // is render ke liye naya random token. Shared token nahi.
+        std::string token;
+        if (data.isObject() && data.contains("_token") && data["_token"].isString() &&
+            !data["_token"].asString().empty()) {
+            token = data["_token"].asString();
+        } else {
+            token = Template::csrfToken();
+        }
+        localState.csrfToken = token;
+        gLastCsrfToken = token;
+        gState = &localState;
+    }
 
     try {
         renderNodes(nodes, ctx, out, *this, 0);
@@ -1990,6 +2117,12 @@ std::string Template::render(const std::string& source, const Json& data) const
                 out = renderNamed(layoutName, data);
             }
         }
+    } catch (const BreakSignal&) {
+        gState = previous;
+        throw TemplateError("Template: @break loop ke bahar hai");
+    } catch (const ContinueSignal&) {
+        gState = previous;
+        throw TemplateError("Template: @continue loop ke bahar hai");
     } catch (...) {
         gState = previous;
         throw;
@@ -2017,33 +2150,27 @@ std::string Template::renderNamed(const std::string& name, const Json& data) con
 // ============================================================
 
 namespace {
-std::string& csrfTokenStorage()
-{
-    static std::string token;
-    return token;
-}
-
-// do threads ek saath csrfToken() bula sakte hain -> lazy init ko lock karo
-std::mutex& csrfTokenMutex()
-{
-    static std::mutex m;
-    return m;
-}
+// Pehle yahan ek process-wide static token tha — har request/session ko wahi
+// token milta tha aur wo kabhi rotate nahi hota tha (CSRF protection hi khatam).
+// Ab: explicit token sirf per-thread injection point hai (setCsrfToken), aur
+// default har call par naya random token deta hai.
+thread_local std::string gExplicitCsrfToken;
 } // namespace
 
 void Template::setCsrfToken(const std::string& token)
 {
-    std::lock_guard<std::mutex> lock(csrfTokenMutex());
-    csrfTokenStorage() = token;
+    gExplicitCsrfToken = token;
 }
 
 std::string Template::csrfToken()
 {
-    std::lock_guard<std::mutex> lock(csrfTokenMutex());
-    if (csrfTokenStorage().empty()) {
-        csrfTokenStorage() = Uuid::v4().toString();
-    }
-    return csrfTokenStorage();
+    if (!gExplicitCsrfToken.empty()) return gExplicitCsrfToken;
+    return Uuid::v4().toString();       // har call par naya — shared nahi
+}
+
+std::string Template::lastCsrfToken()
+{
+    return gLastCsrfToken;
 }
 
 // ============================================================

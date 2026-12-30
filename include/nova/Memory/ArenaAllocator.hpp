@@ -40,9 +40,10 @@ public:
 
 private:
     struct Chunk {
-        std::uint8_t* data = nullptr;
+        std::uint8_t* data = nullptr;   // aligned base (offset isi se ginte hain)
         std::size_t size = 0;
         std::size_t offset = 0;
+        std::uint8_t* raw = nullptr;    // malloc se mila asli pointer (free ke liye)
     };
 
     std::vector<Chunk> chunks_;

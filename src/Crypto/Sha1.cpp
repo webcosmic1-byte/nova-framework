@@ -121,6 +121,13 @@ Sha1::Digest Sha1::digest()
     pad[0] = 0x80;
     const std::size_t padLength = (bufferLength_ < 56) ? (56 - bufferLength_) : (120 - bufferLength_);
 
+    // digest() object ko mutate nahi karta (dobara digest() same result deta hai)
+    std::uint32_t savedState[5];
+    std::memcpy(savedState, state_, sizeof(savedState));
+    std::uint8_t savedBuffer[blockSize];
+    std::memcpy(savedBuffer, buffer_, bufferLength_);
+    const std::size_t savedBufferLength = bufferLength_;
+
     const std::uint64_t savedLength = totalLength_;
     update(pad, padLength);
     std::uint8_t lengthBytes[8];
@@ -130,6 +137,10 @@ Sha1::Digest Sha1::digest()
 
     Digest out{};
     for (int i = 0; i < 5; ++i) putBigEndian(out.data() + i * 4, state_[i]);
+
+    std::memcpy(state_, savedState, sizeof(savedState));
+    std::memcpy(buffer_, savedBuffer, savedBufferLength);
+    bufferLength_ = savedBufferLength;
     return out;
 }
 

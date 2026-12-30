@@ -141,6 +141,15 @@ Sha256::Digest Sha256::digest()
 
     // length ko last 8 bytes me likhna hai -> update() totalLength_ badhata hai,
     // isliye pehle usko bacha lo
+    // digest() object ko mutate nahi karta: state/buffer bacha kar padding
+    // lagate hain aur aakhir me wapas rakh dete hain. (Pehle buffer_/state_
+    // padded message ke reh jate the -> doosra digest()/hexDigest() galat.)
+    std::uint32_t savedState[8];
+    std::memcpy(savedState, state_, sizeof(savedState));
+    std::uint8_t savedBuffer[blockSize];
+    std::memcpy(savedBuffer, buffer_, bufferLength_);
+    const std::size_t savedBufferLength = bufferLength_;
+
     const std::uint64_t savedLength = totalLength_;
     update(pad, padLength);
     std::uint8_t lengthBytes[8];
@@ -150,6 +159,10 @@ Sha256::Digest Sha256::digest()
 
     Digest out{};
     for (int i = 0; i < 8; ++i) putBigEndian(out.data() + i * 4, state_[i]);
+
+    std::memcpy(state_, savedState, sizeof(savedState));
+    std::memcpy(buffer_, savedBuffer, savedBufferLength);
+    bufferLength_ = savedBufferLength;
     return out;
 }
 

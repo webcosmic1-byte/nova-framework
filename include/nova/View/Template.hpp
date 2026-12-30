@@ -77,8 +77,12 @@ public:
     bool exists(const std::string& name) const;
 
     // ---- @csrf token ----
-    static void setCsrfToken(const std::string& token);
-    static std::string csrfToken();            // default: random UUID v4
+    // Token per-render hota hai: render data ka "_token", warna setCsrfToken()
+    // se diya gaya explicit token, warna us render ke liye naya random token.
+    // (Pehle ek process-wide shared token tha jo kabhi rotate nahi hota tha.)
+    static void setCsrfToken(const std::string& token);   // explicit per-request injection
+    static std::string csrfToken();            // explicit token, warna naya random UUID v4
+    static std::string lastCsrfToken();        // aakhri render me use hua token
 
     // ---- missing-key warning (dev mode) ----
     // Default OFF (koi behaviour change nahi). On karo to har wo $variable jo

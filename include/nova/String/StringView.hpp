@@ -25,7 +25,11 @@ private:
 public:
     StringView() = default;
     StringView(std::string_view v) : view(v) {}
-    explicit StringView(const std::string& s) : view(s) {}   // explicit: no temporary string
+    explicit StringView(const std::string& s) : view(s) {}   // lvalue only: view caller ke text ko dekhta hai
+    // temporary std::string se view banane par wo dangling ho jaata tha
+    // (StringView(std::string("abc")) / return StringView(std::string("abc"))).
+    // rvalue overload delete karke wo galti compile-time par hi rok di.
+    StringView(std::string&&) = delete;
     StringView(const char* s) : view(s ? s : "") {}
 
     std::string_view get() const { return view; }

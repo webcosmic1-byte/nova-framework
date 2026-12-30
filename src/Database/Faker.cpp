@@ -230,9 +230,13 @@ std::string Faker::dateTime(int daysBack)
     const long long span = daysBack > 0 ? daysBack : 0;
     const long long offset = span == 0 ? 0 : rng_.nextIntBelow(span + 1);
     const long long seconds = rng_.nextInt(0, 86399);
+    // seconds ko JODNA nahi, GHATANA hai — warna "aaj se piche" ki jagah
+    // future ka timestamp aa jaata (offset == 0 par to hamesha).
+    long long back = offset * 86400 + seconds;
+    const long long maxBack = span * 86400;
+    if (back > maxBack) back = maxBack;
     const std::time_t now = std::time(nullptr);
-    return formatTime(now - static_cast<std::time_t>(offset * 86400) + static_cast<std::time_t>(seconds),
-                      "%Y-%m-%d %H:%M:%S");
+    return formatTime(now - static_cast<std::time_t>(back), "%Y-%m-%d %H:%M:%S");
 }
 
 std::string Faker::uuid()

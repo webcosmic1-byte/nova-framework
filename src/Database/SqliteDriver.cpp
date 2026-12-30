@@ -194,7 +194,10 @@ void SqliteDriver::open(const std::string& path)
 void SqliteDriver::close()
 {
     if (db_ == nullptr) return;
-    sqlite3_close(db_);
+    // close_v2: agar koi statement abhi zinda hai to close defer ho jaata hai
+    // (handle chalta rehta hai). sqlite3_close() SQLITE_BUSY deta aur handle
+    // khula chhod deta tha -> leak + isOpen() jhooth bolta tha.
+    sqlite3_close_v2(db_);
     db_ = nullptr;
 }
 
@@ -257,11 +260,11 @@ void SqliteDriver::commit() { exec("COMMIT"); }
 
 void SqliteDriver::rollback() { exec("ROLLBACK"); }
 
-void SqliteDriver::savepoint(const std::string& name) { exec("SAVEPOINT " + name); }
+void SqliteDriver::savepoint(const std::string& name) { exec("SAVEPOINT " + validateSavepointName(name)); }
 
-void SqliteDriver::releaseSavepoint(const std::string& name) { exec("RELEASE SAVEPOINT " + name); }
+void SqliteDriver::releaseSavepoint(const std::string& name) { exec("RELEASE SAVEPOINT " + validateSavepointName(name)); }
 
-void SqliteDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEPOINT " + name); }
+void SqliteDriver::rollbackTo(const std::string& name) { exec("ROLLBACK TO SAVEPOINT " + validateSavepointName(name)); }
 
 // ---- DriverFactory ----
 
@@ -270,7 +273,7 @@ std::unique_ptr<Driver> DriverFactory::create(const std::string& name)
     if (name == "sqlite" || name == "sqlite3") return std::unique_ptr<Driver>(new SqliteDriver());
     if (name == "postgres" || name == "postgresql" || name == "pg")
         return std::unique_ptr<Driver>(new PostgresDriver());
-    if (name == "mysql") return std::unique_ptr<Driver>(new MySqlDriver());
+    if (name == "mysql" || name == "mariadb") return std::unique_ptr<Driver>(new MySqlDriver());
     throw DbError("database driver '" + name +
                   "' is not available (available: sqlite, postgres, mysql)");
 }
@@ -280,7 +283,7 @@ std::vector<std::string> DriverFactory::available() { return {"sqlite", "postgre
 bool DriverFactory::supports(const std::string& name)
 {
     return name == "sqlite" || name == "sqlite3" || name == "postgres" ||
-           name == "postgresql" || name == "pg" || name == "mysql";
+           name == "postgresql" || name == "pg" || name == "mysql" || name == "mariadb";
 }
 
 } // namespace nova

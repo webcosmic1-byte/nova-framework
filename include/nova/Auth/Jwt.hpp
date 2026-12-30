@@ -30,6 +30,9 @@ namespace nova {
 //      std::string error;
 //      if (!nova::Jwt::tryVerify(token, "secret", payload, &error)) { ... }
 //
+//  Secret khaali nahi ho sakta: sign/verify dono JwtError throw karte hain
+//  (khaali secret = koi bhi token bana sakta hai). Lamba random secret use karo.
+//
 //  Sirf HS256 (HMAC-SHA256) support hai. "alg":"none" ya koi aur alg wala
 //  token reject hota hai. exp / nbf check hota hai (leewaySeconds ke saath).
 // ============================================================

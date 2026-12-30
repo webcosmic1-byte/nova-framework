@@ -46,13 +46,36 @@ struct AssetData {
     std::uintmax_t size = 0;     // file ka size
     bool loaded = false;
     std::string error;
+    // kitne AssetHandle is data ko pakde hain (cache ka apna shared_ptr isme
+    // nahi ginta — pehle useCount() cache wala ref bhi jod deta tha)
+    std::size_t handleCount = 0;
 };
 
 template <typename T>
 class AssetHandle {
 public:
     AssetHandle() = default;
-    explicit AssetHandle(std::shared_ptr<AssetData<T>> data) : data_(std::move(data)) {}
+    explicit AssetHandle(std::shared_ptr<AssetData<T>> data) : data_(std::move(data)) { retain(); }
+    AssetHandle(const AssetHandle& other) : data_(other.data_) { retain(); }
+    AssetHandle(AssetHandle&& other) noexcept : data_(std::move(other.data_)) {}
+    AssetHandle& operator=(const AssetHandle& other)
+    {
+        if (this != &other) {
+            release();
+            data_ = other.data_;
+            retain();
+        }
+        return *this;
+    }
+    AssetHandle& operator=(AssetHandle&& other) noexcept
+    {
+        if (this != &other) {
+            release();
+            data_ = std::move(other.data_);
+        }
+        return *this;
+    }
+    ~AssetHandle() { release(); }
 
     bool valid() const { return data_ != nullptr && data_->loaded; }
     explicit operator bool() const { return valid(); }
@@ -67,14 +90,27 @@ public:
     const std::string& path() const;
     const std::string& error() const;
 
-    std::size_t useCount() const { return data_ ? data_.use_count() : 0; }
-    void reset() { data_.reset(); }
+    std::size_t useCount() const { return data_ ? data_->handleCount : 0; }
+    void reset()
+    {
+        release();
+        data_.reset();
+    }
     const std::shared_ptr<AssetData<T>>& data() const { return data_; }
 
     bool operator==(const AssetHandle& other) const { return data_ == other.data_; }
     bool operator!=(const AssetHandle& other) const { return data_ != other.data_; }
 
 private:
+    void retain()
+    {
+        if (data_ != nullptr) { ++data_->handleCount; }
+    }
+    void release()
+    {
+        if (data_ != nullptr && data_->handleCount > 0) { --data_->handleCount; }
+    }
+
     std::shared_ptr<AssetData<T>> data_;
 };
 

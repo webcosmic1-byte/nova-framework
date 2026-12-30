@@ -75,7 +75,11 @@ Dsn parseDsn(const std::string& dsn, const std::string& expectedScheme, int defa
     }
 
     // ---- /database ----
-    const std::size_t slash = rest.find('/');
+    // Authority (user:pass@host) ke andar wala '/' password ka hissa ho sakta
+    // hai, isliye path separator sirf last '@' ke BAAD dhoondo.
+    const std::size_t authorityAt = rest.rfind('@');
+    const std::size_t pathFrom = authorityAt == std::string::npos ? 0 : authorityAt + 1;
+    const std::size_t slash = rest.find('/', pathFrom);
     if (slash != std::string::npos) {
         out.database = dsnDecode(rest.substr(slash + 1));
         rest = rest.substr(0, slash);

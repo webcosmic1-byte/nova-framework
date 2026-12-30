@@ -214,6 +214,8 @@ public:
     Math& srand(unsigned int seed);
     Math& noise();
     Math& perlin(double x);
+    // (double t) wale overloads pure evaluators hain: stored value ignore
+    // karke t se result nikalte hain (chain ke liye inhe use na karein).
     Math& smooth(double t);
     Math& smootherstep(double e0, double e1);
     Math& easeIn(double t);
@@ -222,6 +224,16 @@ public:
     Math& bounce(double t);
     Math& elastic(double t);
     Math& back(double t);
+
+    // Parameterless forms: stored `value` par apply hote hain, isliye
+    // Math(x).clamp01().easeIn() jaisi fluent chain ka matlab banta hai.
+    Math& smooth();
+    Math& easeIn();
+    Math& easeOut();
+    Math& easeInOut();
+    Math& bounce();
+    Math& elastic();
+    Math& back();
     Math& clamp01();
     Math& saturate();
     Math& fract();

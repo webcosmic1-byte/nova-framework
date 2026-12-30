@@ -113,16 +113,30 @@ public:
     int emit(const Event& event)
     {
         const std::type_index type(typeid(Event));
-        fireAny(type);
+        // snapshot PEHLE: onAny handler ke andar add hua listener isi emit me
+        // nahi chalega (rule yahi hai). any handlers phir bhi typed listeners se
+        // pehle chalte hain.
         std::vector<Entry> snapshot = takeSnapshot(type);
         int called = 0;
-        for (Entry& entry : snapshot) {
-            // dispatch ke beech off() hua (once bhi) -> mat chalao
-            if (!isAlive(entry.id)) continue;
-            entry.fn(static_cast<const void*>(&event));
-            ++called;
-            // once listener ab list se hat gaya (use fir kabhi nahi chalega)
-            if (entry.once) off(entry.id);
+        std::size_t index = 0;
+        try {
+            fireAny(type);
+            for (; index < snapshot.size(); ++index) {
+                Entry& entry = snapshot[index];
+                // dispatch ke beech off() hua (once bhi) -> mat chalao
+                if (!isAlive(entry.id)) continue;
+                entry.fn(static_cast<const void*>(&event));
+                ++called;
+                // once listener ab list se hat gaya (use fir kabhi nahi chalega)
+                if (entry.once) off(entry.id);
+            }
+        } catch (...) {
+            // handler ne throw kiya: bache hue once entries ko bhi bucket se hatao,
+            // warna wo consumed=true ke saath hamesha ke liye pada reh jaate the
+            for (std::size_t k = index; k < snapshot.size(); ++k) {
+                if (snapshot[k].once) off(snapshot[k].id);
+            }
+            throw;
         }
         return called;
     }

@@ -38,6 +38,15 @@ std::vector<std::string> splitToken(const std::string& token)
     return parts;
 }
 
+// Khaali secret se sign/verify karna "JWT_SECRET set karna bhool gaye" wali
+// classic failure hai — koi bhi token mint kar sakta hai. Isliye reject.
+void checkSecret(const std::string& secret)
+{
+    if (secret.empty()) {
+        throw JwtError("nova::Jwt: secret khaali hai (JWT_SECRET set kiya?)");
+    }
+}
+
 std::string signatureOf(const std::string& input, const std::string& secret)
 {
     const std::vector<std::uint8_t> mac = Hmac::sha256(secret, input);
@@ -71,6 +80,7 @@ std::string Jwt::sign(const Json& payload, const std::string& secret, const Json
 {
     if (!payload.isObject()) throw JwtError("nova::Jwt: payload must be a JSON object");
     if (!header.isObject()) throw JwtError("nova::Jwt: header must be a JSON object");
+    checkSecret(secret);
 
     const std::string h = Base64Url::encode(header.dump());
     const std::string p = Base64Url::encode(payload.dump());
@@ -97,6 +107,7 @@ std::string Jwt::create(const Json& claims, const std::string& secret, int expir
 
 Json Jwt::verify(const std::string& token, const std::string& secret, int leewaySeconds)
 {
+    checkSecret(secret);
     const std::vector<std::string> parts = splitToken(token);
 
     const Json header = decodePart(parts[0], "header");

@@ -173,12 +173,14 @@ std::vector<Zip::Entry> Zip::readBytes(std::string_view bytes)
         if (method == 0) {
             content = raw;
         } else if (method == 8) {
-            content = format_detail::inflateRaw(raw);
+            // inflate ko declared size se cap karo (decompression bomb se bachao)
+            content = format_detail::inflateRaw(raw, static_cast<std::size_t>(uncompressedSize));
         } else {
             throw FormatError("Zip::readBytes: method support nahi hai: " + std::to_string(method));
         }
 
-        if (uncompressedSize != 0 && content.size() != uncompressedSize) {
+        // 0 ko "unknown" maan kar check skip karna galat tha (hostile archive 0 likh sakta hai)
+        if (content.size() != static_cast<std::size_t>(uncompressedSize)) {
             throw FormatError("Zip::readBytes: size match nahi kiya: " + name);
         }
 

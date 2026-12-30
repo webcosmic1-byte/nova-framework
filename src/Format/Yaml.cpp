@@ -140,7 +140,7 @@ private:
             std::string key;
             if (pos_ < text_.size() && text_[pos_] == '"') key = parseDoubleQuoted();
             else if (pos_ < text_.size() && text_[pos_] == '\'') key = parseSingleQuoted();
-            else key = readPlain();
+            else key = readPlain(true);
 
             skipSpaces();
             if (pos_ >= text_.size() || text_[pos_] != ':') throw FormatError("Yaml: flow map me ':' chahiye");
@@ -160,11 +160,13 @@ private:
         }
     }
 
-    std::string readPlain()
+    // stopAtColon: flow-map ka key padhte waqt hi ':' par rukna hai;
+    // value me ':' scalar ka hissa ho sakta hai ("[http://example.com]", "{t: 12:30}")
+    std::string readPlain(bool stopAtColon = false)
     {
         const std::size_t start = pos_;
         while (pos_ < text_.size() && text_[pos_] != ',' && text_[pos_] != ']' && text_[pos_] != '}' &&
-               text_[pos_] != ':') {
+               !(stopAtColon && text_[pos_] == ':')) {
             ++pos_;
         }
         return trim(text_.substr(start, pos_ - start));

@@ -231,7 +231,7 @@ NOVA_TEST_MAIN("nova::Dialect (sqlite / postgres / mysql SQL)")
         NOVA_CHECK(contains(create, "\"name\" VARCHAR(100)"));
         NOVA_CHECK(contains(create, "\"email\" VARCHAR(255) UNIQUE"));
         NOVA_CHECK(contains(create, "\"age\" INTEGER DEFAULT 18"));
-        NOVA_CHECK(contains(create, "\"active\" BOOLEAN DEFAULT 1"));
+        NOVA_CHECK(contains(create, "\"active\" BOOLEAN DEFAULT TRUE"));
         NOVA_CHECK(contains(create, "\"balance\" NUMERIC(10, 2) DEFAULT 0"));
         NOVA_CHECK(contains(create, "\"bio\" TEXT"));
         NOVA_CHECK(contains(create, "\"created_at\" TIMESTAMP"));

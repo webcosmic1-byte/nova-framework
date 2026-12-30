@@ -217,18 +217,63 @@ Request Request::parse(const std::string& raw)
         lineEnd = (nl > 0 && raw[nl - 1] == '\r') ? nl - 1 : nl;
         nextStart = nl + 1;
     }
-    const std::string requestLine = trimCopy(raw.substr(0, lineEnd == std::string::npos ? raw.size() : lineEnd));
+    const std::string rawLine = raw.substr(0, lineEnd == std::string::npos ? raw.size() : lineEnd);
+    // RFC 7230 §3.5: leading whitespace wali request line reject (front-end /
+    // back-end parsing discrepancy -> request smuggling). Pehle trimCopy leading
+    // SP/TAB hata deta tha aur " GET / HTTP/1.1" accept ho jata tha.
+    if (!rawLine.empty() && (rawLine[0] == ' ' || rawLine[0] == '\t')) {
+        throw HttpError("Http::Request: request line leading whitespace");
+    }
+    for (char ch : rawLine) {
+        const unsigned char uc = static_cast<unsigned char>(ch);
+        if (uc < 0x20 || uc == 0x7f) {
+            throw HttpError("Http::Request: control character in request line");
+        }
+    }
+    // sirf trailing whitespace hatao (leading nahi)
+    std::string requestLine = rawLine;
+    while (!requestLine.empty() &&
+           (requestLine.back() == ' ' || requestLine.back() == '\t' || requestLine.back() == '\r')) {
+        requestLine.pop_back();
+    }
 
-    std::istringstream line(requestLine);
+    // strict 3-field request line: method SP target SP HTTP-version
+    // (pehle istringstream >> extra tokens ignore karta tha: "GET / HTTP/1.1 junk")
     std::string method;
     std::string target;
     std::string protocol;
-    line >> method >> target >> protocol;
-    if (method.empty() || target.empty() || protocol.empty()) {
-        throw HttpError("Http::Request: bad request line \"" + requestLine + "\"");
+    {
+        const std::size_t sp1 = requestLine.find(' ');
+        const std::size_t sp2 = (sp1 == std::string::npos) ? std::string::npos
+                                                           : requestLine.find(' ', sp1 + 1);
+        if (sp1 == std::string::npos || sp2 == std::string::npos) {
+            throw HttpError("Http::Request: bad request line \"" + requestLine + "\"");
+        }
+        method = requestLine.substr(0, sp1);
+        target = requestLine.substr(sp1 + 1, sp2 - sp1 - 1);
+        protocol = requestLine.substr(sp2 + 1);
+        if (method.empty() || target.empty() || protocol.empty()) {
+            throw HttpError("Http::Request: bad request line \"" + requestLine + "\"");
+        }
+        if (protocol.find(' ') != std::string::npos || protocol.find('\t') != std::string::npos) {
+            throw HttpError("Http::Request: extra fields in request line \"" + requestLine + "\"");
+        }
     }
-    if (protocol.rfind("HTTP/", 0) != 0) {
-        throw HttpError("Http::Request: bad protocol \"" + protocol + "\"");
+    // HTTP-version = "HTTP/" DIGIT "." DIGIT (RFC 7230 §2.6). Pehle sirf prefix
+    // check hota tha -> HTTP/abc, HTTP/, HTTP/9.9 sab accept the.
+    {
+        bool okVersion = (protocol.size() == 8) && protocol.compare(0, 5, "HTTP/") == 0
+                      && protocol[5] >= '0' && protocol[5] <= '9' && protocol[6] == '.'
+                      && protocol[7] >= '0' && protocol[7] <= '9';
+        // sirf 1.0 / 1.1 support karte hain (RFC 7230 §2.6 -> 505/400);
+        // pehle "HTTP/9.9" bhi chup-chaap accept ho jata tha
+        if (okVersion) {
+            const std::string ver = protocol.substr(5);
+            if (ver != "1.0" && ver != "1.1") okVersion = false;
+        }
+        if (!okVersion) {
+            throw HttpError("Http::Request: bad protocol \"" + protocol + "\"");
+        }
     }
     r.method_ = method;
     r.protocol_ = protocol;
@@ -319,6 +364,8 @@ Request Request::parse(const std::string& raw)
         r.headers_.emplace_back(name, value);
     }
     // smuggling guard: alag-alag duplicate Content-Length, ya Transfer-Encoding
+    bool hasCl = false;
+    std::size_t declaredLength = 0;
     {
         std::string firstCl;
         bool sawCl = false;
@@ -334,10 +381,28 @@ Request Request::parse(const std::string& raw)
                 firstCl = h.second;
             }
         }
+        // body clamp ke liye valid Content-Length nikalo (digits only, overflow-safe)
+        if (sawCl) {
+            bool okDigits = !firstCl.empty();
+            std::size_t parsed = 0;
+            for (char c : firstCl) {
+                if (c < '0' || c > '9') { okDigits = false; break; }
+                if (parsed > (static_cast<std::size_t>(-1) - 9) / 10) { okDigits = false; break; }
+                parsed = parsed * 10 + static_cast<std::size_t>(c - '0');
+            }
+            if (okDigits) {
+                hasCl = true;
+                declaredLength = parsed;
+            }
+        }
     }
 
     if (bodyStartsNow && pos < raw.size()) {
-        r.body_ = raw.substr(pos);
+        // Content-Length ho to utne hi bytes body me lo — warna pipelined agla
+        // request bhi body me ghus jata tha
+        std::size_t take = raw.size() - pos;
+        if (hasCl && declaredLength < take) take = declaredLength;
+        r.body_ = raw.substr(pos, take);
     }
 
     r.parseQueryIntoMap();
@@ -369,7 +434,15 @@ void Request::parseQueryIntoMap()
 void Request::parseCookies()
 {
     cookies_.clear();
-    const std::string text = header("Cookie");
+    // RFC 6265 §5.4: ek se zyada Cookie header lines ko ";" se juda ek header
+    // maano (pehle header() sirf pehli line deta tha -> baaki cookies gayab)
+    std::string text;
+    for (const auto& h : headers_) {
+        if (equalsIgnoreCase(h.first, "Cookie")) {
+            if (!text.empty()) text += "; ";
+            text += h.second;
+        }
+    }
     if (text.empty()) return;
     std::size_t start = 0;
     while (start <= text.size()) {

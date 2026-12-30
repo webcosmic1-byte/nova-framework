@@ -133,7 +133,9 @@ std::string Uri::authority() const
 {
     std::string out;
     if (!userinfo.empty()) out += userinfo + "@";
-    out += host;
+    // IPv6 host ke brackets wapas lagao (parse me hata diye the -> "http://::1:8080" jaisa invalid URI banta tha)
+    if (host.find(':') != std::string::npos) out += "[" + host + "]";
+    else out += host;
     if (port >= 0) out += ":" + std::to_string(port);
     return out;
 }

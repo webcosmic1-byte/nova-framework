@@ -25,7 +25,13 @@ void QueryLog::add(const QueryLogEntry& entry)
 {
     if (!enabled_) return;
     entries_.push_back(entry);
-    if (callback_) callback_(entries_.back());
+    if (callback_) {
+        // Copy pass karo: callback ke andar koi query chali to add() dobara
+        // entries_.push_back() karega aur vector realloc ho jaayega —
+        // entries_.back() ka reference tab dangling hota.
+        const QueryLogEntry snapshot = entries_.back();
+        callback_(snapshot);
+    }
 }
 
 std::size_t QueryLog::errorCount() const

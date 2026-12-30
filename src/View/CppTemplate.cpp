@@ -15,6 +15,32 @@ namespace nova {
 
 namespace {
 
+// C++ identifier: [A-Za-z_][A-Za-z0-9_]*
+bool isValidIdentifier(const std::string& text)
+{
+    if (text.empty()) return false;
+    if (!(std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_')) return false;
+    for (char c : text) {
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_')) return false;
+    }
+    return true;
+}
+
+// "a" ya "a::b::c" (har hissa identifier)
+bool isValidQualifiedName(const std::string& text)
+{
+    if (text.empty()) return true;      // khali = koi namespace nahi
+    std::size_t start = 0;
+    for (;;) {
+        const std::size_t sep = text.find("::", start);
+        const std::string part = text.substr(start, sep == std::string::npos ? std::string::npos : sep - start);
+        if (!isValidIdentifier(part)) return false;
+        if (sep == std::string::npos) return true;
+        start = sep + 2;
+    }
+}
+
+
 std::string trimCopy(const std::string& text)
 {
     std::size_t b = 0;
@@ -189,6 +215,14 @@ bool scanParts(const std::string& source, std::vector<Part>& parts, std::string*
             i = end + 2;
             continue;
         }
+        // '@@' -> literal '@' (Template.cpp jaisa hi) — warna a@@b.com ya
+        // literal "@if" CppTemplate me compile hi nahi hota tha
+        if (source[i] == '@' && i + 1 < source.size() && source[i + 1] == '@') {
+            if (text.empty()) textLine = lineOf(source, i);
+            text += '@';
+            i += 2;
+            continue;
+        }
         if (source[i] == '@' && i + 1 < source.size() &&
             std::isalpha(static_cast<unsigned char>(source[i + 1]))) {
             std::size_t j = i + 1;
@@ -341,6 +375,15 @@ std::string CppTemplate::compileToCpp(const std::string& source, const CppTempla
     }
 
     const std::string functionName = options.functionName.empty() ? "render" : options.functionName;
+    // ye naam generated C++ me seedha jate hain -> identifier hona zaroori hai
+    // (warna caller ';' ya '}' bhej kar code inject kar sakta hai)
+    if (!isValidIdentifier(functionName)) {
+        throw TemplateError("CppTemplate: functionName valid C++ identifier nahi hai: \"" + functionName + "\"");
+    }
+    if (!isValidQualifiedName(options.namespaceName)) {
+        throw TemplateError("CppTemplate: namespaceName valid C++ namespace nahi hai: \"" +
+                            options.namespaceName + "\"");
+    }
 
     // #line ke liye naam: template file (error us line par dikhe) aur generated file
     // (tail wapas generated file ke naam par).

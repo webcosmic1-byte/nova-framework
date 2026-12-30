@@ -180,8 +180,12 @@ void encodeValue(std::string& out, const Json& value)
     }
 }
 
-Json decodeValue(std::string_view data, std::size_t& pos)
+// nesting ki depth limit (Xml.cpp kMaxDepth jaisa hi hardening)
+constexpr int kMaxDepth = 256;
+
+Json decodeValue(std::string_view data, std::size_t& pos, int depth)
 {
+    if (depth > kMaxDepth) throw FormatError("MessagePack: nesting bahut gehri hai");
     if (pos >= data.size()) throw FormatError("MessagePack: data adhura");
     const auto byte = static_cast<std::uint8_t>(data[pos++]);
 
@@ -197,15 +201,16 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     if ((byte & 0xF0) == 0x90) {                                          // fixarray
         const std::size_t n = byte & 0x0Fu;
         Json array = Json::array();
-        for (std::size_t i = 0; i < n; ++i) array.pushBack(decodeValue(data, pos));
+        for (std::size_t i = 0; i < n; ++i) array.pushBack(decodeValue(data, pos, depth + 1));
         return array;
     }
     if ((byte & 0xF0) == 0x80) {                                          // fixmap
         const std::size_t n = byte & 0x0Fu;
         Json object = Json::object();
         for (std::size_t i = 0; i < n; ++i) {
-            const Json key = decodeValue(data, pos);
-            object[key.asString()] = decodeValue(data, pos);
+            const Json key = decodeValue(data, pos, depth + 1);
+            if (!key.isString()) throw FormatError("MessagePack: map key string honi chahiye");
+            object[key.asString()] = decodeValue(data, pos, depth + 1);
         }
         return object;
     }
@@ -217,7 +222,12 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     case 0xCC: return Json(static_cast<long long>(readBig(data, pos, 1)));
     case 0xCD: return Json(static_cast<long long>(readBig(data, pos, 2)));
     case 0xCE: return Json(static_cast<long long>(readBig(data, pos, 4)));
-    case 0xCF: return Json(static_cast<long long>(readBig(data, pos, 8)));
+    case 0xCF: {
+        const std::uint64_t v = readBig(data, pos, 8);
+        // INT64_MAX se bada uint64 unsigned hi rakho (warna -ve ban jata tha)
+        if (v > 0x7FFFFFFFFFFFFFFFULL) return Json(v);
+        return Json(static_cast<long long>(v));
+    }
     case 0xD0: return Json(static_cast<long long>(static_cast<std::int8_t>(readBig(data, pos, 1))));
     case 0xD1: return Json(static_cast<long long>(static_cast<std::int16_t>(readBig(data, pos, 2))));
     case 0xD2: return Json(static_cast<long long>(static_cast<std::int32_t>(readBig(data, pos, 4))));
@@ -271,7 +281,7 @@ Json decodeValue(std::string_view data, std::size_t& pos)
         const int sizeBytes = (byte == 0xDC) ? 2 : 4;
         const std::size_t n = static_cast<std::size_t>(readBig(data, pos, sizeBytes));
         Json array = Json::array();
-        for (std::size_t i = 0; i < n; ++i) array.pushBack(decodeValue(data, pos));
+        for (std::size_t i = 0; i < n; ++i) array.pushBack(decodeValue(data, pos, depth + 1));
         return array;
     }
     case 0xDE:
@@ -280,8 +290,9 @@ Json decodeValue(std::string_view data, std::size_t& pos)
         const std::size_t n = static_cast<std::size_t>(readBig(data, pos, sizeBytes));
         Json object = Json::object();
         for (std::size_t i = 0; i < n; ++i) {
-            const Json key = decodeValue(data, pos);
-            object[key.asString()] = decodeValue(data, pos);
+            const Json key = decodeValue(data, pos, depth + 1);
+            if (!key.isString()) throw FormatError("MessagePack: map key string honi chahiye");
+            object[key.asString()] = decodeValue(data, pos, depth + 1);
         }
         return object;
     }
@@ -302,7 +313,7 @@ std::string MessagePack::encode(const Json& value)
 Json MessagePack::decode(std::string_view bytes)
 {
     std::size_t pos = 0;
-    Json value = decodeValue(bytes, pos);
+    Json value = decodeValue(bytes, pos, 0);
     if (pos != bytes.size()) throw FormatError("MessagePack: aakhir me faltu bytes");
     return value;
 }

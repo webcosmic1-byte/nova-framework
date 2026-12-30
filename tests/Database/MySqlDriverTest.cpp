@@ -171,7 +171,8 @@ NOVA_TEST_MAIN("nova::MySqlDriver (protocol + DSN, no server)")
     // ---- 6. literal escaping + `?` binding ----
     {
         NOVA_CHECK_STR_EQ(nova::mysql::escapeString("Ram"), "Ram");
-        NOVA_CHECK_STR_EQ(nova::mysql::escapeString("O'Brien"), "O\\'Brien");
+        // quote ab `''` se escape hota hai (NO_BACKSLASH_ESCAPES me bhi safe)
+        NOVA_CHECK_STR_EQ(nova::mysql::escapeString("O'Brien"), "O''Brien");
         NOVA_CHECK_STR_EQ(nova::mysql::escapeString("a\\b"), "a\\\\b");
         NOVA_CHECK_STR_EQ(nova::mysql::escapeString(std::string("a\0b", 3)), "a\\0b");
         NOVA_CHECK_STR_EQ(nova::mysql::escapeString("line\nnext"), "line\\nnext");
@@ -189,7 +190,7 @@ NOVA_TEST_MAIN("nova::MySqlDriver (protocol + DSN, no server)")
                                                  nova::Value()};
         NOVA_CHECK_STR_EQ(
             nova::mysql::bindParams("INSERT INTO users (name, age, note) VALUES (?, ?, ?)", params),
-            "INSERT INTO users (name, age, note) VALUES ('O\\'Brien', 30, NULL)");
+            "INSERT INTO users (name, age, note) VALUES ('O''Brien', 30, NULL)");
         NOVA_CHECK_EQ(nova::mysql::placeholderCount("SELECT * FROM t WHERE a = ? AND b = ?"),
                       static_cast<std::size_t>(2));
         // literal ke andar ka ? placeholder nahi hai
@@ -301,7 +302,10 @@ NOVA_TEST_MAIN("nova::MySqlDriver (protocol + DSN, no server)")
         NOVA_CHECK_EQ(static_cast<unsigned char>(packet[3]), static_cast<unsigned char>(0));
         // max packet 16 MB, charset 45, 23 filler bytes
         NOVA_CHECK_EQ(static_cast<unsigned char>(packet[4]), static_cast<unsigned char>(0));
-        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[6]), static_cast<unsigned char>(1));
+        // 16 MB = 0x01000000 little-endian -> 00 00 00 01
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[5]), static_cast<unsigned char>(0));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[6]), static_cast<unsigned char>(0));
+        NOVA_CHECK_EQ(static_cast<unsigned char>(packet[7]), static_cast<unsigned char>(1));
         NOVA_CHECK_EQ(static_cast<unsigned char>(packet[8]), static_cast<unsigned char>(45));
         NOVA_CHECK_STR_EQ(packet.substr(9), std::string(23, '\0'));
 

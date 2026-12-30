@@ -133,8 +133,12 @@ void encodeDocument(std::string& out, const Json& value)
     out += '\0';
 }
 
-Json decodeDocument(std::string_view data, std::size_t& pos)
+// nesting ki depth limit (Xml.cpp kMaxDepth jaisa hi hardening)
+constexpr int kMaxDepth = 256;
+
+Json decodeDocument(std::string_view data, std::size_t& pos, int depth)
 {
+    if (depth > kMaxDepth) throw FormatError("Bson: nesting bahut gehri hai");
     if (pos + 4 > data.size()) throw FormatError("Bson: document adhura");
     const std::int32_t size = getInt32(data, pos);
     if (size < 5) throw FormatError("Bson: galat document size");
@@ -170,10 +174,10 @@ Json decodeDocument(std::string_view data, std::size_t& pos)
             break;
         }
         case 0x03:
-            object[key] = decodeDocument(data, pos);
+            object[key] = decodeDocument(data, pos, depth + 1);
             break;
         case 0x04: {
-            const Json doc = decodeDocument(data, pos);
+            const Json doc = decodeDocument(data, pos, depth + 1);
             Json array = Json::array();
             // BSON array = document jiske keys "0","1",...,"10","11" hain.
             // Json object std::map (lexicographic) hai -> keys() se 10,11,2.. order aata tha.
@@ -239,7 +243,7 @@ std::string Bson::encode(const Json& document)
 Json Bson::decode(std::string_view bytes)
 {
     std::size_t pos = 0;
-    return decodeDocument(bytes, pos);
+    return decodeDocument(bytes, pos, 0);
 }
 
 } // namespace nova

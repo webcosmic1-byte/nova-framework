@@ -30,6 +30,11 @@ public:
     std::vector<std::string> keys() override;
     std::string name() const override { return "memory"; }
 
+    // atomic: poora read-modify-write mutex_ ke andar
+    bool storeIfAbsent(const std::string& key, const Json& value, std::int64_t expiresAt) override;
+    bool incrementIfBelow(const std::string& key, long long limit, int decaySeconds,
+                          long long& newValue) override;
+
     std::size_t size() const;
 
 private:

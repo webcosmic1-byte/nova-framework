@@ -64,7 +64,21 @@ bool clipSegment(float& x0, float& y0, float& x1, float& y1, float xmin, float y
 // phir kinare wala pixel chhoot jaata tha (Windows par 15 pixel nikle, 16 nahi).
 int roundToInt(float value)
 {
+    // cast se pehle clamp: bahut bade / NaN float ka int cast UB hota hai
+    if (!(value == value)) { return 0; }
+    if (value < -kCoordLimit) { value = -kCoordLimit; }
+    if (value > kCoordLimit) { value = kCoordLimit; }
     return static_cast<int>(std::floor(static_cast<double>(value) + 0.5));
+}
+
+// floor/ceil wale float -> int: pehle ±kCoordLimit par clamp (project() bhi
+// yahi karta hai, warna bada world coord seedha cast karne par UB ho jaata hai)
+int clampToInt(float value)
+{
+    if (!(value == value)) { return 0; }
+    if (value < -kCoordLimit) { value = -kCoordLimit; }
+    if (value > kCoordLimit) { value = kCoordLimit; }
+    return static_cast<int>(value);
 }
 
 } // namespace
@@ -383,15 +397,18 @@ void Renderer::rasterize(const Vec2& a, const Vec2& b, const Vec2& c, Rgba color
     const float minYf = std::min(v0.y, std::min(v1.y, v2.y));
     const float maxYf = std::max(v0.y, std::max(v1.y, v2.y));
 
-    const int x0 = std::max(clip.x, static_cast<int>(std::floor(minXf)) - 1);
-    const int y0 = std::max(clip.y, static_cast<int>(std::floor(minYf)) - 1);
-    const int x1 = std::min(clip.right() - 1, static_cast<int>(std::ceil(maxXf)) + 1);
-    const int y1 = std::min(clip.bottom() - 1, static_cast<int>(std::ceil(maxYf)) + 1);
+    const int x0 = std::max(clip.x, clampToInt(std::floor(minXf)) - 1);
+    const int y0 = std::max(clip.y, clampToInt(std::floor(minYf)) - 1);
+    const int x1 = std::min(clip.right() - 1, clampToInt(std::ceil(maxXf)) + 1);
+    const int y1 = std::min(clip.bottom() - 1, clampToInt(std::ceil(maxYf)) + 1);
 
     for (int py = y0; py <= y1; ++py) {
         for (int px = x0; px <= x1; ++px) {
-            const float fx = static_cast<float>(px) + 0.5f;
-            const float fy = static_cast<float>(py) + 0.5f;
+            // sample pixel ke coordinate (px, py) par — wahi convention jo
+            // fillCircle/fillRect/drawLine use karte hain (pehle +0.5 tha,
+            // isliye triangles aadha pixel shift ho jaate the)
+            const float fx = static_cast<float>(px);
+            const float fy = static_cast<float>(py);
 
             const float w0 = edge(v1, v2, fx, fy);
             if (w0 < 0.0f) { continue; }
@@ -447,6 +464,27 @@ void Renderer::drawLine(float x0, float y0, float x1, float y1, Rgba color)
 void Renderer::fillRect(float x, float y, float w, float h, Rgba color)
 {
     if (w <= 0.0f || h <= 0.0f) { return; }
+    if (target_ == nullptr) { return; }
+
+    // camera ghoom raha hai to rect ek tircha quad banta hai — chaaron corners
+    // transform karke do triangles se bharo (pehle sirf 2 corners transform hote
+    // the aur axis-aligned box galat size ka ban jaata tha)
+    if (cameraActive_ && camera2D_.rotation != 0.0f) {
+        const float cornerX[4] = {x, x + w, x + w, x};
+        const float cornerY[4] = {y, y, y + h, y + h};
+        Vec2 quad[4];
+        for (int i = 0; i < 4; ++i) {
+            float qx = cornerX[i];
+            float qy = cornerY[i];
+            if (!resolve2D(qx, qy)) { return; }
+            quad[i] = Vec2(qx, qy);
+        }
+        ++stats_.drawCalls;
+        rasterize(quad[0], quad[1], quad[2], color, nullptr);
+        rasterize(quad[0], quad[2], quad[3], color, nullptr);
+        return;
+    }
+
     float ax = x;
     float ay = y;
     float bx = x + w;
@@ -494,10 +532,10 @@ void Renderer::fillCircle(float cx, float cy, float radius, Rgba color)
     const SpriteRect clip = activeClip();
     if (clip.empty()) { return; }
 
-    const int x0 = std::max(clip.x, static_cast<int>(std::floor(wx - r)));
-    const int x1 = std::min(clip.right() - 1, static_cast<int>(std::ceil(wx + r)));
-    const int y0 = std::max(clip.y, static_cast<int>(std::floor(wy - r)));
-    const int y1 = std::min(clip.bottom() - 1, static_cast<int>(std::ceil(wy + r)));
+    const int x0 = std::max(clip.x, clampToInt(std::floor(wx - r)));
+    const int x1 = std::min(clip.right() - 1, clampToInt(std::ceil(wx + r)));
+    const int y0 = std::max(clip.y, clampToInt(std::floor(wy - r)));
+    const int y1 = std::min(clip.bottom() - 1, clampToInt(std::ceil(wy + r)));
 
     const float r2 = r * r;
     for (int py = y0; py <= y1; ++py) {
@@ -520,7 +558,10 @@ void Renderer::drawCircle(float cx, float cy, float radius, Rgba color)
     const float r = cameraActive_ ? radius * camera2D_.zoom : radius;
     if (r <= 0.0f) { return; }
 
-    const int steps = std::max(16, static_cast<int>(std::ceil(static_cast<double>(r) * 8.0)));
+    // bada radius -> steps int me overflow / laakhon iteration se bachao
+    int steps = clampToInt(static_cast<float>(std::ceil(static_cast<double>(r) * 8.0)));
+    if (steps < 16) { steps = 16; }
+    if (steps > 4096) { steps = 4096; }
     for (int i = 0; i < steps; ++i) {
         const float angle = 6.28318530718f * static_cast<float>(i) / static_cast<float>(steps);
         const int px = roundToInt(wx + r * std::cos(angle));
@@ -606,6 +647,47 @@ int Renderer::drawText(const BitmapFont& font, const std::string& text, float x,
     if (!resolve2D(px, py)) { return 0; }
     const int ix = roundToInt(px);
     const int iy = roundToInt(py);
+
+    // camera zoom = text bhi world element jaisa bada/chhota hota hai
+    // (drawSprite jaisa hi). 1x par seedha path — koi extra allocation nahi.
+    const float zoom = cameraActive_ ? camera2D_.zoom : 1.0f;
+    if (zoom > 0.0f && std::fabs(zoom - 1.0f) > 1e-4f) {
+        const BitmapFont::TextSize size = font.measureText(text);
+        if (size.width <= 0 || size.height <= 0) { return 0; }
+        Canvas temp(size.width, size.height, kTransparent);
+        const int lines = font.drawText(temp, text, 0, 0, color, BitmapFont::Align::Left);
+        if (lines <= 0) { return 0; }
+
+        Sprite glyphs = Sprite::fromImage(temp.toImage());
+        glyphs.setScale(zoom);
+        int dx = ix;
+        if (align == BitmapFont::Align::Center) {
+            dx = ix - static_cast<int>(std::lround(static_cast<double>(size.width) * zoom * 0.5));
+        } else if (align == BitmapFont::Align::Right) {
+            dx = ix - static_cast<int>(std::lround(static_cast<double>(size.width) * zoom));
+        }
+
+        if (!clipActive_) {
+            const bool drew = target_->blitSprite(glyphs, dx, iy);
+            if (drew) { ++stats_.pixels; }
+            return drew ? lines : 0;
+        }
+
+        const SpriteRect clip = activeClip();
+        if (clip.empty()) { return 0; }
+        ensureScratch(clip.w, clip.h);
+        scratch_.clear(kTransparent);
+        if (!scratch_.blit(glyphs, dx - clip.x, iy - clip.y)) { return 0; }
+        for (int sy = 0; sy < clip.h; ++sy) {
+            for (int sx = 0; sx < clip.w; ++sx) {
+                const Rgba p = scratch_.pixel(sx, sy);
+                if (p.a == 0) { continue; }
+                target_->putPixel(clip.x + sx, clip.y + sy, p);
+                ++stats_.pixels;
+            }
+        }
+        return lines;
+    }
 
     if (!clipActive_) {
         return target_->drawText(font, text, ix, iy, color, align);

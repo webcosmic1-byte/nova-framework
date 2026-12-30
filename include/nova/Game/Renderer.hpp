@@ -139,6 +139,12 @@ struct RenderStats {
 //  Camera2D lagane par jo coordinates doge wo WORLD coordinates hain
 //  (camera.worldToScreen se convert hote hain).
 //
+//  Camera2D::rotation vector primitives par lagta hai: drawLine/drawCircle/
+//  fillCircle/drawTriangle aur fillRect (chaaron corners ghum kar quad banta
+//  hai). drawSprite()/drawText() sirf anchor point ko transform karte hain —
+//  zoom to lagta hai, par sprite/glyph axis-aligned hi rehte hain (rotate
+//  nahi hote). Ye jaan-boojh kar rakha limitation hai.
+//
 //  3D: begin3D(camera) ke baad drawTriangle3D() view-projection se
 //  project karta hai, camera ke peeche (w <= 0) wale triangles chhod
 //  deta hai, aur depth buffer (z-buffer) se test karke flat colour

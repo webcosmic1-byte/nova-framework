@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -76,7 +77,8 @@ public:
     void clear();
 
     // ---- names (optional) ----
-    const std::string& name(Entity entity) const;
+    // value return hota hai: slots_ grow karne par reference dangle ho jaata tha
+    std::string name(Entity entity) const;
     void setName(Entity entity, const std::string& name);
     Entity find(const std::string& name) const;
 
@@ -179,7 +181,8 @@ private:
     Entity entityFromId(EntityId id) const;
     void requireAlive(Entity entity, const char* where) const;
 
-    std::vector<Slot> slots_;
+    // deque: create() ke baad bhi slot ke references/pointers stable rehte hain
+    std::deque<Slot> slots_;
     std::vector<EntityId> freeIds_;
     std::unordered_map<std::type_index, std::unique_ptr<StoreBase>> stores_;
 

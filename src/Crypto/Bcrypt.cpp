@@ -277,6 +277,7 @@ std::string bcryptRaw(const std::string& password, const std::uint8_t salt[kSalt
 
 struct ParsedHash {
     int cost = -1;
+    char version = 'b';   // 'b' / 'y' (same) ya legacy 'a'
     std::uint8_t salt[kSaltBytes] = {0};
     std::string hash;     // 31-char base64 part
 };
@@ -286,13 +287,17 @@ bool parseHash(std::string_view text, ParsedHash& out)
     // "$2b$10$<22 salt chars><31 hash chars>"  -> total 60 chars
     if (text.size() != 60) return false;
     if (text[0] != '$' || text[1] != '2' || text[3] != '$' || text[6] != '$') return false;
-    if (text[2] != 'b' && text[2] != 'a' && text[2] != 'y') return false;
+    // $2b$ aur $2y$ (identical) supported. Legacy $2a$ bhi padha jata hai, par
+    // usme purane implementations ka sign-extension bug high-bit (non-ASCII)
+    // passwords par $2b$ se alag hash deta hai — verify() us case ko reject
+    // karta hai (neeche), taaki galat "false" chupchaap na aaye.
+    if (text[2] != 'b' && text[2] != 'y' && text[2] != 'a') return false;
 
     if (text[4] < '0' || text[4] > '9' || text[5] < '0' || text[5] > '9') return false;
     const int cost = (text[4] - '0') * 10 + (text[5] - '0');
-    // Bcrypt::hash() cost 4..31 tak banata hai, isliye parser ko bhi wahi range
-    // manni chahiye — pehle cap 20 tha, to cost 21-31 wala hash kabhi verify hi
-    // nahi hota tha (isHash/costOf bhi fail). Upar maxCost hi asli DoS bound hai.
+    // parseHash ko poori 4..31 range manni chahiye (isHash/costOf 31 tak
+    // pehchante hain), par *compute* karne ki bound alag hai — verify()
+    // maxVerifyCost se upar wala hash kabhi nahi chalata.
     if (cost < Bcrypt::minCost || cost > Bcrypt::maxCost) return false;
 
     std::vector<std::uint8_t> saltBytes;
@@ -304,6 +309,7 @@ bool parseHash(std::string_view text, ParsedHash& out)
     }
 
     out.cost = cost;
+    out.version = text[2];
     std::memcpy(out.salt, saltBytes.data(), kSaltBytes);
     out.hash = std::string(text.substr(29, 31));
     return true;
@@ -353,6 +359,18 @@ bool Bcrypt::verify(std::string_view password, std::string_view hashText)
 {
     ParsedHash parsed;
     if (!parseHash(hashText, parsed)) return false;
+    // DoS bound: attacker-controlled cost (storage / import / API se) par
+    // 2^cost rounds chalane se pehle hi reject
+    if (parsed.cost > maxVerifyCost) return false;
+    // legacy $2a$: ASCII password par $2a$ == $2b$, par high-bit byte wale
+    // password ka hash purane buggy sign-extension ke saath bana tha -> wo
+    // $2b$ computation se match nahi karega. Aise case ko explicitly reject
+    // karo (caller "unsupported / needs rehash" samajh sake).
+    if (parsed.version == 'a') {
+        for (char ch : password) {
+            if (static_cast<unsigned char>(ch) >= 0x80) return false;
+        }
+    }
 
     const std::string raw = bcryptRaw(std::string(password), parsed.salt, parsed.cost);
     const std::string encoded =

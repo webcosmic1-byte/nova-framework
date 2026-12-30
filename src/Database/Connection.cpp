@@ -157,15 +157,8 @@ void Connection::rollback()
 
 std::string Connection::checkSavepointName(const std::string& name)
 {
-    bool ok = !name.empty() && name.size() <= 64;
-    for (std::size_t i = 0; ok && i < name.size(); ++i) {
-        unsigned char ch = static_cast<unsigned char>(name[i]);
-        bool letter = std::isalpha(ch) != 0 || ch == '_';
-        bool digit = std::isdigit(ch) != 0;
-        ok = (i == 0) ? letter : (letter || digit);
-    }
-    if (!ok) throw DbError("savepoint name is not a valid identifier: '" + name + "'");
-    return name;
+    // Ek hi check driver layer bhi use karti hai (validateSavepointName).
+    return validateSavepointName(name);
 }
 
 void Connection::savepoint(const std::string& name)

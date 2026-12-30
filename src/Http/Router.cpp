@@ -433,10 +433,16 @@ std::string Router::url(const std::string& routeName,
                 return "";                        // required param nahi mila
             }
             if (it->second.empty() && (kind == '?' || kind == '*')) continue;
-            out += "/";
             if (kind == '*') {
-                // slash wala path: har segment ko alag encode karo
+                // slash wala path: har segment ko alag encode karo.
+                // value ke shuru ka '/' hata do — warna pehla segment khali
+                // banta tha aur url() "//a/b" deta tha.
                 std::string value = it->second;
+                std::size_t lead = 0;
+                while (lead < value.size() && value[lead] == '/') ++lead;
+                value.erase(0, lead);
+                if (value.empty()) continue;
+                out += "/";
                 std::size_t start = 0;
                 while (start <= value.size()) {
                     const std::size_t slash = value.find('/', start);
@@ -449,6 +455,7 @@ std::string Router::url(const std::string& routeName,
                     start = slash + 1;
                 }
             } else {
+                out += "/";
                 out += Http::Request::urlEncode(it->second);
             }
         } else {

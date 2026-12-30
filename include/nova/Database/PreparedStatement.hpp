@@ -72,6 +72,8 @@ public:
 
 private:
     void logRun(double ms, long long rows, bool ok, const std::string& error, const std::vector<Value>& params);
+    // parameter wale statement ko bina binding ke chalane se rokta hai
+    void requireBindings() const;
 
     std::unique_ptr<Statement> statement_;
     std::string sql_;

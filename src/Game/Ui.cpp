@@ -301,12 +301,18 @@ bool UiContext::slider(const std::string& idName, const UiRect& rect, float& val
     const bool over = mouseInside(rect);
     if (over) hotId_ = id;
 
+    // value ko shuru me hi range me laao; bahar se aayi value bhi change maani jaye
+    // (pehle changed clamp se pehle nikalta tha, isliye caller ko pata hi nahi chalta tha)
+    const float incoming = value;
+    if (value < minValue) { value = minValue; }
+    if (value > maxValue) { value = maxValue; }
+    bool changed = (value != incoming);
+
     if (over && input_->mouseButtonPressed(MouseButton::Left)) {
         activeId_ = id;
         focusId_ = id;
     }
 
-    bool changed = false;
     const bool held = (activeId_ == id);
     if (held && input_->mouseButtonDown(MouseButton::Left)) {
         // mouse ka x -> 0..1 -> minValue..maxValue (click karte hi wahan jump)
@@ -319,9 +325,9 @@ bool UiContext::slider(const std::string& idName, const UiRect& rect, float& val
     }
     if (held && !input_->mouseButtonDown(MouseButton::Left)) activeId_ = kNoUiId;
 
-    // value ko hamesha range me rakho (bahar se aayi galat value bhi)
-    if (value < minValue) value = minValue;
-    if (value > maxValue) value = maxValue;
+    // value ko hamesha range me rakho (drag ke baad bhi)
+    if (value < minValue) { value = minValue; }
+    if (value > maxValue) { value = maxValue; }
     const float ratio = clamp01((value - minValue) / (maxValue - minValue));
 
     // ---- draw ----
@@ -362,11 +368,15 @@ bool UiContext::textField(const std::string& idName, const UiRect& rect, std::st
         for (char c : input_->text()) {
             const unsigned char uc = static_cast<unsigned char>(c);
             if (c == '\b') {
-                if (!text.empty()) {
+                // backspace do jagah se aata hai (text stream + key state) — jab
+                // key already pressed hai to text stream wala chhod do, warna
+                // ek press par do akshar delete ho jaate the
+                if (!input_->keyPressed(Key::Backspace) && !text.empty()) {
                     text.pop_back();
                     changed = true;
                 }
-            } else if (uc >= 32 && uc < 127) {
+            } else if (uc >= 32 && uc != 127) {
+                // control characters chhod kar sab kuch (UTF-8 / Devanagari bhi)
                 text.push_back(c);
                 changed = true;
             }

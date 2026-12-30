@@ -164,6 +164,14 @@ void fixedTrees(Huffman& lit, Huffman& dist)
     dist = Huffman::build(distLengths);
 }
 
+// repeat code hlit+hdist se aage nikal sakta tha (RFC 1951 me ye galat hai)
+void checkRepeat(const std::vector<int>& lengths, int repeat, int total)
+{
+    if (static_cast<int>(lengths.size()) + repeat > total) {
+        throw FormatError("Deflate: code length repeat hlit+hdist se aage ja raha hai");
+    }
+}
+
 void dynamicTrees(BitReader& r, Huffman& lit, Huffman& dist)
 {
     const int hlit = static_cast<int>(r.bits(5)) + 257;
@@ -186,13 +194,16 @@ void dynamicTrees(BitReader& r, Huffman& lit, Huffman& dist)
         } else if (sym == 16) {
             if (lengths.empty()) throw FormatError("Deflate: repeat ke liye koi length nahi");
             const int repeat = 3 + static_cast<int>(r.bits(2));
+            checkRepeat(lengths, repeat, hlit + hdist);
             const int previous = lengths.back();
             for (int i = 0; i < repeat; ++i) lengths.push_back(previous);
         } else if (sym == 17) {
             const int repeat = 3 + static_cast<int>(r.bits(3));
+            checkRepeat(lengths, repeat, hlit + hdist);
             for (int i = 0; i < repeat; ++i) lengths.push_back(0);
         } else if (sym == 18) {
             const int repeat = 11 + static_cast<int>(r.bits(7));
+            checkRepeat(lengths, repeat, hlit + hdist);
             for (int i = 0; i < repeat; ++i) lengths.push_back(0);
         } else {
             throw FormatError("Deflate: galat code length symbol");
@@ -206,9 +217,10 @@ void dynamicTrees(BitReader& r, Huffman& lit, Huffman& dist)
     dist = Huffman::build(distLengths);
 }
 
-void decodeBlock(BitReader& r, const Huffman& lit, const Huffman& dist, std::string& out)
+void decodeBlock(BitReader& r, const Huffman& lit, const Huffman& dist, std::string& out, std::size_t maxOutput)
 {
     for (;;) {
+        if (out.size() > maxOutput) throw FormatError("Deflate: output size limit se zyada (bomb?)");
         const int sym = lit.decode(r);
         if (sym < 256) {
             out += static_cast<char>(sym);
@@ -339,7 +351,7 @@ std::string deflateFixed(const std::string& data)
 
 std::string deflateRaw(const std::string& data) { return deflateFixed(data); }
 
-std::string inflateRaw(const std::string& data)
+std::string inflateRaw(const std::string& data, std::size_t maxOutput)
 {
     BitReader r(data);
     std::string out;
@@ -358,17 +370,20 @@ std::string inflateRaw(const std::string& data)
             const std::uint16_t nlenHi = static_cast<std::uint16_t>(r.byte());
             const std::uint16_t nlen = static_cast<std::uint16_t>(nlenLo | (nlenHi << 8));
             if (static_cast<std::uint16_t>(len ^ 0xFFFF) != nlen) throw FormatError("Deflate: stored block galat");
+            if (out.size() + static_cast<std::size_t>(len) > maxOutput) {
+                throw FormatError("Deflate: output size limit se zyada (bomb?)");
+            }
             for (int i = 0; i < len; ++i) out += static_cast<char>(r.byte());
         } else if (type == 1) {
             Huffman lit;
             Huffman dist;
             fixedTrees(lit, dist);
-            decodeBlock(r, lit, dist, out);
+            decodeBlock(r, lit, dist, out, maxOutput);
         } else if (type == 2) {
             Huffman lit;
             Huffman dist;
             dynamicTrees(r, lit, dist);
-            decodeBlock(r, lit, dist, out);
+            decodeBlock(r, lit, dist, out, maxOutput);
         } else {
             throw FormatError("Deflate: galat block type");
         }

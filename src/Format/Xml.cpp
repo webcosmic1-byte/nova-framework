@@ -34,13 +34,25 @@ std::string decodeEntities(std::string_view text)
         else if (body == "quot") out += '"';
         else if (body == "apos") out += '\'';
         else if (body.size() > 1 && body[0] == '#') {
+            // std::stoul trailing junk ("&#x41zzz;") aur leading space/sign chupchap leta tha
+            // -> hand-rolled digit loop, poora body hi valid digits hona chahiye
             unsigned long cp = 0;
-            if (body.size() > 2 && (body[1] == 'x' || body[1] == 'X')) {
-                try { cp = std::stoul(std::string(body.substr(2)), nullptr, 16); } catch (...) { ok = false; }
-            } else {
-                try { cp = std::stoul(std::string(body.substr(1)), nullptr, 10); } catch (...) { ok = false; }
+            const bool hex = body.size() > 2 && (body[1] == 'x' || body[1] == 'X');
+            const std::string_view digits = hex ? body.substr(2) : body.substr(1);
+            ok = !digits.empty();
+            for (char ch : digits) {
+                if (!ok) break;
+                int d = -1;
+                if (ch >= '0' && ch <= '9') d = ch - '0';
+                else if (hex && ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+                else if (hex && ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+                if (d < 0) { ok = false; break; }
+                cp = cp * static_cast<unsigned long>(hex ? 16 : 10) + static_cast<unsigned long>(d);
+                if (cp > 0x10FFFFul) { ok = false; break; }   // bahut bada -> as-is chhodo
             }
-            if (ok && cp <= 0x10FFFF) {
+            if (ok) {
+                // NUL aur surrogates invalid hain -> U+FFFD (Html.cpp jaisa hi policy)
+                if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
                 if (cp < 0x80) out += static_cast<char>(cp);
                 else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
                 else if (cp < 0x10000) { out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
@@ -474,7 +486,10 @@ std::vector<XmlNode> Xml::select(const XmlNode& root, std::string_view xpath)
         const Step& step = steps[i];
         std::vector<const XmlNode*> next;
 
-        if (step.textNode || !step.attr.empty()) break;   // text / attribute last step hota hai
+        // text() / @attr element nodes nahi dete — chupchap element return karna galat tha
+        if (step.textNode || !step.attr.empty()) {
+            throw FormatError("Xml::select: text()/@attr step ke liye selectText/selectAttribute use karo");
+        }
 
         for (const XmlNode* node : current) {
             if (step.descendant) collectDescendants(*node, step, next);
@@ -496,8 +511,12 @@ std::vector<std::string> Xml::selectText(const XmlNode& root, std::string_view x
     std::vector<Step> steps = parsePath(xpath, absolute);
 
     bool wantText = false;
+    std::string wantAttr;
     if (!steps.empty() && steps.back().textNode) {
         wantText = true;
+        steps.pop_back();
+    } else if (!steps.empty() && !steps.back().attr.empty()) {
+        wantAttr = steps.back().attr;   // "a/@id" -> a elements ke id attributes
         steps.pop_back();
     }
 
@@ -516,7 +535,13 @@ std::vector<std::string> Xml::selectText(const XmlNode& root, std::string_view x
 
     const std::vector<XmlNode> nodes = select(root, path);
     std::vector<std::string> out;
-    for (const XmlNode& node : nodes) out.push_back(wantText ? node.text : node.innerText());
+    for (const XmlNode& node : nodes) {
+        if (!wantAttr.empty()) {
+            if (node.hasAttribute(wantAttr)) out.push_back(node.attribute(wantAttr));
+            continue;
+        }
+        out.push_back(wantText ? node.text : node.innerText());
+    }
     return out;
 }
 

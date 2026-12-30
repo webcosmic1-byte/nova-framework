@@ -59,7 +59,9 @@ public:
     void flushTag(const std::string& tag);                                  // us tag ke keys saaf
 
     // ---- counters ----
-    long long increment(const std::string& key, long long by = 1);
+    // ttlSeconds sirf NAYI key par lagta hai; purani key ka TTL wahi rehta hai
+    // (0 = forever). Pehle expire hui key naye TTL ke saath dobara banti hai.
+    long long increment(const std::string& key, long long by = 1, int ttlSeconds = 0);
     long long decrement(const std::string& key, long long by = 1);
 
     // ---- info ----
@@ -72,14 +74,21 @@ public:
     template <typename Fn>
     Json remember(const std::string& key, int ttlSeconds, Fn fn)
     {
-        if (has(key)) return get(key);
+        Json existing;
+        std::int64_t expiresAt = 0;
+        if (driver_->fetch(key, existing, expiresAt)) return existing;
+
         Json value = fn();
-        put(key, value, ttlSeconds);
+        const std::int64_t newExpires = ttlSeconds > 0 ? nowSeconds() + ttlSeconds : 0;
+        // atomic: dusra thread isi beech likh de to uski value hi jeetegi
+        if (driver_->storeIfAbsent(key, value, newExpires)) return value;
+        if (driver_->fetch(key, existing, expiresAt)) return existing;
         return value;
     }
 
 private:
     static std::string tagKey(const std::string& tag);
+    static std::int64_t nowSeconds();
 
     std::shared_ptr<CacheDriver> driver_;
 };

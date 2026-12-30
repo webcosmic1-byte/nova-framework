@@ -98,8 +98,17 @@ void ThreadPool::shutdown()
     }
     cv_.notify_all();
 
+    const std::thread::id self = std::this_thread::get_id();
     for (auto& worker : workers_) {
-        if (worker.joinable()) worker.join();
+        if (!worker.joinable()) continue;
+        if (worker.get_id() == self) {
+            // Worker ke andar se shutdown()/~ThreadPool(): khud ko join karna
+            // resource_deadlock_would_occur / hang deta tha. Apne aap ko
+            // detach kar do, baaki workers normal join hote hain.
+            worker.detach();
+            continue;
+        }
+        worker.join();
     }
     workers_.clear();
     joined_ = true;

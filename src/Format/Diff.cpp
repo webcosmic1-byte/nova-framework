@@ -153,11 +153,9 @@ std::string Diff::unified(std::string_view oldText, std::string_view newText, co
         }
         hunkEnd += static_cast<std::size_t>(forwardContext > context ? context : forwardContext);
         if (hunkEnd > changes.size()) hunkEnd = changes.size();
-        // hunkEnd tak ke Equal lines context me hi aati hain
-        while (hunkEnd > hunkStart && changes[hunkEnd - 1].op == Op::Equal &&
-               hunkEnd < changes.size() && changes[hunkEnd].op == Op::Equal) {
-            --hunkEnd;
-        }
+        // (pehle yahan ek loop hunkEnd ko ghata-ta tha jab tak next line bhi Equal ho —
+        //  isse har non-last hunk ka poora trailing context kat jata tha. hunkEnd pehle hi
+        //  exactly 'context' trailing Equal lines include karta hai.)
 
         // counts
         std::size_t oldStart = 0;

@@ -252,7 +252,18 @@ std::string formatLogRecordJson(const LogRecord& record)
             case '\n': out += "\\n"; break;
             case '\t': out += "\\t"; break;
             case '\r': out += "\\r"; break;
-            default: out += ch; break;
+            default:
+                // Baaki control bytes (\0, \x01, \b, \f, ESC ...) raw chhodne se
+                // line invalid JSON ban jaati thi -> \u00XX.
+                if (static_cast<unsigned char>(ch) < 0x20) {
+                    char buffer[8];
+                    std::snprintf(buffer, sizeof buffer, "\\u%04x",
+                                  static_cast<unsigned>(static_cast<unsigned char>(ch)));
+                    out += buffer;
+                } else {
+                    out += ch;
+                }
+                break;
             }
         }
         return out;
@@ -305,15 +316,37 @@ FileSink::FileSink(const std::string& path, std::size_t maxBytes, int maxFiles)
 
 bool FileSink::isOpen() const
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     return stream_.is_open();
+}
+
+bool FileSink::hasError() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return failed_;
+}
+
+void FileSink::reportFailure(const char* what)
+{
+    failed_ = true;
+    if (errorReported_) return;      // har line par shikayat nahi
+    errorReported_ = true;
+    std::cerr << "nova::FileSink: " << what << " (" << path_ << ") — logs loss ho sakte hain\n";
 }
 
 void FileSink::write(const LogRecord&, const std::string& formatted)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (!stream_.is_open()) return;   // constructor ne open fail par warn kar diya hai
 
     const std::string line = stripAnsi(formatted) + "\n";
     stream_ << line;                 // no flush per line: flush() / destructor does it
+    if (!stream_.good()) {
+        // disk full / quota / NFS error: pehle chup-chaap lines gayab hoti thin
+        // aur written_/bytes_ un lines ko bhi gin rahe the.
+        reportFailure("write fail hua");
+        return;
+    }
     ++written_;
     bytes_ += line.size();
 
@@ -322,6 +355,7 @@ void FileSink::write(const LogRecord&, const std::string& formatted)
 
 void FileSink::flush()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (stream_.is_open()) stream_.flush();
 }
 
@@ -348,6 +382,7 @@ void FileSink::rotate()
     }
 
     stream_.open(path_, std::ios::out | std::ios::trunc);
+    if (!stream_.is_open()) reportFailure("rotate ke baad reopen fail hua");
     bytes_ = 0;
 }
 
@@ -422,9 +457,17 @@ void Logger::log(LogLevel level, const std::string& message, const char* file, i
     record.time = nowTimeText();
     record.threadId = currentThreadId();
 
-    std::lock_guard<std::mutex> lock(mutex_);
-    const std::string text = json_.load() ? formatLogRecordJson(record) : formatLogRecord(record, pattern_, true);
-    for (const auto& sink : sinks_) {
+    // mutex_ ko user sinks ke call ke dauraan pakad kar rakhna re-entrant
+    // logging me self-deadlock kar deta tha (sink ka write() khud log kare).
+    // Text aur sinks ka snapshot lock ke andar lo, phir lock chhod do.
+    std::string text;
+    std::vector<std::shared_ptr<LogSink>> sinks;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        text = json_.load() ? formatLogRecordJson(record) : formatLogRecord(record, pattern_, true);
+        sinks = sinks_;
+    }
+    for (const auto& sink : sinks) {
         if (sink) sink->write(record, text);
     }
 }
@@ -438,8 +481,12 @@ void Logger::fatal(const std::string& message, const char* file, int line) { log
 
 void Logger::flush()
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& sink : sinks_) {
+    std::vector<std::shared_ptr<LogSink>> sinks;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        sinks = sinks_;
+    }
+    for (const auto& sink : sinks) {
         if (sink) sink->flush();
     }
 }

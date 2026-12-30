@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -280,7 +281,9 @@ struct SnapshotEntity {
 struct Snapshot {
     double time = 0.0;
     std::uint32_t tick = 0;
-    std::vector<SnapshotEntity> entities;
+    // deque: set()/find() ka reference ya pointer naya entity add/remove karne
+    // par bhi stable rehta hai (vector me realloc ho jaata tha)
+    std::deque<SnapshotEntity> entities;
 
     bool empty() const { return entities.empty(); }
     std::size_t size() const { return entities.size(); }
@@ -288,7 +291,8 @@ struct Snapshot {
     const SnapshotEntity* find(std::uint32_t id) const;
     SnapshotEntity* find(std::uint32_t id);
 
-    // id ko add ya replace karo (jo entity mila usi ka reference)
+    // id ko add ya replace karo (jo entity mila usi ka reference — deque me
+    // ye reference baad ke set()/remove() ke baad bhi valid rehta hai)
     SnapshotEntity& set(const SnapshotEntity& entity);
     bool remove(std::uint32_t id);
     void clear()

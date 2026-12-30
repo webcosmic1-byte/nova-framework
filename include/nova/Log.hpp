@@ -117,8 +117,12 @@ private:
     int maxFiles_;
     std::uint64_t written_ = 0;
     std::uint64_t bytes_ = 0;
+    mutable std::mutex mutex_;    // do loggers ek hi FileSink share karein to bhi safe
+    bool failed_ = false;         // write / re-open fail hua
+    bool errorReported_ = false;  // stderr par ek hi baar shikayat
 
     void rotate();
+    void reportFailure(const char* what);
 
 public:
     explicit FileSink(const std::string& path, std::size_t maxBytes = 0, int maxFiles = 0);
@@ -128,6 +132,7 @@ public:
 
     const std::string& path() const { return path_; }
     bool isOpen() const;
+    bool hasError() const;                               // write/re-open fail hua tha?
     std::uint64_t written() const { return written_; }   // lines written
     std::uint64_t bytes() const { return bytes_; }       // bytes written
 

@@ -39,8 +39,18 @@ public:
     template <typename... Args>
     T* create(Args&&... args)
     {
-        void* memory = acquireRaw();
-        T* object = new (memory) T(std::forward<Args>(args)...);
+        const std::size_t index = acquireSlot();
+        void* memory = slots_[index].storage;
+        T* object = nullptr;
+        try {
+            object = new (memory) T(std::forward<Args>(args)...);
+        } catch (...) {
+            // Constructor throw ho gaya: slot wapas free karo, warna pool
+            // ka ek slot hamesha ke liye gayab ho jata tha.
+            slots_[index].used = false;
+            freeSlots_.push_back(index);
+            throw;
+        }
         live_.push_back(object);
         return object;
     }
@@ -97,17 +107,18 @@ private:
     std::vector<std::size_t> freeSlots_;
     std::vector<T*> live_;
 
-    void* acquireRaw()
+    // slot ka index deta hai (used = true mark karke)
+    std::size_t acquireSlot()
     {
         if (!freeSlots_.empty()) {
             const std::size_t index = freeSlots_.back();
             freeSlots_.pop_back();
             slots_[index].used = true;
-            return slots_[index].storage;
+            return index;
         }
         slots_.push_back(Slot{});
         slots_.back().used = true;
-        return slots_.back().storage;
+        return slots_.size() - 1;
     }
 
     std::size_t slotOf(const T* object) const

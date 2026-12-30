@@ -110,6 +110,7 @@ Tilemap::Tilemap() : Tilemap(0, 0, 32.0f)
 Tilemap::Tilemap(int width, int height, float tileSize)
 {
     if (tileSize > 0.0f) { tileSize_ = tileSize; }
+    tileSizeY_ = tileSize_;
     width_ = width > 0 ? width : 0;
     height_ = height > 0 ? height : 0;
 
@@ -148,7 +149,10 @@ Tilemap Tilemap::fromRows(const std::vector<std::string>& rows, char solidChar, 
 
 void Tilemap::setTileSize(float tileSize)
 {
-    if (tileSize > 0.0f) { tileSize_ = tileSize; }
+    if (tileSize > 0.0f) {
+        tileSize_ = tileSize;
+        tileSizeY_ = tileSize;       // square tile maan lo
+    }
 }
 
 void Tilemap::resize(int width, int height)
@@ -316,17 +320,18 @@ bool Tilemap::inBounds(int x, int y) const
 
 Vec2 Tilemap::tileToWorld(int x, int y) const
 {
-    return Vec2((static_cast<float>(x) + 0.5f) * tileSize_, (static_cast<float>(y) + 0.5f) * tileSize_);
+    return Vec2((static_cast<float>(x) + 0.5f) * tileSize_,
+                (static_cast<float>(y) + 0.5f) * tileSizeY_);
 }
 
 GridPos Tilemap::worldToTile(const Vec2& world) const
 {
-    if (!(tileSize_ > 0.0f)) { return GridPos{0, 0}; }
+    if (!(tileSize_ > 0.0f) || !(tileSizeY_ > 0.0f)) { return GridPos{0, 0}; }
 
     // bahut bade values par int cast UB ho jata hai — pehle clamp
     const float limit = 1.0e6f;
     float fx = world.x / tileSize_;
-    float fy = world.y / tileSize_;
+    float fy = world.y / tileSizeY_;
     if (fx < -limit) { fx = -limit; }
     if (fx > limit) { fx = limit; }
     if (fy < -limit) { fy = -limit; }
@@ -386,6 +391,7 @@ bool Tilemap::loadTmx(const std::string& xml)
 
     // naya map alag banate hain — fail hone par purana map waisa hi rehta hai
     Tilemap result(mapWidth, mapHeight, tileWidth);
+    result.tileSizeY_ = tileHeight;          // tileheight alag ho sakti hai
     result.layers_.clear();
     result.lastError_.clear();
 
@@ -493,11 +499,20 @@ bool Tilemap::loadTmx(const std::string& xml)
             if (width < 0.0f) { width = 0.0f; }
             if (height < 0.0f) { height = 0.0f; }
 
-            const float tileSize = result.tileSize_;
-            int x0 = static_cast<int>(std::floor(x / tileSize));
-            int y0 = static_cast<int>(std::floor(y / tileSize));
-            int x1 = width > 0.0f ? static_cast<int>(std::ceil((x + width) / tileSize)) - 1 : x0;
-            int y1 = height > 0.0f ? static_cast<int>(std::ceil((y + height) / tileSize)) - 1 : y0;
+            // float -> int cast se pehle clamp (NaN/inf/bada TMX value par UB na ho)
+            const float tileSize = result.tileSize_ > 0.0f ? result.tileSize_ : 1.0f;
+            const float tileSizeY = result.tileSizeY_ > 0.0f ? result.tileSizeY_ : tileSize;
+            auto clampTile = [](float v) {
+                const float limit = 1.0e6f;
+                if (!(v == v)) { return 0; }
+                if (v < -limit) { v = -limit; }
+                if (v > limit) { v = limit; }
+                return static_cast<int>(v);
+            };
+            int x0 = clampTile(std::floor(x / tileSize));
+            int y0 = clampTile(std::floor(y / tileSizeY));
+            int x1 = width > 0.0f ? clampTile(std::ceil((x + width) / tileSize)) - 1 : x0;
+            int y1 = height > 0.0f ? clampTile(std::ceil((y + height) / tileSizeY)) - 1 : y0;
             if (x1 < x0) { x1 = x0; }
             if (y1 < y0) { y1 = y0; }
 

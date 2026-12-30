@@ -27,13 +27,18 @@ std::string octal(std::uint64_t value, std::size_t width)
         out[--pos] = static_cast<char>('0' + (value & 7u));
         value >>= 3;
     } while (value > 0);
+    // field bhar gaya par digits bache hue hain -> chupchap truncate mat karo
+    if (value != 0) throw FormatError("Tar: size " + std::to_string(width) + "-byte octal field me fit nahi hota");
     return out;
 }
 
 std::uint64_t parseOctal(const std::string& data, std::size_t pos, std::size_t width)
 {
+    // POSIX: field leading spaces / NULs se pad ho sakta hai ("   1234\0")
+    std::size_t i = 0;
+    while (i < width && (data[pos + i] == ' ' || data[pos + i] == '\0')) ++i;
     std::uint64_t value = 0;
-    for (std::size_t i = 0; i < width; ++i) {
+    for (; i < width; ++i) {
         const char ch = data[pos + i];
         if (ch == '\0' || ch == ' ') break;
         if (ch < '0' || ch > '7') throw FormatError("Tar: galat octal number");

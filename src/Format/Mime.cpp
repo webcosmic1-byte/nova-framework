@@ -94,28 +94,40 @@ std::string Mime::extensionFor(std::string_view mimeType)
     return "";
 }
 
-bool Mime::isImage(std::string_view mimeType) { return mimeType.rfind("image/", 0) == 0; }
+// MIME type case-insensitive hai (RFC 2045) aur parameters (; charset=...) ignore hote hain
+std::string Mime::normalize(std::string_view mimeType)
+{
+    const std::size_t semi = mimeType.find(';');
+    std::string_view base = (semi == std::string_view::npos) ? mimeType : mimeType.substr(0, semi);
+    while (!base.empty() && (base.front() == ' ' || base.front() == '\t')) base.remove_prefix(1);
+    while (!base.empty() && (base.back() == ' ' || base.back() == '\t')) base.remove_suffix(1);
+    std::string out;
+    out.reserve(base.size());
+    for (char ch : base) out += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return out;
+}
+
+bool Mime::isImage(std::string_view mimeType) { return normalize(mimeType).rfind("image/", 0) == 0; }
 
 bool Mime::isText(std::string_view mimeType)
 {
-    std::string lower(mimeType);
-    for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    mimeType = lower;
-    if (mimeType.rfind("text/", 0) == 0) return true;
-    return mimeType == "application/json" || mimeType == "application/xml" || mimeType == "application/yaml" ||
-           mimeType == "application/toml" || mimeType == "application/javascript" ||
-           mimeType == "application/sql" || mimeType == "application/x-www-form-urlencoded";
+    const std::string m = normalize(mimeType);
+    if (m.rfind("text/", 0) == 0) return true;
+    return m == "application/json" || m == "application/xml" || m == "application/yaml" ||
+           m == "application/toml" || m == "application/javascript" ||
+           m == "application/sql" || m == "application/x-www-form-urlencoded";
 }
 
-bool Mime::isAudio(std::string_view mimeType) { return mimeType.rfind("audio/", 0) == 0; }
+bool Mime::isAudio(std::string_view mimeType) { return normalize(mimeType).rfind("audio/", 0) == 0; }
 
-bool Mime::isVideo(std::string_view mimeType) { return mimeType.rfind("video/", 0) == 0; }
+bool Mime::isVideo(std::string_view mimeType) { return normalize(mimeType).rfind("video/", 0) == 0; }
 
 bool Mime::isArchive(std::string_view mimeType)
 {
-    return mimeType == "application/zip" || mimeType == "application/gzip" || mimeType == "application/x-tar" ||
-           mimeType == "application/x-7z-compressed" || mimeType == "application/vnd.rar" ||
-           mimeType == "application/x-bzip2" || mimeType == "application/x-xz" || mimeType == "application/zstd";
+    const std::string m = normalize(mimeType);
+    return m == "application/zip" || m == "application/gzip" || m == "application/x-tar" ||
+           m == "application/x-7z-compressed" || m == "application/vnd.rar" ||
+           m == "application/x-bzip2" || m == "application/x-xz" || m == "application/zstd";
 }
 
 } // namespace nova

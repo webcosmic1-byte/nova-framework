@@ -96,13 +96,31 @@ Connection* ConnectionPool::acquireRaw()
     std::lock_guard<std::mutex> lock(mutex_);
 
     // 1. khaali pade connection se kaam chalao (dead ho to reconnect)
+    std::vector<Connection*> dead;
+    Connection* found = nullptr;
     for (std::unique_ptr<Connection>& candidate : all_) {
         Connection* raw = candidate.get();
         if (contains(inUse_, raw)) continue;
-        if (!revive(*raw)) continue;     // phir bhi dead — chhod do, naya banayenge
-        inUse_.push_back(raw);
+        if (!revive(*raw)) {              // phir bhi dead — pool se hata do
+            dead.push_back(raw);
+            continue;
+        }
+        found = raw;
+        break;
+    }
+    if (!dead.empty()) {
+        // Dead slot ko pool se nikaalo, warna all_.size() maxSize_ ko chhoo ke
+        // rehta hai aur pool hamesha "exhausted" kehta hai (slot leak).
+        all_.erase(std::remove_if(all_.begin(), all_.end(),
+                                  [&dead](const std::unique_ptr<Connection>& c) {
+                                      return std::find(dead.begin(), dead.end(), c.get()) != dead.end();
+                                  }),
+                   all_.end());
+    }
+    if (found != nullptr) {
+        inUse_.push_back(found);
         ++totalAcquired_;
-        return raw;
+        return found;
     }
 
     // 2. naya connection (maxSize tak)

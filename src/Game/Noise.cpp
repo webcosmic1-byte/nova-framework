@@ -121,12 +121,15 @@ float PerlinNoise::noise(float x, float y, float z) const
     const float v = fade(yf);
     const float w = fade(zf);
 
+    // Perlin ke reference formula jaisa: +1 permutation INDEX par lagta hai
+    // (p[A+1]), na ki result par — warna a+... 511 cross karke perm_[512] par
+    // out-of-bounds read ho jaata tha. Ab har index <= 511 rehta hai.
     const int a = perm_[xi] + yi;
     const int aa = perm_[a] + zi;
-    const int ab = perm_[a] + zi + 1;
+    const int ab = perm_[a + 1] + zi;
     const int b = perm_[xi + 1] + yi;
     const int ba = perm_[b] + zi;
-    const int bb = perm_[b] + zi + 1;
+    const int bb = perm_[b + 1] + zi;
 
     const float x1 = lerp(grad(perm_[aa], xf, yf, zf),
                           grad(perm_[ba], xf - 1.0f, yf, zf), u);

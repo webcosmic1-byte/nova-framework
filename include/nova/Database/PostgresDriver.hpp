@@ -53,6 +53,11 @@ public:
     ResultSet query(const std::string& sql, const std::vector<Value>& params) override;
     std::unique_ptr<Statement> prepare(const std::string& sql) override;
 
+    // NOTE: ye ek CONST getter hai lekin server se baat karta hai — "SELECT
+    // LASTVAL()" chala kar usi session ka last sequence value laata hai.
+    // Limitation: aborted transaction me ye query fail hoti hai aur 0 laut aata
+    // hai (0 = "koi sequence use nahi hui" se distinguish nahi hota). Insert ke
+    // baad, commit ke pehle padhna sabse safe hai.
     long long lastInsertId() const override;
     long long changes() const override { return changes_; }
 

@@ -774,7 +774,6 @@ bool Snapshot::fromBytes(const std::vector<std::uint8_t>& bytes, Snapshot& out)
     Snapshot result;
     result.tick = tick;
     result.time = time;
-    result.entities.reserve(count);
 
     const std::uint8_t* cursor = bytes.data() + kFixed;
     for (std::uint16_t i = 0; i < count; ++i) {
@@ -932,7 +931,6 @@ Snapshot SnapshotBuffer::sample(double time) const
 
     result.tick = a.tick;
     result.time = time;
-    result.entities.reserve(a.entities.size() + b.entities.size());
 
     for (const SnapshotEntity& ea : a.entities) {
         const SnapshotEntity* eb = b.find(ea.id);

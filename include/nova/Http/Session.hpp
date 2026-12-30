@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -119,6 +120,11 @@ public:
 // ============================================================
 class SessionStore {
 private:
+    // Server worker pool se ek saath kai threads store use karte hain — map
+    // insert/erase concurrent find ke saath UB thi. Har method mutex ke andar.
+    // (Lautaye gaye Session&/Session* tab tak valid hain jab tak koi doosra
+    //  thread usi entry ko erase/update na kare.)
+    mutable std::recursive_mutex mutex_;
     std::map<std::string, Session> sessions_;
     int lifetime_ = 1800;
     std::string cookieName_ = "session";

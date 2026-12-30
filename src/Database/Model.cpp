@@ -182,7 +182,8 @@ bool Model::save(Connection& conn)
     // UPDATE — sirf dirty columns (dirty khali ho to saare non-pk columns)
     std::set<std::string> keys = dirty_;
     if (timestamps()) {
-        attributes_["updated_at"] = Value(now);
+        // attributes_ ko pehle se mat badlo — UPDATE fail hua to object jhoothi
+        // timestamp claim karta. Value row me jaati hai, attribute baad me set hota hai.
         keys.insert("updated_at");
     }
     if (keys.empty()) {
@@ -197,6 +198,10 @@ bool Model::save(Connection& conn)
         if (key == pk) {
             continue;
         }
+        if (timestamps() && key == "updated_at") {
+            row.emplace_back(key, Value(now));
+            continue;
+        }
         const auto it = attributes_.find(key);
         if (it == attributes_.end()) {
             continue;
@@ -208,6 +213,9 @@ bool Model::save(Connection& conn)
     }
     const long long affected = conn.table(t).where(pk, get(pk)).update(row);
     dirty_.clear();
+    if (affected > 0 && timestamps()) {
+        attributes_["updated_at"] = Value(now);
+    }
     return affected > 0;
 }
 
@@ -446,7 +454,20 @@ std::vector<Model> Model::loadHasOne(Connection& conn, const std::vector<Model>&
                                      const std::string& relatedTable, const std::string& foreignKey,
                                      const std::string& localKey)
 {
-    return loadHasMany(conn, parents, relatedTable, foreignKey, localKey);
+    // hasOne = "ek per parent": IN (...) query har related row laati hai,
+    // isliye per foreign-key sirf pehli row rakho.
+    std::vector<Model> all = loadHasMany(conn, parents, relatedTable, foreignKey, localKey);
+    std::vector<Model> out;
+    std::set<std::string> seen;
+    out.reserve(all.size());
+    for (Model& model : all) {
+        const Value key = model.get(foreignKey);
+        const std::string bucket = key.isNull() ? std::string("\x01null") : key.toString();
+        if (seen.insert(bucket).second) {
+            out.push_back(std::move(model));
+        }
+    }
+    return out;
 }
 
 std::vector<Model> Model::loadBelongsTo(Connection& conn, const std::vector<Model>& children,

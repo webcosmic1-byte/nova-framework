@@ -73,7 +73,9 @@ public:
     bool supportsRenameColumn() const { return true; }
     bool supportsDropColumn() const { return true; }
     bool supportsAddColumn() const { return true; }
-    bool supportsAddAutoIncrement() const { return kind_ == Kind::Postgres; }
+    // MySQL bhi ALTER TABLE ... ADD COLUMN id BIGINT AUTO_INCREMENT PRIMARY KEY
+    // allow karta hai; sirf SQLite me naya AUTOINCREMENT column nahi jud sakta.
+    bool supportsAddAutoIncrement() const { return kind_ != Kind::Sqlite; }
 
     // ---- catalog helpers (connection par chalate hain) ----
     bool hasTable(Connection& conn, const std::string& table) const;

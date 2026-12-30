@@ -317,7 +317,12 @@ std::vector<Vec2> NavMesh::findPath(const Vec2& start, const Vec2& goal) const
     std::priority_queue<QueueItem, std::vector<QueueItem>, std::greater<QueueItem>> open;
 
     cost[static_cast<std::size_t>(startPolygon)] = 0.0f;
-    open.push(QueueItem(centroid(startPolygon).distance(goal), startPolygon));
+    // heuristic admissible hona chahiye: A* ka step cost centroid-to-centroid
+    // hai, isliye bacha hua cost bhi centroid se naapa jaata hai. Pehle `goal`
+    // (goal polygon ke andar ka koi bhi point) use hota tha, jo remaining cost
+    // se zyada ho sakta tha -> inadmissible -> non-optimal path.
+    const Vec2 goalCentroid = centroid(goalPolygon);
+    open.push(QueueItem(centroid(startPolygon).distance(goalCentroid), startPolygon));
 
     while (!open.empty()) {
         const int current = open.top().second;
@@ -338,7 +343,7 @@ std::vector<Vec2> NavMesh::findPath(const Vec2& start, const Vec2& goal) const
 
             cost[static_cast<std::size_t>(next)] = nextCost;
             cameFrom[static_cast<std::size_t>(next)] = current;
-            open.push(QueueItem(nextCost + centroid(next).distance(goal), next));
+            open.push(QueueItem(nextCost + centroid(next).distance(goalCentroid), next));
         }
     }
 

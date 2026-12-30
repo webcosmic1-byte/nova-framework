@@ -40,6 +40,12 @@ std::size_t PreparedStatement::columnCount() const { return columnNames().size()
 PreparedStatement& PreparedStatement::bind(std::size_t index, const Value& value)
 {
     if (!statement_) throw DbError("statement is empty", 0, sql_);
+    // index 1-based hai — pehle khud validate karo, warna bound_[index - 1]
+    // out-of-bounds likh sakta hai (index == 0 par -1 -> huge size_t)
+    const std::size_t params = statement_->parameterCount();
+    if (index < 1 || index > params)
+        throw DbError("bind index " + std::to_string(index) + " out of range (1.." +
+                      std::to_string(params) + ")", 0, sql_);
     statement_->bind(index, value);
     if (bound_.size() < index) bound_.resize(index);
     bound_[index - 1] = value;
@@ -61,6 +67,7 @@ bool PreparedStatement::step()
 
 const Value& PreparedStatement::value(std::size_t column) const
 {
+    if (!statement_) throw DbError("statement is empty", 0, sql_);
     const std::vector<Value>& row = statement_->row();
     if (column >= row.size())
         throw DbError("column index out of range: " + std::to_string(column) +
@@ -75,6 +82,15 @@ long long PreparedStatement::getInt(std::size_t column) const { return value(col
 double PreparedStatement::getDouble(std::size_t column) const { return value(column).toDouble(); }
 
 bool PreparedStatement::isNull(std::size_t column) const { return value(column).isNull(); }
+
+void PreparedStatement::requireBindings() const
+{
+    // reset() ke baad driver ki bindings saaf ho jaati hain; bina dobara bind
+    // kiye chalane par saare parameter NULL chale jaate the — ab saaf error.
+    if (statement_ && statement_->parameterCount() > 0 && bound_.empty())
+        throw DbError("statement has " + std::to_string(statement_->parameterCount()) +
+                      " parameter(s) but no value is bound", 0, sql_);
+}
 
 void PreparedStatement::reset()
 {
@@ -99,6 +115,7 @@ void PreparedStatement::logRun(double ms, long long rows, bool ok, const std::st
 long long PreparedStatement::execute()
 {
     if (!statement_) throw DbError("statement is empty", 0, sql_);
+    requireBindings();
 
     auto start = std::chrono::steady_clock::now();
     try {
@@ -124,12 +141,15 @@ ResultSet PreparedStatement::query(const std::vector<Value>& params)
         bound_.clear();
         bindAll(params);
     }
+    requireBindings();
 
     auto start = std::chrono::steady_clock::now();
     try {
-        std::vector<std::string> columns = statement_->columns();
         std::vector<std::vector<Value>> rows;
         while (statement_->step()) rows.push_back(statement_->row());
+        // Column naam step ke BAAD padho — MySQL text protocol me query
+        // pehle step() par hi chalti hai, usse pehle columns() khaali aata hai.
+        std::vector<std::string> columns = statement_->columns();
 
         ResultSet result(std::move(columns), std::move(rows));
         // SELECT -> rows ki ginti; DML -> affected rows

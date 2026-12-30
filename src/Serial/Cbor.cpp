@@ -99,19 +99,29 @@ std::uint64_t readArg(std::string_view data, std::size_t& pos, std::uint8_t addi
     return v;
 }
 
-Json decodeValue(std::string_view data, std::size_t& pos)
+// nesting ki depth limit (Xml.cpp kMaxDepth jaisa hi hardening)
+constexpr int kMaxDepth = 256;
+
+Json decodeValue(std::string_view data, std::size_t& pos, int depth)
 {
+    if (depth > kMaxDepth) throw FormatError("Cbor: nesting bahut gehri hai");
     if (pos >= data.size()) throw FormatError("Cbor: data adhura");
     const auto byte = static_cast<std::uint8_t>(data[pos++]);
     const int major = byte >> 5;
     const std::uint8_t additional = byte & 0x1Fu;
 
     switch (major) {
-    case 0:
-        return Json(static_cast<long long>(readArg(data, pos, additional)));
+    case 0: {
+        const std::uint64_t v = readArg(data, pos, additional);
+        // INT64_MAX se bada value unsigned hi rakho (warna -ve ban jata tha)
+        if (v > 0x7FFFFFFFFFFFFFFFULL) return Json(v);
+        return Json(static_cast<long long>(v));
+    }
     case 1: {
         const std::uint64_t v = readArg(data, pos, additional);
-        return Json(static_cast<long long>(-1 - static_cast<long long>(v)));
+        // -1 - v signed long long me overflow karta tha (UB) -> range check
+        if (v > 0x7FFFFFFFFFFFFFFFULL) throw FormatError("Cbor: negative int range se bahar");
+        return Json(-1 - static_cast<long long>(v));
     }
     case 2: {
         const std::uint64_t n = readArg(data, pos, additional);
@@ -131,21 +141,22 @@ Json decodeValue(std::string_view data, std::size_t& pos)
     case 4: {
         const std::uint64_t n = readArg(data, pos, additional);
         Json array = Json::array();
-        for (std::uint64_t i = 0; i < n; ++i) array.pushBack(decodeValue(data, pos));
+        for (std::uint64_t i = 0; i < n; ++i) array.pushBack(decodeValue(data, pos, depth + 1));
         return array;
     }
     case 5: {
         const std::uint64_t n = readArg(data, pos, additional);
         Json object = Json::object();
         for (std::uint64_t i = 0; i < n; ++i) {
-            const Json key = decodeValue(data, pos);
-            object[key.asString()] = decodeValue(data, pos);
+            const Json key = decodeValue(data, pos, depth + 1);
+            if (!key.isString()) throw FormatError("Cbor: map key string honi chahiye");
+            object[key.asString()] = decodeValue(data, pos, depth + 1);
         }
         return object;
     }
     case 6: {   // tag — andar ki value hi de do
         readArg(data, pos, additional);
-        return decodeValue(data, pos);
+        return decodeValue(data, pos, depth + 1);
     }
     case 7: {
         if (additional == 20) return Json(false);
@@ -185,7 +196,7 @@ std::string Cbor::encode(const Json& value)
 Json Cbor::decode(std::string_view bytes)
 {
     std::size_t pos = 0;
-    Json value = decodeValue(bytes, pos);
+    Json value = decodeValue(bytes, pos, 0);
     if (pos != bytes.size()) throw FormatError("Cbor: aakhir me faltu bytes");
     return value;
 }

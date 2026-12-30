@@ -21,9 +21,23 @@ bool isKeyword(const std::string& token, const char* keyword) { return upper(tok
 
 } // namespace
 
-std::vector<std::string> Sql::tokenize(std::string_view sql)
-{
+namespace {
+
+// token + "quoted" flag: quoted identifier ("..." / `...`) ko keyword nahi maanna
+struct TokenList {
     std::vector<std::string> tokens;
+    std::vector<bool> quoted;
+};
+
+void pushToken(TokenList& out, std::string token, bool quoted = false)
+{
+    out.tokens.push_back(std::move(token));
+    out.quoted.push_back(quoted);
+}
+
+TokenList tokenizeDetailed(std::string_view sql)
+{
+    TokenList out;
     std::size_t i = 0;
 
     while (i < sql.size()) {
@@ -53,11 +67,11 @@ std::vector<std::string> Sql::tokenize(std::string_view sql)
                 value += sql[i++];
             }
             if (!closed) throw FormatError("Sql: string literal band nahi hua");
-            tokens.push_back("'" + value + "'");   // quotes ke saath rakho (parser pehchane)
+            pushToken(out, "'" + value + "'");   // quotes ke saath rakho (parser pehchane)
             continue;
         }
 
-        // quoted identifier: "..." ya `...`
+        // quoted identifier: "..." ya `...` -> quoted flag ke saath (keyword matching se bachao)
         if (ch == '"' || ch == '`') {
             const char quote = ch;
             ++i;
@@ -72,7 +86,7 @@ std::vector<std::string> Sql::tokenize(std::string_view sql)
                 name += sql[i++];
             }
             if (!closed) throw FormatError("Sql: quoted identifier band nahi hua");
-            tokens.push_back(name);
+            pushToken(out, name, true);
             continue;
         }
 
@@ -80,7 +94,7 @@ std::vector<std::string> Sql::tokenize(std::string_view sql)
         if (i + 1 < sql.size()) {
             const std::string two(sql.substr(i, 2));
             if (two == ">=" || two == "<=" || two == "!=" || two == "<>" || two == "||") {
-                tokens.push_back(two);
+                pushToken(out, two);
                 i += 2;
                 continue;
             }
@@ -90,7 +104,7 @@ std::vector<std::string> Sql::tokenize(std::string_view sql)
         if (std::isdigit(static_cast<unsigned char>(ch))) {
             std::size_t start = i;
             while (i < sql.size() && (std::isdigit(static_cast<unsigned char>(sql[i])) || sql[i] == '.')) ++i;
-            tokens.push_back(std::string(sql.substr(start, i - start)));
+            pushToken(out, std::string(sql.substr(start, i - start)));
             continue;
         }
 
@@ -101,25 +115,36 @@ std::vector<std::string> Sql::tokenize(std::string_view sql)
                                       sql[i] == '.' || sql[i] == '*')) {
                 ++i;
             }
-            tokens.push_back(std::string(sql.substr(start, i - start)));
+            pushToken(out, std::string(sql.substr(start, i - start)));
             continue;
         }
 
         // single char: , ( ) * = < > ; .
-        tokens.push_back(std::string(1, ch));
+        pushToken(out, std::string(1, ch));
         ++i;
     }
 
     // aakhir me ';' ho to hata do
-    while (!tokens.empty() && tokens.back() == ";") tokens.pop_back();
-    return tokens;
+    while (!out.tokens.empty() && out.tokens.back() == ";") {
+        out.tokens.pop_back();
+        out.quoted.pop_back();
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<std::string> Sql::tokenize(std::string_view sql)
+{
+    return tokenizeDetailed(sql).tokens;
 }
 
 namespace {
 
 class TokenStream {
 public:
-    explicit TokenStream(std::vector<std::string> tokens) : tokens_(std::move(tokens)) {}
+    explicit TokenStream(TokenList list)
+        : tokens_(std::move(list.tokens)), quoted_(std::move(list.quoted)) {}
 
     bool eof() const { return pos_ >= tokens_.size(); }
     const std::string& peek(std::size_t ahead = 0) const
@@ -132,9 +157,11 @@ public:
         if (eof()) throw FormatError("Sql: achanak SQL khatam ho gayi");
         return tokens_[pos_++];
     }
+    // abhi wala token quoted identifier hai? (quoted ko keyword nahi maante)
+    bool currentQuoted() const { return pos_ < quoted_.size() && quoted_[pos_]; }
     bool accept(const char* keyword)
     {
-        if (!eof() && isKeyword(tokens_[pos_], keyword)) {
+        if (!eof() && !currentQuoted() && isKeyword(tokens_[pos_], keyword)) {
             ++pos_;
             return true;
         }
@@ -146,7 +173,7 @@ public:
     }
     bool acceptSymbol(const char* symbol)
     {
-        if (!eof() && tokens_[pos_] == symbol) {
+        if (!eof() && !currentQuoted() && tokens_[pos_] == symbol) {
             ++pos_;
             return true;
         }
@@ -159,6 +186,7 @@ public:
 
 private:
     std::vector<std::string> tokens_;
+    std::vector<bool> quoted_;
     std::size_t pos_ = 0;
 };
 
@@ -210,7 +238,7 @@ long long parseNonNegative(const std::string& text, const char* what)
 
 Sql::Select Sql::parseSelect(std::string_view sql)
 {
-    TokenStream ts(tokenize(sql));
+    TokenStream ts(tokenizeDetailed(sql));
     Select select;
 
     ts.expect("SELECT");
@@ -218,8 +246,9 @@ Sql::Select Sql::parseSelect(std::string_view sql)
     // columns
     do {
         Column column;
+        const bool quotedName = ts.currentQuoted();
         const std::string name = ts.next();
-        if (name == "*") {
+        if (!quotedName && name == "*") {
             column.name = "*";
         } else {
             column.name = name;
@@ -251,7 +280,7 @@ Sql::Select Sql::parseSelect(std::string_view sql)
 
 Sql::Insert Sql::parseInsert(std::string_view sql)
 {
-    TokenStream ts(tokenize(sql));
+    TokenStream ts(tokenizeDetailed(sql));
     Insert insert;
 
     ts.expect("INSERT");
@@ -283,7 +312,7 @@ Sql::Insert Sql::parseInsert(std::string_view sql)
 
 Sql::Update Sql::parseUpdate(std::string_view sql)
 {
-    TokenStream ts(tokenize(sql));
+    TokenStream ts(tokenizeDetailed(sql));
     Update update;
 
     ts.expect("UPDATE");
@@ -305,7 +334,7 @@ Sql::Update Sql::parseUpdate(std::string_view sql)
 
 Sql::Delete Sql::parseDelete(std::string_view sql)
 {
-    TokenStream ts(tokenize(sql));
+    TokenStream ts(tokenizeDetailed(sql));
     Delete del;
 
     ts.expect("DELETE");

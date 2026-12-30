@@ -4,19 +4,16 @@
 #include <nova/Cache/MemoryCache.hpp>
 
 #include <chrono>
+#include <limits>
 
 namespace nova {
 
-namespace {
-
-std::int64_t nowSeconds()
+std::int64_t Cache::nowSeconds()
 {
     return std::chrono::duration_cast<std::chrono::seconds>(
                    std::chrono::system_clock::now().time_since_epoch())
             .count();
 }
-
-} // namespace
 
 Cache::Cache() : driver_(std::make_shared<MemoryCache>()) {}
 
@@ -54,22 +51,36 @@ void Cache::put(const std::string& key, const Json& value, int ttlSeconds,
             index = existing;
         }
 
+        // Index ko forever (expiresAt = 0) rakhne se expire hui keys hamesha
+        // ke liye usme padi rehti thin. Ab: jo key cache me nahi hai use
+        // nikaal do, aur index ka TTL = uske andar ke sabse bade TTL.
+        Json pruned = Json::array();
+        bool anyForever = false;
+        std::int64_t maxExpires = 0;
         bool present = false;
         for (const auto& item : index.getArray()) {
-            if (item.isString() && item.asString() == key) present = true;
+            if (!item.isString()) continue;
+            const std::string member = item.asString();
+            Json memberValue;
+            std::int64_t memberExpires = 0;
+            if (!driver_->fetch(member, memberValue, memberExpires)) continue;   // gaya/expire ho gaya
+            if (member == key) present = true;
+            if (memberExpires == 0) anyForever = true;
+            else if (memberExpires > maxExpires) maxExpires = memberExpires;
+            pruned.pushBack(item);
         }
-        if (!present) {
-            index.pushBack(Json(key));
-            driver_->store(tagKey(tag), index, 0);
-        }
+        if (!present) pruned.pushBack(Json(key));
+        if (expiresAt == 0) anyForever = true;
+        else if (expiresAt > maxExpires) maxExpires = expiresAt;
+        driver_->store(tagKey(tag), pruned, anyForever ? 0 : maxExpires);
     }
 }
 
 bool Cache::add(const std::string& key, const Json& value, int ttlSeconds)
 {
-    if (has(key)) return false;
-    put(key, value, ttlSeconds);
-    return true;
+    // atomic: check aur store ek hi operation (pehle has() + put() race thi)
+    const std::int64_t expiresAt = ttlSeconds > 0 ? nowSeconds() + ttlSeconds : 0;
+    return driver_->storeIfAbsent(key, value, expiresAt);
 }
 
 Json Cache::get(const std::string& key, const Json& defaultValue)
@@ -93,7 +104,21 @@ int Cache::getInt(const std::string& key, int defaultValue)
     Json value;
     std::int64_t expiresAt = 0;
     if (!driver_->fetch(key, value, expiresAt) || !value.isNumber()) return defaultValue;
-    return value.toInt();
+    try {
+        return value.toInt();
+    } catch (...) {
+        // out-of-range / wrong type: getter se exception nahi nikalni chahiye
+        try {
+            const long long wide = value.toLong();
+            if (wide > static_cast<long long>(std::numeric_limits<int>::max()))
+                return std::numeric_limits<int>::max();
+            if (wide < static_cast<long long>(std::numeric_limits<int>::min()))
+                return std::numeric_limits<int>::min();
+            return static_cast<int>(wide);
+        } catch (...) {
+            return defaultValue;
+        }
+    }
 }
 
 bool Cache::has(const std::string& key)
@@ -143,15 +168,28 @@ void Cache::flushTag(const std::string& tag)
     driver_->remove(indexKey);
 }
 
-long long Cache::increment(const std::string& key, long long by)
+long long Cache::increment(const std::string& key, long long by, int ttlSeconds)
 {
+    if (by == 1) {
+        // atomic (driver ke mutex ke andar) + nayi key ko TTL deta hai
+        long long next = 0;
+        driver_->incrementIfBelow(key, std::numeric_limits<long long>::max(), ttlSeconds, next);
+        return next;
+    }
+
     Json value;
     std::int64_t expiresAt = 0;
     long long current = 0;
-    if (driver_->fetch(key, value, expiresAt) && value.isNumber()) current = value.toLong();
+    const bool found = driver_->fetch(key, value, expiresAt);
+    if (found && value.isNumber()) current = value.toLong();
 
     const long long next = current + by;
-    driver_->store(key, Json(next), expiresAt);   // TTL wahi rehta hai
+    // Pehle `expiresAt` (0 = forever) ko hi likh deta tha, isliye expire hui key
+    // hamesha ke liye zinda ho jaati thi. Ab: mili thi to TTL wahi, nahi mili
+    // to ttlSeconds (0 = forever).
+    const std::int64_t nextExpires =
+        found ? expiresAt : (ttlSeconds > 0 ? nowSeconds() + ttlSeconds : 0);
+    driver_->store(key, Json(next), nextExpires);
     return next;
 }
 

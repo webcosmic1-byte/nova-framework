@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -182,7 +183,9 @@ public:
 
     // ---- info ----
     int activeVoices() const;
-    const std::vector<AudioVoice>& voices() const { return voices_; }
+    // deque hai, isliye voices() / findVoice() ka reference voice add/remove
+    // hone par bhi stable rehta hai (vector me realloc ho jaata tha)
+    const std::deque<AudioVoice>& voices() const { return voices_; }
     const AudioVoice* findVoice(int id) const;
 
     // ---- mix ----
@@ -207,7 +210,7 @@ private:
     float masterVolume_ = 1.0f;
     int nextId_ = 1;
     AudioListener listener_;
-    std::vector<AudioVoice> voices_;
+    std::deque<AudioVoice> voices_;
 };
 
 } // namespace nova

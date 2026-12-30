@@ -376,7 +376,10 @@ std::string QueryBuilder::buildSelect(const std::string& columns, bool forceLimi
     } else if (includeOrder) {
         if (limit_ >= 0) sql += " LIMIT " + std::to_string(limit_);
         if (offset_ >= 0) {
-            if (limit_ < 0) sql += " LIMIT -1";   // SQLite: OFFSET ke liye LIMIT chahiye
+            // `LIMIT -1` sirf SQLite ka idiom hai; PostgreSQL use reject karta
+            // hai aur MySQL syntax error deta hai. Wahan akela OFFSET chalega.
+            const bool sqliteDialect = conn_ == nullptr || conn_->dialect().isSqlite();
+            if (limit_ < 0 && sqliteDialect) sql += " LIMIT -1";
             sql += " OFFSET " + std::to_string(offset_);
         }
     }

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <climits>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -145,6 +146,14 @@ const short kPollIn = POLLIN;
 const short kPollOut = POLLOUT;
 #endif
 
+// size_t overflow ke bina jodna (maxBodySize_ = SIZE_MAX "no limit" ke roop me
+// set hone par + 65536 / + 14 wrap ho jata tha aur limit 65535/13 ban jati thi)
+std::size_t saturatingAdd(std::size_t a, std::size_t b)
+{
+    const std::size_t maxVal = static_cast<std::size_t>(-1);
+    return (a > maxVal - b) ? maxVal : a + b;
+}
+
 // Ek request ke header block ki max size (64 KB). Isse bada -> 431.
 const std::size_t kMaxHeaderBytes = 64u * 1024u;
 
@@ -164,6 +173,7 @@ std::string lowerCopy(const std::string& text)
 struct HeadInfo {
     bool ok = true;
     bool hasTransferEncoding = false;
+    bool expectContinue = false;      // "Expect: 100-continue" mila
     std::size_t contentLength = 0;
 };
 
@@ -210,6 +220,10 @@ HeadInfo parseHeadInfo(const std::string& head)
             info.contentLength = parsed;
         } else if (name == "transfer-encoding") {
             info.hasTransferEncoding = true;
+        } else if (name == "expect") {
+            // RFC 7231 §5.1.1: sirf "100-continue" hi handle karte hain
+            std::string low = lowerCopy(value);
+            if (low == "100-continue") info.expectContinue = true;
         }
     }
     return info;
@@ -313,6 +327,7 @@ struct Server::Conn {
     bool headersDone = false;
     std::size_t headerEnd = 0;
     std::size_t contentLength = 0;
+    bool continueSent = false;       // is request ke liye 100 Continue bhej diya
 
     std::atomic<bool> inFlight{false};
     std::atomic<bool> closing{false};
@@ -650,7 +665,9 @@ bool Server::start()
     loop_.reset();
 
     running_.store(false);
-    listenFd_.store(-1);
+    // exchange: stop() ko ab is descriptor par shutdown karne ka mauka nahi
+    // (close ke baad wahi fd number kisi aur socket ko mil sakta hai)
+    listenFd_.exchange(-1);
     closeSocket(fd);
 
 #if defined(_WIN32)
@@ -688,7 +705,8 @@ bool Server::startAsync()
 void Server::stop()
 {
     running_.store(false);
-    const std::intptr_t fd = listenFd_.load();
+    // exchange se ek hi caller ko descriptor milta hai -> double shutdown nahi
+    const std::intptr_t fd = listenFd_.exchange(-1);
     if (fd >= 0) {
         shutdownSocket(static_cast<socket_t>(fd));
     }
@@ -806,12 +824,14 @@ void Server::rejectRequest(const std::shared_ptr<Conn>& c, int status, const std
     res.setHeader("Connection", "close");
     res.setHeader("Content-Length", std::to_string(res.bodySize()));
     if (!serverHeader_.empty()) res.setHeader("Server", serverHeader_);
+    res.setDateNow();                        // RFC 7231 §7.1.1.2: har response me Date
     queueOutput(c, res.toRaw());
     c->closing.store(true);
     c->in.clear();
     c->headersDone = false;
     c->headerEnd = 0;
     c->contentLength = 0;
+    c->continueSent = false;
 }
 
 void Server::notifyWsClose(const std::shared_ptr<Conn>& c, int code, const std::string& reason)
@@ -1086,7 +1106,7 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
 
         c->lastActive = std::chrono::steady_clock::now();
         c->in.append(buffer, static_cast<std::size_t>(n));
-        if (c->in.size() > maxBodySize_ + 65536) break;
+        if (c->in.size() > saturatingAdd(maxBodySize_, 65536)) break;
     }
 
     processInput(c);
@@ -1152,8 +1172,11 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
         if (c->tlsOut.empty()) return;
 
         while (c->tlsOutSent < c->tlsOut.size()) {
-            const int n = tls::connWrite(c->ssl, c->tlsOut.data() + c->tlsOutSent,
-                                         static_cast<int>(c->tlsOut.size() - c->tlsOutSent));
+            // size_t -> int narrowing: 2 GiB se bada pending buffer negative length
+            // bana deta tha -> SSL_write fail -> connection band. Per call clamp karo.
+            const std::size_t tlsRemaining = c->tlsOut.size() - c->tlsOutSent;
+            const int tlsLen = static_cast<int>(std::min<std::size_t>(tlsRemaining, INT_MAX));
+            const int n = tls::connWrite(c->ssl, c->tlsOut.data() + c->tlsOutSent, tlsLen);
             if (n == -1) {
                 // SSL_ERROR_WANT_READ: readable hone par wahi buffer retry hoga
                 // (pehle POLLOUT armed rehta tha -> busy loop)
@@ -1215,8 +1238,10 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
 #else
         const int flags = 0;
 #endif
-        n = static_cast<int>(::send(c->fd, chunk.data() + sent,
-                                    static_cast<int>(chunk.size() - sent), flags));
+        // size_t -> int narrowing clamp (2 GiB se bada response)
+        const std::size_t remaining = chunk.size() - sent;
+        const int sendLen = static_cast<int>(std::min<std::size_t>(remaining, INT_MAX));
+        n = static_cast<int>(::send(c->fd, chunk.data() + sent, sendLen, flags));
         if (n <= 0) {
 #if defined(_WIN32)
             if (::WSAGetLastError() == WSAEWOULDBLOCK) break;
@@ -1300,6 +1325,19 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
         c->headersDone = true;
         c->headerEnd = pos + sepLen;
         c->contentLength = head.contentLength;
+        c->continueSent = false;
+        if (head.expectContinue) {
+            // RFC 7231 §5.1.1: client body tabhi bhejta hai jab 100 Continue ya
+            // final status mile — warna exchange deadlock ho jata hai
+            if (head.contentLength > maxBodySize_) {
+                rejectRequest(c, 413, "Payload Too Large");
+                return;
+            }
+            if (head.contentLength > 0) {
+                queueOutput(c, "HTTP/1.1 100 Continue\r\n\r\n");
+                c->continueSent = true;
+            }
+        }
     }
 
     if (c->contentLength > maxBodySize_) {
@@ -1317,6 +1355,7 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
     c->headersDone = false;
     c->headerEnd = 0;
     c->contentLength = 0;
+    c->continueSent = false;
 
     handleRequest(c, raw);
 }
@@ -1365,6 +1404,7 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
         }
         response.setHeader("Connection", "close");
         if (!serverHeader_.empty()) response.setHeader("Server", serverHeader_);
+        response.setDateNow();               // RFC 7231 §7.1.1.2
         queueOutput(c, response.toRaw());
         c->closing.store(true);
         c->inFlight.store(false);
@@ -1386,6 +1426,7 @@ void Server::handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& 
         res.setHeader("Connection", "close");
         res.setHeader("Content-Length", std::to_string(res.bodySize()));
         if (!serverHeader_.empty()) res.setHeader("Server", serverHeader_);
+        res.setDateNow();
         queueOutput(c, res.toRaw());
         c->closing.store(true);
         return;
@@ -1403,6 +1444,12 @@ void Server::handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& 
     response += "Upgrade: websocket\r\n";
     response += "Connection: Upgrade\r\n";
     response += "Sec-WebSocket-Accept: " + accept + "\r\n";
+    {
+        // 101 handshake par bhi Date chahiye (RFC 7231 §7.1.1.2)
+        Http::Response tmp;
+        tmp.setDateNow();
+        response += "Date: " + tmp.header("Date") + "\r\n";
+    }
     if (!serverHeader_.empty()) response += "Server: " + serverHeader_ + "\r\n";
     response += "\r\n";
     queueOutput(c, response);
@@ -1456,7 +1503,7 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
     if (!c->wsImpl || !c->wsImpl->ready.load()) {
         // handler ready hone se pehle ka buffer bhi bounded hona chahiye
         // (pehle client ready hone tak kitna bhi data pump kar sakta tha)
-        if (c->wsBuffer.size() > maxBodySize_ + 14) {
+        if (c->wsBuffer.size() > saturatingAdd(maxBodySize_, 14)) {
             c->wsBuffer.clear();
             c->closing.store(true);
         }
@@ -1475,7 +1522,7 @@ void Server::processWebSocketFrames(const std::shared_ptr<Conn>& c)
         // raw buffer me frame header (max 14 bytes) bhi hota hai -> payload
         // limit ke saath header slack do (pehle exact payload = maxBodySize_
         // bhi 1009 se reject hota tha)
-        if (c->wsBuffer.size() > maxBodySize_ + 14) {
+        if (c->wsBuffer.size() > saturatingAdd(maxBodySize_, 14)) {
             protocolClose(1009, "message too big");
             return;
         }

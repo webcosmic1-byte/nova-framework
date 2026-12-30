@@ -12,7 +12,8 @@ namespace nova {
 namespace format_detail {
 
 std::string deflateRaw(const std::string& data);
-std::string inflateRaw(const std::string& data);
+// maxOutput: decompression bomb se bachne ke liye output size limit
+std::string inflateRaw(const std::string& data, std::size_t maxOutput = 64u * 1024u * 1024u);
 
 std::uint32_t crc32(const void* data, std::size_t size);
 

@@ -6,6 +6,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <string>
@@ -1170,8 +1171,17 @@ Math& Math::harmonic(double v) {
 }
 
 Math& Math::geometric(double v) {
-    // sqrt(a*b) overflow -> sqrt(a)*sqrt(b)
-    value = std::sqrt(std::fabs(value)) * std::sqrt(std::fabs(v));
+    // sqrt(a*b) overflow -> sqrt(|a|)*sqrt(|b|). fabs dono par lagane se sign
+    // ud jaata tha: (-4).geometric(-9) 6 deta tha jabki sahi jawab -6 hai, aur
+    // mixed signs ka koi real geometric mean nahi hota (NaN).
+    const double magnitude = std::sqrt(std::fabs(value)) * std::sqrt(std::fabs(v));
+    if ((value < 0.0) != (v < 0.0)) {
+        value = std::numeric_limits<double>::quiet_NaN();
+    } else if (value < 0.0) {
+        value = -magnitude;      // dono negative
+    } else {
+        value = magnitude;
+    }
     return *this;
 }
 
@@ -1357,6 +1367,42 @@ Math& Math::elastic(double t) {
 
 Math& Math::back(double t) {
     value = backOut(t);
+    return *this;
+}
+
+Math& Math::smooth() {
+    value = value * value * (3.0 - 2.0 * value);
+    return *this;
+}
+
+Math& Math::easeIn() {
+    value = value * value;
+    return *this;
+}
+
+Math& Math::easeOut() {
+    value = 1.0 - (1.0 - value) * (1.0 - value);
+    return *this;
+}
+
+Math& Math::easeInOut() {
+    const double t = value;
+    value = (t < 0.5) ? 2.0 * t * t : 1.0 - std::pow(-2.0 * t + 2.0, 2.0) / 2.0;
+    return *this;
+}
+
+Math& Math::bounce() {
+    value = bounceOut(value);
+    return *this;
+}
+
+Math& Math::elastic() {
+    value = elasticOut(value);
+    return *this;
+}
+
+Math& Math::back() {
+    value = backOut(value);
     return *this;
 }
 

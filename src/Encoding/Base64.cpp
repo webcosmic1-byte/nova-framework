@@ -47,20 +47,27 @@ std::string encodeWith(const char* alphabet, const std::uint8_t* data, std::size
 }
 
 // -1 = alphabet me nahi, -2 = '=' (padding), warna 0..63
-int decodeValue(char ch)
+// alphabet ke do punctuation chars hi allowed (standard "+/" ya url "-_"),
+// pehle dono pair accept hote the -> Base64::isValid url-safe data par bhi true deta tha
+int decodeValue(char ch, bool lenient)
 {
     if (ch >= 'A' && ch <= 'Z') return ch - 'A';
     if (ch >= 'a' && ch <= 'z') return ch - 'a' + 26;
     if (ch >= '0' && ch <= '9') return ch - '0' + 52;
-    if (ch == '+' || ch == '-') return 62;
-    if (ch == '/' || ch == '_') return 63;
+    if (ch == '+') return 62;
+    if (ch == '/') return 63;
+    // Base64Url::decode documented leniency: url-safe alphabet ke saath standard bhi chalta hai
+    if (lenient) {
+        if (ch == '-') return 62;
+        if (ch == '_') return 63;
+    }
     if (ch == '=') return -2;
     return -1;
 }
 
 bool isSpace(char ch) { return ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t'; }
 
-bool decodeWith(const std::string_view& text, std::string& out)
+bool decodeWith(const std::string_view& text, std::string& out, bool lenient)
 {
     out.clear();
     out.reserve(text.size() / 4 * 3 + 3);
@@ -74,7 +81,7 @@ bool decodeWith(const std::string_view& text, std::string& out)
     for (char ch : text) {
         if (isSpace(ch)) continue;
 
-        const int value = decodeValue(ch);
+        const int value = decodeValue(ch, lenient);
         if (value == -2) {
             sawPadding = true;
             ++padding;
@@ -122,14 +129,14 @@ std::string Base64::encode(const std::uint8_t* data, std::size_t size)
 std::string Base64::decode(std::string_view text)
 {
     std::string out;
-    if (!decodeWith(text, out)) throw EncodingError("Base64::decode: invalid Base64 text");
+    if (!decodeWith(text, out, false)) throw EncodingError("Base64::decode: invalid Base64 text");
     return out;
 }
 
 bool Base64::tryDecode(std::string_view text, std::string& out)
 {
     std::string tmp;
-    if (!decodeWith(text, tmp)) return false;
+    if (!decodeWith(text, tmp, false)) return false;
     out = std::move(tmp);
     return true;
 }
@@ -137,7 +144,7 @@ bool Base64::tryDecode(std::string_view text, std::string& out)
 bool Base64::isValid(std::string_view text)
 {
     std::string tmp;
-    return decodeWith(text, tmp);
+    return decodeWith(text, tmp, false);
 }
 
 std::size_t Base64::encodedSize(std::size_t size) { return (size + 2) / 3 * 4; }
@@ -175,14 +182,14 @@ std::string Base64Url::encode(const std::uint8_t* data, std::size_t size, bool p
 std::string Base64Url::decode(std::string_view text)
 {
     std::string out;
-    if (!decodeWith(text, out)) throw EncodingError("Base64Url::decode: invalid Base64Url text");
+    if (!decodeWith(text, out, true)) throw EncodingError("Base64Url::decode: invalid Base64Url text");
     return out;
 }
 
 bool Base64Url::tryDecode(std::string_view text, std::string& out)
 {
     std::string tmp;
-    if (!decodeWith(text, tmp)) return false;
+    if (!decodeWith(text, tmp, true)) return false;
     out = std::move(tmp);
     return true;
 }
@@ -190,7 +197,7 @@ bool Base64Url::tryDecode(std::string_view text, std::string& out)
 bool Base64Url::isValid(std::string_view text)
 {
     std::string tmp;
-    return decodeWith(text, tmp);
+    return decodeWith(text, tmp, true);
 }
 
 } // namespace nova

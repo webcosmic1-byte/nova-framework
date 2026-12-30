@@ -156,18 +156,25 @@ void SeederRunner::runOne(const std::string& name, Connection& conn)
         throw SeederError(name, "apne aap ko call kar raha hai (nested loop)");
     }
 
+    // RAII guard: har exit path par stack_ se naam hat jaaye — std::exception
+    // ke bahar wala throw (int, custom type...) bhi.
+    struct StackGuard {
+        std::vector<std::string>& stack;
+        ~StackGuard() { stack.pop_back(); }
+    };
+
     stack_.push_back(name);
-    try {
-        seeders_[index]->run(conn);
-    } catch (const SeederError&) {
-        stack_.pop_back();
-        throw;   // andar wale seeder ka naam hi rahe
-    } catch (const std::exception& error) {
-        stack_.pop_back();
-        failedName_ = name;
-        throw SeederError(name, error.what());
+    {
+        StackGuard guard{stack_};
+        try {
+            seeders_[index]->run(conn);
+        } catch (const SeederError&) {
+            throw;   // andar wale seeder ka naam hi rahe
+        } catch (const std::exception& error) {
+            failedName_ = name;
+            throw SeederError(name, error.what());
+        }
     }
-    stack_.pop_back();
     ran_.push_back(name);
 }
 

@@ -165,6 +165,9 @@ bool SaveManager::saveJson(const std::string& slot, const Json& data, const std:
     envelope["gameVersion"] = Json(gameVersion_);
     envelope["timestamp"] = Json(static_cast<long long>(timestamp));
     envelope["checksum"] = Json(static_cast<unsigned long long>(checksum(payload)));
+    // payload ka exact text bhi rakh lo — checksum isi string par verify hota hai,
+    // isliye load karte waqt dumper ke canonical hone par depend nahi karna padta
+    envelope["payload"] = Json(payload);
     envelope["data"] = data;
 
     try {
@@ -242,6 +245,28 @@ bool SaveManager::readJsonFile(const std::string& path, SaveInfo& info, Json& da
                          : 0;
     info.checksum = static_cast<std::uint32_t>(envelope["checksum"].toDouble());
 
+    // naya format: payload ka exact string — checksum usi par (data.dump() dobara
+    // karke compare karne se number formatting/key order badalne par galat
+    // "corrupt save" aa jaata tha)
+    if (envelope.contains("payload") && envelope["payload"].isString()) {
+        const std::string payload = envelope["payload"].asString();
+        info.size = payload.size();
+        if (checksum(payload) != info.checksum) { return false; }   // file me ched-chaad
+        Json parsed;
+        try {
+            parsed = Json::parse(payload);
+        } catch (const std::exception&) {
+            return false;
+        }
+        // "data" bhi payload se match karna chahiye (koi usme ched-chaad na kare)
+        if (envelope.contains("data") && envelope["data"].dump() != parsed.dump()) {
+            return false;
+        }
+        data = parsed;
+        return true;
+    }
+
+    // purani file (payload field nahi) — waise hi verify karo
     data = envelope["data"];
     const std::string payload = data.dump();
     info.size = payload.size();

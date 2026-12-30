@@ -4,6 +4,56 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (2026-12-30 bug review — 135 bugs)
+
+- **HTTP (13)**: `Expect: 100-continue` ab handle hota hai (100 Continue ya turant
+  413); cookie identity ab `(name, domain, path)` hai; `Router::url` catch-all me
+  leading `/`; request line me leading space / extra token / galat version reject;
+  multi `Cookie` header lines parse; `Date` header error paths par bhi; `size_t ->
+  int` write clamp; `maxBodySize_ + 65536` saturating; `Session::setLifetime/
+  setExpiresAt` dirty flag; `stop()` fd race; `SessionStore` mutex; `Request::parse`
+  body clamp.
+- **Database (33)**: MySQL prepared `SELECT` ke column names (columns() step ke
+  baad), `LIMIT -1` sirf SQLite dialect me, Postgres boolean default `TRUE/FALSE`,
+  MySQL escaping `''` + `NO_BACKSLASH_ESCAPES`, unbound param par saaf DbError,
+  `ConnectionPool` dead slot leak, `QueryLog` callback ko copy, `onDelete` whitelist,
+  `Schema::literal` double precision, MySQL packet 0xffffff terminator, statement
+  lifetime token, max_packet_size byte order, DSN `/` in password, `sqlite3_close_v2`,
+  `loadHasOne` per-fk row, `Model::save` updated_at, `Faker::dateTime` future nahi,
+  savepoint name validation, SeederRunner RAII, `mariadb` alias, `hasColumn`
+  validation, `ResultSet`/`Row` shared data, bind index check, open() cleanup.
+- **Game (20)**: 3D Perlin `perm_` out-of-bounds, TMX object coordinate clamp +
+  non-square `tileheight`, pixel-centre consistency, unclamped float->int UB,
+  `Camera2D::rotation` fillRect, `drawText` zoom, `SpriteAtlas` shared image,
+  physics sub-stepping, slab2D t=0 normal, NavMesh admissible heuristic,
+  spatial `setVoiceVolume`, `AssetHandle::useCount`, EventBus once-listener
+  exception safety, reference stability (deque), SaveManager payload checksum,
+  UI text input UTF-8 + backspace, slider clamp.
+- **Format / Serial / Encoding (28)**: CBOR/MessagePack/BSON recursion depth limit,
+  Uri IPv6 brackets, Protobuf UInt64/wire-type/negative double, CBOR negative
+  overflow, XML/HTML char-ref validation, TOML 0x/0o/0b + underscore + CR + inf/nan,
+  YAML flow `:` values, INI key quoting/parse, XML select/@attr, Diff unified
+  trailing context, CSV trailing blank line, TAR octal, ZIP size check, Deflate
+  output cap + dynamic tree guard, Base64 strict alphabet, Punycode overflow, SQL
+  quoted identifiers, MIME normalization.
+- **View / Json / Crypto / Auth (18)**: `@csrf` per-render token (global nahi),
+  `&&`/`||` short-circuit, non-container access null (JsonError leak nahi), Bcrypt
+  verify cost cap, Json parse depth limit, inline `@section` escape, JSON Patch
+  `move` prefix check, `@if()` empty condition, break/continue as exception,
+  `@set` overflow check, splitArgs trailing comma, CppTemplate `@@` escape,
+  functionName/namespaceName validation, JsonSchema patternProperties/exclusive
+  bounds/additionalItems, Bcrypt `$2a$`/`$2y$`, Jwt empty secret, SHA-1/256/MD5
+  digest idempotent, AES-CBC constant-time padding + seal/open.
+- **Core / utilities (23)**: RateLimiter atomic increment, Cache increment TTL,
+  ArenaAllocator alignment, `NOVA_CHECK_EQ` float truncation, ObjectPool slot leak,
+  FileCache atomic write, StringView rvalue, Cache getInt clamp, Log JSON escaping,
+  Logger deadlock, FileSink errors, ThreadPool self-join, ISO week, RingBuffer
+  bounds, Config::envBool case, EventLoop missed ticks, Api CORS headers, Math
+  geometric sign + fluent easing, Promise double-satisfy.
+- Tests: 8 naye bugfix test files (`HttpBugfixTest`, `DatabaseBugfixTest`,
+  `GameBugfixTest`, `FormatBugfixTest`, `ViewBugfixTest`, `JsonBugfixTest`,
+  `CryptoAuthBugfixTest`, `CoreBugfixTest`).
+
 ### Fixed (Windows CI — ViewParityTest CRLF)
 
 - **ViewParityTest**: fixture files Windows par CRLF ke saath checkout hoti hain

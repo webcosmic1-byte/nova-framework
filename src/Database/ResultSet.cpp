@@ -8,22 +8,25 @@
 namespace nova {
 
 ResultSet::ResultSet(std::vector<std::string> columns, std::vector<std::vector<Value>> rows)
-    : columns_(std::move(columns)), rows_(std::move(rows))
 {
+    data_->columns = std::move(columns);
+    data_->rows = std::move(rows);
 }
+
+const std::vector<std::string>& ResultSet::columnNames() const { return data_->columns; }
 
 const std::string& ResultSet::columnName(std::size_t column) const
 {
-    if (column >= columns_.size())
+    if (column >= data_->columns.size())
         throw DbError("column index out of range: " + std::to_string(column) +
-                      " (columnCount " + std::to_string(columns_.size()) + ")");
-    return columns_[column];
+                      " (columnCount " + std::to_string(data_->columns.size()) + ")");
+    return data_->columns[column];
 }
 
 int ResultSet::columnIndex(const std::string& name) const
 {
-    for (std::size_t i = 0; i < columns_.size(); ++i) {
-        if (columns_[i] == name) return static_cast<int>(i);
+    for (std::size_t i = 0; i < data_->columns.size(); ++i) {
+        if (data_->columns[i] == name) return static_cast<int>(i);
     }
     return -1;
 }
@@ -32,28 +35,32 @@ bool ResultSet::hasColumn(const std::string& name) const { return columnIndex(na
 
 const std::vector<Value>& ResultSet::values(std::size_t row) const
 {
-    if (row >= rows_.size())
+    if (row >= data_->rows.size())
         throw DbError("row index out of range: " + std::to_string(row) +
-                      " (rowCount " + std::to_string(rows_.size()) + ")");
-    return rows_[row];
+                      " (rowCount " + std::to_string(data_->rows.size()) + ")");
+    return data_->rows[row];
 }
 
 void ResultSet::clear()
 {
-    rows_.clear();
+    // Naya khaali buffer — pehle nikale hue Row apna data zinda rakhte hain.
+    data_ = std::make_shared<Data>();
 }
 
 // ---- Row ----
 
 std::size_t ResultSet::Row::size() const
 {
-    return set_ == nullptr ? 0 : set_->columnCount();
+    return data_ == nullptr ? 0 : data_->columns.size();
 }
 
 const Value& ResultSet::Row::get(std::size_t column) const
 {
-    if (set_ == nullptr) throw DbError("row is not attached to a result set");
-    const std::vector<Value>& values = set_->values(index_);
+    if (data_ == nullptr) throw DbError("row is not attached to a result set");
+    if (index_ >= data_->rows.size())
+        throw DbError("row index out of range: " + std::to_string(index_) +
+                      " (rowCount " + std::to_string(data_->rows.size()) + ")");
+    const std::vector<Value>& values = data_->rows[index_];
     if (column >= values.size())
         throw DbError("column index out of range: " + std::to_string(column) +
                       " (columnCount " + std::to_string(values.size()) + ")");
@@ -62,16 +69,25 @@ const Value& ResultSet::Row::get(std::size_t column) const
 
 const Value& ResultSet::Row::get(const std::string& column) const
 {
-    if (set_ == nullptr) throw DbError("row is not attached to a result set");
-    int index = set_->columnIndex(column);
+    if (data_ == nullptr) throw DbError("row is not attached to a result set");
+    int index = -1;
+    for (std::size_t i = 0; i < data_->columns.size(); ++i) {
+        if (data_->columns[i] == column) {
+            index = static_cast<int>(i);
+            break;
+        }
+    }
     if (index < 0) throw DbError("column not found: " + column);
     return get(static_cast<std::size_t>(index));
 }
 
 const std::vector<Value>& ResultSet::Row::values() const
 {
-    if (set_ == nullptr) throw DbError("row is not attached to a result set");
-    return set_->values(index_);
+    if (data_ == nullptr) throw DbError("row is not attached to a result set");
+    if (index_ >= data_->rows.size())
+        throw DbError("row index out of range: " + std::to_string(index_) +
+                      " (rowCount " + std::to_string(data_->rows.size()) + ")");
+    return data_->rows[index_];
 }
 
 } // namespace nova

@@ -51,12 +51,21 @@ bool slab2D(const Vec2& origin, const Vec2& delta, const Vec2& boxMin, const Vec
         if (t1 > tMin) {
             tMin = t1;
             hitNormal = axis == 0 ? Vec2(sign, 0.0f) : Vec2(0.0f, sign);
+        } else if (t1 == tMin && hitNormal.x == 0.0f && hitNormal.y == 0.0f) {
+            // t = 0 par hi touch ho rahe hain (t1 == tMin == 0) — phir bhi normal
+            // chahiye, warna caller ko separation direction nahi milti
+            hitNormal = axis == 0 ? Vec2(sign, 0.0f) : Vec2(0.0f, sign);
         }
         if (t2 < tMax) { tMax = t2; }
         if (tMin > tMax) { return false; }
     }
 
     if (tMin > 1.0f) { return false; }
+    // koi axis constrain hi nahi hua (delta zero / andar hi andar) -> motion ke
+    // ulta direction fallback
+    if (hitNormal.x == 0.0f && hitNormal.y == 0.0f) {
+        hitNormal = -delta.normalized();
+    }
     tEnter = tMin;
     normal = hitNormal;
     return true;
@@ -337,10 +346,59 @@ void PhysicsWorld::clear()
     contacts_.clear();
 }
 
+// ek step me itne se zyada sub-steps nahi (bahut tez body par bhi sasta rahe)
+int PhysicsWorld::subStepCount(float dt) const
+{
+    const int kMaxSubSteps = 64;
+    if (bodies_.empty()) { return 1; }
+
+    // sabse tez body ek step me kitna hilta hai
+    float maxDisplacement = 0.0f;
+    for (const Body& body : bodies_) {
+        if (body.isStatic()) { continue; }
+        const Vec2 acceleration = gravity + body.force * body.inverseMass();
+        const Vec2 velocity = body.velocity + acceleration * dt;
+        const float displacement = velocity.length() * dt;
+        if (displacement > maxDisplacement) { maxDisplacement = displacement; }
+    }
+
+    // sabse patli cheez (aadhi motai) — isse chhota move karna safe hai
+    float minFeature = 0.0f;
+    for (const Body& body : bodies_) {
+        const float feature = body.shape == Shape::Circle
+                                  ? body.radius
+                                  : std::min(body.halfExtents.x, body.halfExtents.y);
+        if (!(feature > 0.0f)) { continue; }
+        if (minFeature <= 0.0f || feature < minFeature) { minFeature = feature; }
+    }
+
+    if (minFeature <= 0.0f || !(maxDisplacement > 0.0f)) { return 1; }
+
+    const float ratio = maxDisplacement / (minFeature * 0.5f);
+    if (!(ratio > 1.0f)) { return 1; }
+    if (!(ratio < static_cast<float>(kMaxSubSteps))) { return kMaxSubSteps; }
+    return static_cast<int>(std::ceil(ratio));
+}
+
 void PhysicsWorld::step(float dt)
 {
     if (dt <= 0.0f) { return; }
 
+    // ---- sub-stepping ----
+    // discrete overlap-only detect fast body ko patli cheez ke paar se nikal
+    // deta hai (tunnelling). Ek step ko itne chhote hisson me todo ki har hisse
+    // me displacement sabse patli cheez ki aadhi motai se kam ho.
+    const int subSteps = subStepCount(dt);
+    const float subDt = dt / static_cast<float>(subSteps);
+    for (int s = 0; s < subSteps; ++s) {
+        // damping sirf pehle sub-step me, poore dt ke hisaab se — isse ek step ka
+        // result bilkul waisa hi rehta hai jaisa bina sub-stepping ke tha
+        stepOnce(subDt, s == 0 ? dt : 0.0f);
+    }
+}
+
+void PhysicsWorld::stepOnce(float dt, float dampingDt)
+{
     // ---- 1. integrate ----
     for (Body& body : bodies_) {
         if (body.isStatic()) {
@@ -349,8 +407,8 @@ void PhysicsWorld::step(float dt)
         }
         const Vec2 acceleration = gravity + body.force * body.inverseMass();
         body.velocity += acceleration * dt;
-        if (body.linearDamping > 0.0f) {
-            body.velocity = body.velocity / (1.0f + body.linearDamping * dt);
+        if (dampingDt > 0.0f && body.linearDamping > 0.0f) {
+            body.velocity = body.velocity / (1.0f + body.linearDamping * dampingDt);
         }
         body.position += body.velocity * dt;
         body.force = Vec2::zero();

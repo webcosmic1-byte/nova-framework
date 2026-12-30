@@ -9,6 +9,16 @@ namespace nova {
 
 namespace {
 
+// koi row jisme waqai data ho (sirf khaali rows wali file me trailing khaali line bhi row hai)
+bool hasContentRow(const std::vector<std::vector<std::string>>& rows)
+{
+    for (const auto& r : rows) {
+        if (!(r.size() == 1 && r[0].empty())) return true;
+    }
+    return false;
+}
+
+
 std::string escapeFieldImpl(std::string_view field, char delimiter)
 {
     bool needQuotes = false;
@@ -90,10 +100,12 @@ Csv::Rows Csv::parse(std::string_view text, char delimiter)
                 row.clear();
                 field.clear();
                 fieldStarted = false;
+            } else if (i + 1 >= text.size() && !rows.empty() && hasContentRow(rows)) {
+                // file ke aakhir wali khaali line (jaise "a,b\n\n") ko row mat banao —
+                // RFC 4180 me empty record nahi hota. Pehli line khaali ho (write({{""}}) == "\n")
+                // to usko row hi maano, warna round-trip tootta hai.
             } else {
-                // khaali line = ek khaali field wali row (write/parse round-trip ke liye).
-                // Pehle aakhri newline ko "trailing newline" maan kar chhod diya jata tha,
-                // isliye write({{ "" }}) ka lone '\n' wapas 0 rows ban jata tha.
+                // khaali line = ek khaali field wali row
                 row.push_back(std::string());
                 rows.push_back(std::move(row));
                 row.clear();

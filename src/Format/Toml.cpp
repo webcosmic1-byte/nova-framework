@@ -6,6 +6,7 @@
 #include <nova/Format/FormatError.hpp>
 
 #include <cctype>
+#include <limits>
 #include <cstdlib>
 #include <iomanip>
 #include <fstream>
@@ -189,7 +190,13 @@ private:
             while (!eof() && peek() != '\n') advance();
         }
         if (eof()) return;
-        if (peek() == '\r') advance();
+        if (peek() == '\r') {
+            advance();
+            // EOF par akela CR bhi line terminator hai (pehle throw hota tha)
+            if (eof()) return;
+            if (peek() == '\n') advance();
+            return;
+        }
         if (!eof() && peek() == '\n') {
             advance();
             return;
@@ -457,18 +464,41 @@ private:
         }
     }
 
+    // base ke hisaab se valid digit?
+    static bool isDigitInBase(char ch, int base)
+    {
+        if (ch >= '0' && ch <= '9') return (ch - '0') < base;
+        if (base == 16) return (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+        return false;
+    }
+
     static Json tokenToJson(const std::string& token)
     {
         if (token == "true") return Json(true);
         if (token == "false") return Json(false);
-        if (token == "inf" || token == "+inf" || token == "-inf" || token == "nan" || token == "+nan" || token == "-nan") {
-            return Json(token);   // JSON me inf/nan nahi hai — string ki tarah rakho
+        // TOML spec: inf / nan float values hain — double hi rakho, warna
+        // dump(parse("x = inf")) ka type badal jata tha
+        if (token == "inf" || token == "+inf") return Json(std::numeric_limits<double>::infinity());
+        if (token == "-inf") return Json(-std::numeric_limits<double>::infinity());
+        if (token == "nan" || token == "+nan" || token == "-nan") {
+            return Json(std::numeric_limits<double>::quiet_NaN());
         }
 
         // date / time (2024-01-01, 07:32:00, 2024-01-01T07:32:00Z) -> string
         if (token.find(':') != std::string::npos ||
             (token.size() >= 10 && token[4] == '-' && token[7] == '-')) {
             return Json(token);
+        }
+
+        // '_' sirf digits ke beech me allowed (1_000 ok, _1 / 1__2 / 0x_1 nahi)
+        const bool prefixed = token.size() > 2 && token[0] == '0' &&
+                              (token[1] == 'x' || token[1] == 'o' || token[1] == 'b');
+        const int radix = prefixed ? (token[1] == 'x' ? 16 : (token[1] == 'o' ? 8 : 2)) : 10;
+        for (std::size_t i = 0; i < token.size(); ++i) {
+            if (token[i] != '_') continue;
+            const bool leftOk = i > 0 && isDigitInBase(token[i - 1], radix);
+            const bool rightOk = i + 1 < token.size() && isDigitInBase(token[i + 1], radix);
+            if (!leftOk || !rightOk) throw FormatError("Toml::parse: galat number: " + token);
         }
 
         std::string clean;
@@ -480,7 +510,10 @@ private:
         try {
             if (clean.size() > 2 && clean[0] == '0' && (clean[1] == 'x' || clean[1] == 'o' || clean[1] == 'b')) {
                 const int base = (clean[1] == 'x') ? 16 : (clean[1] == 'o' ? 8 : 2);
-                const unsigned long long value = std::stoull(clean.substr(2), nullptr, base);
+                std::size_t used = 0;
+                const unsigned long long value = std::stoull(clean.substr(2), &used, base);
+                // "0x1G" / "0b12" pehle chupchap accept ho jate the
+                if (used != clean.size() - 2) throw FormatError("Toml::parse: galat number: " + token);
                 return Json(static_cast<long long>(value));
             }
 

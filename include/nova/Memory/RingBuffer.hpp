@@ -57,11 +57,33 @@ public:
 
     T& front() { return (*this)[0]; }
     const T& front() const { return (*this)[0]; }
-    T& back() { return (*this)[size_ - 1]; }
-    const T& back() const { return (*this)[size_ - 1]; }
+    T& back()
+    {
+        if (size_ == 0) throw std::out_of_range("RingBuffer::back: buffer khaali hai");
+        return (*this)[size_ - 1];
+    }
+    const T& back() const
+    {
+        if (size_ == 0) throw std::out_of_range("RingBuffer::back: buffer khaali hai");
+        return (*this)[size_ - 1];
+    }
 
-    T& operator[](std::size_t index) { return buffer_[(head_ + index) % capacity_]; }
-    const T& operator[](std::size_t index) const { return buffer_[(head_ + index) % capacity_]; }
+    // capacity_ == 0 par % capacity_ = division by zero (SIGFPE), aur
+    // size_ se bahar index par bhi kuch bhi mil jata tha.
+    T& operator[](std::size_t index)
+    {
+        if (capacity_ == 0 || index >= size_) {
+            throw std::out_of_range("RingBuffer::operator[]: index out of range");
+        }
+        return buffer_[(head_ + index) % capacity_];
+    }
+    const T& operator[](std::size_t index) const
+    {
+        if (capacity_ == 0 || index >= size_) {
+            throw std::out_of_range("RingBuffer::operator[]: index out of range");
+        }
+        return buffer_[(head_ + index) % capacity_];
+    }
 
     std::size_t size() const { return size_; }
     std::size_t capacity() const { return capacity_; }

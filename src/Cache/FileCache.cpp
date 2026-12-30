@@ -4,11 +4,34 @@
 #include <nova/File/Directory.hpp>
 #include <nova/File/FileSystem.hpp>
 
+#include <atomic>
 #include <chrono>
+#include <cstdio>
 
 namespace nova {
 
 namespace {
+
+// temp file ka unique naam (do writers ek doosre ki temp file na mitayein)
+std::string uniqueSuffix()
+{
+    static std::atomic<unsigned long long> counter{0};
+    return std::to_string(static_cast<unsigned long long>(counter.fetch_add(1)));
+}
+
+// Atomic replace: pehle temp file me poora likho, phir rename se target par.
+// POSIX par rename() atomic hai; Windows par target pehle se ho to fail hota
+// hai, isliye wahan remove + rename fallback.
+void writeAtomic(const std::string& path, const std::string& text)
+{
+    const std::string tmp = path + ".tmp." + uniqueSuffix();
+    FileSystem::writeAll(tmp, text);
+    if (std::rename(tmp.c_str(), path.c_str()) == 0) return;
+    std::remove(path.c_str());
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        FileSystem::remove(tmp);   // dono fail: temp file chhod kar mat jao
+    }
+}
 
 std::int64_t nowSeconds()
 {
@@ -34,6 +57,12 @@ std::string FileCache::pathFor(const std::string& key) const
 
 bool FileCache::fetch(const std::string& key, Json& value, std::int64_t& expiresAt)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return fetchLocked(key, value, expiresAt);
+}
+
+bool FileCache::fetchLocked(const std::string& key, Json& value, std::int64_t& expiresAt)
+{
     const std::string path = pathFor(key);
     if (!FileSystem::exists(path)) return false;
 
@@ -41,13 +70,12 @@ bool FileCache::fetch(const std::string& key, Json& value, std::int64_t& expires
     try {
         entry = Json::parse(FileSystem::readAll(path));
     } catch (...) {
-        FileSystem::remove(path);   // tooti hui file = miss
+        // Pehle yahan file delete hoti thi: writer ki aadhi likhi file padh kar
+        // reader usay mita deta tha. Ab sirf miss maano — store() atomic
+        // rename se likhta hai, isliye delete ki zaroorat nahi.
         return false;
     }
-    if (!entry.isObject() || !entry.contains("value")) {
-        FileSystem::remove(path);
-        return false;
-    }
+    if (!entry.isObject() || !entry.contains("value")) return false;
 
     const std::int64_t expires = entry.contains("expires") && entry["expires"].isNumber()
                                          ? entry["expires"].toLong()
@@ -64,15 +92,52 @@ bool FileCache::fetch(const std::string& key, Json& value, std::int64_t& expires
 
 void FileCache::store(const std::string& key, const Json& value, std::int64_t expiresAt)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
+    storeLocked(key, value, expiresAt);
+}
+
+void FileCache::storeLocked(const std::string& key, const Json& value, std::int64_t expiresAt)
+{
     Json entry = Json::object();
     entry["key"] = Json(key);
     entry["expires"] = Json(static_cast<long long>(expiresAt));
     entry["value"] = value;
-    FileSystem::writeAll(pathFor(key), entry.dump());
+    writeAtomic(pathFor(key), entry.dump());
+}
+
+bool FileCache::storeIfAbsent(const std::string& key, const Json& value, std::int64_t expiresAt)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    Json existing;
+    std::int64_t existingExpires = 0;
+    if (fetchLocked(key, existing, existingExpires)) return false;
+    storeLocked(key, value, expiresAt);
+    return true;
+}
+
+bool FileCache::incrementIfBelow(const std::string& key, long long limit, int decaySeconds,
+                                 long long& newValue)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    Json value;
+    std::int64_t expiresAt = 0;
+    long long current = 0;
+    const bool found = fetchLocked(key, value, expiresAt);
+    if (found && value.isNumber()) current = value.toLong();
+    if (found && current >= limit) {
+        newValue = current;
+        return false;
+    }
+    newValue = current + 1;
+    const std::int64_t nextExpires =
+        found ? expiresAt : (decaySeconds > 0 ? nowSeconds() + decaySeconds : 0);
+    storeLocked(key, Json(newValue), nextExpires);
+    return true;
 }
 
 bool FileCache::remove(const std::string& key)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     const std::string path = pathFor(key);
     if (!FileSystem::exists(path)) return false;
     FileSystem::remove(path);
@@ -81,6 +146,7 @@ bool FileCache::remove(const std::string& key)
 
 void FileCache::clear()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (directory_.empty() || !FileSystem::exists(directory_)) return;
     Directory dir(directory_);
     for (const auto& file : dir.files()) {
@@ -92,6 +158,7 @@ void FileCache::clear()
 
 std::vector<std::string> FileCache::keys()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> out;
     if (directory_.empty() || !FileSystem::exists(directory_)) return out;
 

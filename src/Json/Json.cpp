@@ -4,6 +4,7 @@
 
 #include <nova/Json/JsonPointer.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <new>
 #include <ostream>
@@ -38,6 +39,38 @@ nlohmann::json::json_pointer makePointer(const std::string& text)
         return nlohmann::json::json_pointer(text);
     } catch (const nlohmann::json::exception& e) {
         throw JsonPointerError(e.what());
+    }
+}
+
+// nlohmann ka parser recursive-descent hai aur koi depth cap nahi lagata —
+// [[[[... (kuch lakh bytes) stack blow kar deta hai (SIGSEGV, JsonParseError nahi).
+// Isliye parse se pehle raw text ka nesting depth gin kar reject karte hain.
+const std::size_t kMaxParseDepth = 512;
+
+void checkNestingDepth(const std::string& text)
+{
+    std::size_t depth = 0;
+    std::size_t deepest = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (char c : text) {
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (c == '\\') escaped = true;
+            else if (c == '"') inString = false;
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+        } else if (c == '[' || c == '{') {
+            if (++depth > deepest) deepest = depth;
+            if (deepest > kMaxParseDepth) {
+                throw JsonParseError("nova::Json::parse: nesting depth " +
+                                     std::to_string(kMaxParseDepth) + " se zyada hai");
+            }
+        } else if ((c == ']' || c == '}') && depth > 0) {
+            --depth;
+        }
     }
 }
 
@@ -101,6 +134,18 @@ void validatePatchOps(nlohmann::json& doc, const nlohmann::json& patch)
             }
             if (kind == "move" && !doc.contains(from)) {
                 throw JsonRangeError("nova::Json::patch: from path maujood nahi: " + from.to_string());
+            }
+            // RFC 6902 §4.4: "move" me from, path ka proper prefix nahi ho sakta
+            // (from /a, path /a/b -> nlohmann /a hata kar uski value /a/b me daal deta tha).
+            // "copy" ke liye ye legal hai, isliye wahan check nahi.
+            if (kind == "move") {
+                const std::string fromStr = from.to_string();
+                const std::string pathStr = ptr.to_string();
+                if (fromStr.size() < pathStr.size() && pathStr[fromStr.size()] == '/' &&
+                    pathStr.compare(0, fromStr.size(), fromStr) == 0) {
+                    throw JsonRangeError("nova::Json::patch: move me from, path ka prefix nahi ho sakta: " +
+                                         from.to_string() + " -> " + ptr.to_string());
+                }
             }
         }
         // op valid hai -> ab ise apply kar do, taaki agla op isi updated document par
@@ -221,6 +266,7 @@ Json Json::binary(const std::vector<std::uint8_t>& bytes)
 
 Json Json::parse(const std::string& text)
 {
+    checkNestingDepth(text);
     try {
         return Json(std::make_unique<Impl>(nlohmann::json::parse(text)));
     } catch (const nlohmann::json::exception& e) {
@@ -231,6 +277,7 @@ Json Json::parse(const std::string& text)
 bool Json::tryParse(const std::string& text, Json& out)
 {
     try {
+        checkNestingDepth(text);
         out = Json(std::make_unique<Impl>(nlohmann::json::parse(text)));
         return true;
     } catch (...) {
@@ -240,6 +287,11 @@ bool Json::tryParse(const std::string& text, Json& out)
 
 bool Json::isValid(const std::string& text)
 {
+    try {
+        checkNestingDepth(text);
+    } catch (const JsonError&) {
+        return false;
+    }
     return nlohmann::json::accept(text);
 }
 

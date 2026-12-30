@@ -30,6 +30,9 @@ public:
     static bool isVideo(std::string_view mimeType);
     static bool isArchive(std::string_view mimeType);
 
+    // "TEXT/PLAIN; charset=utf-8" -> "text/plain" (sabhi predicates isi ko use karte hain)
+    static std::string normalize(std::string_view mimeType);
+
     static std::string fallback();     // "application/octet-stream"
 };
 

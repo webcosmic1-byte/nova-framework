@@ -1,14 +1,35 @@
 #pragma once
 
+#include <cctype>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <nova/Database/DbError.hpp>
 #include <nova/Database/ResultSet.hpp>
 #include <nova/Database/Value.hpp>
 
 namespace nova {
+
+// ============================================================
+//  validateSavepointName — savepoint naam ka identifier check
+//
+//  Connection aur teeno driver isi ko use karte hain, taaki
+//  driver->savepoint("x; DROP TABLE t") bhi DbError de.
+// ============================================================
+inline std::string validateSavepointName(const std::string& name)
+{
+    bool ok = !name.empty() && name.size() <= 64;
+    for (std::size_t i = 0; ok && i < name.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(name[i]);
+        const bool letter = std::isalpha(ch) != 0 || ch == '_';
+        const bool digit = std::isdigit(ch) != 0;
+        ok = (i == 0) ? letter : (letter || digit);
+    }
+    if (!ok) throw DbError("savepoint name is not a valid identifier: '" + name + "'");
+    return name;
+}
 
 // ============================================================
 //  nova::Statement — ek prepared statement ka driver-side handle
@@ -83,6 +104,13 @@ public:
     virtual void savepoint(const std::string& name) = 0;
     virtual void releaseSavepoint(const std::string& name) = 0;
     virtual void rollbackTo(const std::string& name) = 0;
+
+    // Statement isi token ko weak_ptr me rakhta hai: driver destroy hone ke
+    // baad statement dangling reference par call karne ke bajaye DbError deta hai.
+    std::weak_ptr<int> lifetimeToken() const { return lifetime_; }
+
+protected:
+    std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
 };
 
 // ============================================================
