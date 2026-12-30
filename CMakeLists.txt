@@ -199,6 +199,16 @@ if (NOVA_ENABLE_HTTP3)
             if (TARGET picotls-minicrypto)
                 target_compile_definitions(picotls-minicrypto PRIVATE _WINDOWS)
             endif ()
+            # picotls.h Windows par "wincompat.h" include karta hai, aur wo file
+            # picotls me nahi — picoquic ke `picoquic/` folder me hai. Isliye picotls
+            # ke targets ko picoquic ka include dir bhi dete hain (warna MSVC me
+            # C1083: Cannot open include file: 'wincompat.h').
+            foreach (_nova_ptls_tgt IN ITEMS picotls-core picotls-minicrypto)
+                if (TARGET ${_nova_ptls_tgt})
+                    target_include_directories(${_nova_ptls_tgt} PRIVATE
+                            "${nova_picoquic_SOURCE_DIR}/picoquic")
+                endif ()
+            endforeach ()
         endif ()
         # picotls apne test binaries bhi unconditionally banata hai — unhe build
         # se hata dete hain (ALL se EXCLUDE) taaki `cmake --build build` jaldi ho.

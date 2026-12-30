@@ -4,6 +4,16 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI build — picotls wincompat.h + wintimeofday)
+
+- **CMake**: picotls ka `picotls.h` Windows par `wincompat.h` include karta hai, aur wo
+  file picotls me nahi — picoquic ke `picoquic/` folder me hai. Isliye WIN32 par
+  `picotls-core` / `picotls-minicrypto` ko `${nova_picoquic_SOURCE_DIR}/picoquic` include
+  dir milta hai (pehle MSVC me `C1083: Cannot open include file: 'wincompat.h'`).
+- **Http3**: `wincompat.h` `gettimeofday` ko `wintimeofday` par map karta hai par wo
+  function kahin define nahi hota -> link par unresolved symbol. `QuicTransport.cpp` me
+  uski chhoti Win32 definition (`GetSystemTimeAsFileTime`) add ki.
+
 ### Fixed (Windows CI — FindPkgConfig shim hamesha, detection par bharosa nahi)
 
 - **CMake**: pichli koshish me shim sirf tab banti thi jab `find_program(pkg-config)` kuch

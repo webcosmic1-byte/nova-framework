@@ -41,9 +41,31 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#endif
+#endif // _WINDOWS
 
 #endif // NOVA_HAS_HTTP3
+
+#if defined(NOVA_HAS_HTTP3) && (defined(_WINDOWS) || defined(_WIN32))
+// picotls Windows par wincompat.h ke through gettimeofday ko wintimeofday par
+// map karta hai, par wo function kahin define nahi hota (picoquic me sirf
+// declaration hai) -> link par "unresolved external symbol wintimeofday" aata
+// hai. Isliye yahan uski chhoti si definition de dete hain (Win32
+// GetSystemTimeAsFileTime se microseconds).
+extern "C" int wintimeofday(struct timeval* tv, struct timezone* tz)
+{
+    (void)tz;
+    if (tv == nullptr) { return -1; }
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    const unsigned long long ticks =
+            (static_cast<unsigned long long>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    // 1601-01-01 se 100-ns ticks -> unix epoch (1970-01-01)
+    const unsigned long long unixTicks = ticks - 116444736000000000ULL;
+    tv->tv_sec = static_cast<long>(unixTicks / 10000000ULL);
+    tv->tv_usec = static_cast<long>((unixTicks % 10000000ULL) / 10ULL);
+    return 0;
+}
+#endif
 
 namespace nova {
 namespace Http3 {
