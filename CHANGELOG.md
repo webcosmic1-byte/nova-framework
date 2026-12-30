@@ -4,6 +4,14 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — stuck POLLHUP connection, Http2Test diagnostics)
+
+- **Http/Server**: POLLHUP par out me pada data bhejne ki koshish hoti hai (onWritable) aur
+  phir connection band — Windows par POLLHUP ke saath POLLWRNORM aata hi nahi, isliye dead
+  peer wala connection hamesha conns me pada rehta tha (`activeConnections()` 1 reh jaata).
+- **Http2Test**: HTTP/1.1 response galat aane par `[diag]`/`[diag2]`/`[diag3]` — accepted/
+  requests counters aur ek naya server probe.
+
 ### Fixed (Windows CI tests — Disk::list separators, half-close response drop)
 
 - **Storage/Disk::list()**: Windows par `listRecursive()` backslash wale paths deta hai,

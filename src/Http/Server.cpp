@@ -953,7 +953,12 @@ void Server::acceptLoop()
                     // khud closing set karta hai.
                     if (!c->inFlight.load()) {
                         if (!c->closing.load()) c->closing.store(true);
-                        if (!wantWrite(*c)) closeConn(c);
+                        // out me kuch pada ho to bhejne ki koshish karo — warna
+                        // dead peer wala connection hamesha conns me pada rehta tha
+                        // (Windows par POLLHUP ke saath POLLWRNORM aata hi nahi,
+                        // isliye onWritable kabhi call nahi hota tha).
+                        if (wantWrite(*c) && c->fd != kInvalidSocket) onWritable(c);
+                        if (c->fd != kInvalidSocket && !wantWrite(*c)) closeConn(c);
                     }
                 }
             }

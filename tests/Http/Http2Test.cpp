@@ -866,6 +866,8 @@ NOVA_TEST_MAIN("nova::Http::Hpack + Http2")
         sock.close();
 
         // ---- wahi server HTTP/1.1 bhi chalata hai ----
+        const std::size_t acceptedBefore = server.connectionCount();
+        const std::size_t requestsBefore = server.requestCount();
         RawSocket http1;
         NOVA_CHECK_TRUE(http1.connectTo(port));
         NOVA_CHECK_TRUE(http1.send("GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"));
@@ -873,17 +875,50 @@ NOVA_TEST_MAIN("nova::Http::Hpack + Http2")
         if (raw.find("HTTP/1.1 200 OK") != 0) {
             // Windows CI par yahi check fail hua tha (response khali aaya) — kya
             // mila wo stderr par chhapo taaki agle run me wajah dikhe.
-            std::fprintf(stderr, "[diag] HTTP/1.1 raw size=%zu first=[%.120s] conns=%zu\n",
-                         raw.size(), raw.c_str(), server.activeConnections());
-            // doosri koshish: agar ye chalti hai to pehli connection ke saath
-            // kuch transient hua tha (h2 connection ka teardown).
+            std::fprintf(stderr,
+                         "[diag] raw=%zu first=[%.80s] conns=%zu accepted=%zu(+%zu) "
+                         "requests=%zu(+%zu)\n",
+                         raw.size(), raw.c_str(), server.activeConnections(),
+                         server.connectionCount(),
+                         server.connectionCount() - acceptedBefore, server.requestCount(),
+                         server.requestCount() - requestsBefore);
+            // doosri koshish usi server par
             RawSocket http1b;
             const bool c2 = http1b.connectTo(port);
             const bool s2 = c2 && http1b.send("GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\n"
                                               "Connection: close\r\n\r\n");
             const std::string raw2 = s2 ? http1b.readAll() : std::string();
-            std::fprintf(stderr, "[diag2] retry connect=%d send=%d size=%zu first=[%.120s]\n",
-                         static_cast<int>(c2), static_cast<int>(s2), raw2.size(), raw2.c_str());
+            std::fprintf(stderr, "[diag2] retry connect=%d send=%d size=%zu accepted=%zu requests=%zu\n",
+                         static_cast<int>(c2), static_cast<int>(s2), raw2.size(),
+                         server.connectionCount(), server.requestCount());
+            // teesri koshish: bilkul naya server (HTTP/1.1 is process me chalta hai ya nahi)
+            {
+                Router r2;
+                r2.get("/hello", [](const Http::Request&, Http::Response& res) {
+                    res.setHeader("Content-Type", "text/plain");
+                    res.setBody("hello h2c");
+                });
+                Server fresh(r2);
+                fresh.setHost("127.0.0.1").setPort(0).setThreads(2);
+                const bool started = fresh.startAsync();
+                RawSocket h3;
+                bool c3 = false;
+                bool s3 = false;
+                std::string raw3;
+                if (started) {
+                    c3 = h3.connectTo(fresh.boundPort());
+                    s3 = c3 && h3.send("GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                       "Connection: close\r\n\r\n");
+                    if (s3) raw3 = h3.readAll();
+                }
+                std::fprintf(stderr, "[diag3] fresh server started=%d connect=%d send=%d size=%zu "
+                             "accepted=%zu requests=%zu first=[%.60s]\n",
+                             static_cast<int>(started), static_cast<int>(c3), static_cast<int>(s3),
+                             raw3.size(), fresh.connectionCount(), fresh.requestCount(),
+                             raw3.c_str());
+                fresh.stop();
+                fresh.wait();
+            }
             std::fflush(stderr);
         }
         NOVA_CHECK_TRUE(raw.find("HTTP/1.1 200 OK") == 0);
