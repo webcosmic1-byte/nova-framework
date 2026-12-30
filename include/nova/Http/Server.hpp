@@ -94,6 +94,9 @@ public:
     bool start();                                      // blocking
     bool startAsync();                                 // thread me
     void stop();
+    // accept band karke in-flight requests ko drain karo (max drainTimeoutMs), phir wait()
+    // return true = sab connections drain ho gaye
+    bool shutdown(int drainTimeoutMs = 2000);
     bool isRunning() const;
     void wait();                                       // background thread join
 

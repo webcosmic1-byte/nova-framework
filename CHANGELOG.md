@@ -4,6 +4,37 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section C — backend: auth, queue, mail, storage, HTTP upgrade, API layer, i18n)
+
+- **Auth & security**: `nova::ApiKey` (multi-key, header/query, constant-time), `SessionAuth`
+  (login/logout/check, remember-me cookie), `Rbac` (roles, permissions, inheritance, gates),
+  `Csrf` (per-session token + middleware, `csrfField()`), full `Cors` (origins/credentials/
+  exposed/max-age/preflight), `SecurityHeaders` (CSP, HSTS, X-Frame, X-Content-Type, Referrer,
+  Permissions), `HtmlSanitizer` (allowlist) — `docs/auth.md`.
+- **Queue + Scheduler**: `nova::Queue` (memory + file drivers, `Job` delay/retry/failed store,
+  `Worker`, `JobRegistry`), `nova::Scheduler` (every minute/hourly/daily/weekly + cron-like) —
+  `docs/queue.md`.
+- **Mail + Notifications**: `Mail::Message` (RFC 5322 MIME, base64 attachments, multipart),
+  `MailBuilder` + template bodies, `SmtpClient` (AUTH LOGIN/PLAIN, fake-server tested),
+  `Transport` (log / sendmail), `Notification` + channels — `docs/mail.md`.
+- **File Storage**: `Storage::Disk` (path-traversal safe), HMAC `SignedUrl`, `S3Driver`
+  (AWS SigV4 signing, presigned URLs, list/get/put/delete), `ImageInfo`, `storeUpload` —
+  `docs/storage.md`.
+- **HTTP upgrade**: middleware pipeline (`Router::use/useAfter/group`, before/after,
+  short-circuit), router upgrade (regex `{id:\d+}`, optional `{id?}`, named routes + route cache),
+  `MultipartForm` upload parsing, chunked + SSE streaming, ETag/Last-Modified 304 cache,
+  content negotiation, gzip middleware, graceful shutdown + signals, `Client` retry/timeout/
+  proxy/cookie jar/multipart/download, `Bench` — `docs/http.md`.
+- **API layer**: `Api::openApi()` (OpenAPI 3.0 JSON from routes), `Resource` transformer,
+  `Paginator` (page/per_page + meta/links), API versioning (prefix + header), `Webhook`
+  (sign/verify/deliver/retry), Validator upgrade (dot notation, wildcards, custom messages,
+  file/image, unique callback), error envelope + codes — `docs/api.md`.
+- **i18n + Markdown**: `nova::I18n` (catalogs, locale switch, pluralisation, Accept-Language),
+  `nova::Markdown::render` — `docs/i18n.md`.
+- Tests: `AuthSecurityTest` (254), `QueueTest` (193) + `SchedulerTest` (173), `MailTest` (212),
+  `StorageTest` (230), `HttpUpgradeTest` (198), `ApiUpgradeTest` (291), `I18nTest` (77) +
+  `MarkdownTest` (84).
+
 ### Fixed (2026-12-30 bug review — 135 bugs)
 
 - **HTTP (13)**: `Expect: 100-continue` ab handle hota hai (100 Continue ya turant

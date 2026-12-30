@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <regex>
 
 #include <nova/String/Wildcard.hpp>
 #include <nova/View/View.hpp>
@@ -51,15 +52,23 @@ bool isParamToken(const std::string& token)
     return token.size() >= 3 && token.front() == '{' && token.back() == '}';
 }
 
-// "{id?}" -> name="id", kind='?'
-void parseParamToken(const std::string& token, std::string& name, char& kind)
+// "{id?}" -> name="id", kind='?';  "{id:\d+}" -> name="id", regex="\d+"
+void parseParamToken(const std::string& token, std::string& name, char& kind,
+                     std::string* regexOut = nullptr)
 {
     name = token.substr(1, token.size() - 2);
     kind = ' ';
+    std::string regexExpr;
+    const std::size_t colon = name.find(':');
+    if (colon != std::string::npos) {
+        regexExpr = name.substr(colon + 1);
+        name = name.substr(0, colon);
+    }
     if (!name.empty() && (name.back() == '?' || name.back() == '*')) {
         kind = name.back();
         name.pop_back();
     }
+    if (regexOut != nullptr) *regexOut = regexExpr;
 }
 
 bool matchSegments(const std::vector<std::string>& pat, std::size_t pi,
@@ -72,7 +81,24 @@ bool matchSegments(const std::vector<std::string>& pat, std::size_t pi,
     if (isParamToken(token)) {
         std::string name;
         char kind = ' ';
-        parseParamToken(token, name, kind);
+        std::string regexExpr;
+        parseParamToken(token, name, kind, &regexExpr);
+
+        if (!regexExpr.empty() && kind == ' ') {
+            // regex constraint: poora segment match hona chahiye
+            if (si >= seg.size()) return false;
+            bool matched = false;
+            try {
+                matched = std::regex_match(seg[si], std::regex(regexExpr));
+            } catch (const std::regex_error&) {
+                return false;                    // galat regex = kabhi match nahi
+            }
+            if (!matched) return false;
+            params[name] = seg[si];
+            if (matchSegments(pat, pi + 1, seg, si + 1, params)) return true;
+            params.erase(name);
+            return false;
+        }
 
         if (kind == '*') {
             // baaki ka poora path (khali bhi ho sakta hai) — ye catch-all sirf last token ho sakta hai
@@ -220,6 +246,12 @@ Router& Router::middleware(const std::vector<std::string>& names)
     return *this;
 }
 
+Router& Router::middlewareFn(Middleware fn)
+{
+    if (!routes_.empty()) routes_.back().middlewareFns.push_back(std::move(fn));
+    return *this;
+}
+
 Router& Router::where(const std::string& param, const std::string& wildcardPattern)
 {
     if (!routes_.empty()) routes_.back().where[param] = wildcardPattern;
@@ -239,6 +271,18 @@ Router& Router::use(const std::string& middlewareName, Middleware fn)
 Router& Router::use(Middleware fn)
 {
     globalMiddleware_.push_back(std::move(fn));
+    return *this;
+}
+
+Router& Router::use(const Http::MiddlewareDef& def)
+{
+    globalStages_.add(def.name, def.before, def.after);
+    return *this;
+}
+
+Router& Router::useAfter(std::function<void(const Http::Request&, Http::Response&)> fn)
+{
+    if (fn) globalAfter_.push_back(std::move(fn));
     return *this;
 }
 
@@ -358,6 +402,8 @@ bool Router::dispatch(Http::Request& request, Http::Response& response) const
     const Route& r = routes_[static_cast<std::size_t>(m.routeIndex)];
     request.setParams(m.params);
 
+    Http::MiddlewareRun runState;
+    if (!globalStages_.empty() && !globalStages_.run(request, response, runState)) return true;
     for (const auto& fn : globalMiddleware_) {
         if (fn && !fn(request, response)) return true;
     }
@@ -365,6 +411,9 @@ bool Router::dispatch(Http::Request& request, Http::Response& response) const
         const auto it = namedMiddleware_.find(middlewareName);
         if (it == namedMiddleware_.end() || !it->second) continue;
         if (!it->second(request, response)) return true;
+    }
+    for (const auto& fn : r.middlewareFns) {
+        if (fn && !fn(request, response)) return true;
     }
 
     // Middleware ne response par jo headers lagaye (jaise CORS), wo handler ke baad
@@ -376,6 +425,11 @@ bool Router::dispatch(Http::Request& request, Http::Response& response) const
 
     for (const auto& h : middlewareHeaders) {
         if (!response.hasHeader(h.first)) response.setHeader(h.first, h.second);
+    }
+    // after hooks: handler ke baad (ETag, gzip, logging...) — registration order me
+    if (!runState.entered.empty()) globalStages_.runAfter(request, response, runState);
+    for (const auto& hook : globalAfter_) {
+        if (hook) hook(request, response);
     }
     return true;
 }
@@ -465,6 +519,69 @@ std::string Router::url(const std::string& routeName,
     return out.empty() ? "/" : out;
 }
 
+std::string Router::route(const std::string& routeName,
+                          const std::map<std::string, std::string>& params) const
+{
+    return url(routeName, params);
+}
+
+// ============================================================
+//  route cache — dump / load
+// ============================================================
+
+std::string Router::dumpRoutes() const
+{
+    Json out = Json::array();
+    for (const auto& r : routes_) {
+        Json item = Json::object();
+        item["method"] = r.method;
+        item["pattern"] = r.pattern;
+        item["name"] = r.name;
+        Json middleware = Json::array();
+        for (const auto& m : r.middleware) middleware.pushBack(Json(m));
+        item["middleware"] = middleware;
+        Json where = Json::object();
+        for (const auto& w : r.where) where[w.first] = w.second;
+        item["where"] = where;
+        out.pushBack(item);
+    }
+    return out.dump();
+}
+
+bool Router::loadRoutes(const std::string& json, std::string* error)
+{
+    Json parsed;
+    if (!Json::tryParse(json, parsed)) {
+        if (error != nullptr) *error = "route cache ka json galat hai";
+        return false;
+    }
+    if (!parsed.isArray()) {
+        if (error != nullptr) *error = "route cache ek array hona chahiye";
+        return false;
+    }
+    const Json list = parsed;             // const view: operator[] copy deta hai
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const Json item = list[i];
+        if (!item.isObject()) continue;
+        Route r;
+        r.method = item.value("method", Json("*")).asString();
+        r.pattern = item.value("pattern", Json("/")).asString();
+        r.name = item.value("name", Json("")).asString();
+        if (item.contains("middleware") && item["middleware"].isArray()) {
+            for (const auto& m : item["middleware"]) {
+                if (m.isString()) r.middleware.push_back(m.asString());
+            }
+        }
+        if (item.contains("where") && item["where"].isObject()) {
+            for (const auto& kv : item["where"].items()) {
+                if (kv.second.isString()) r.where[kv.first] = kv.second.asString();
+            }
+        }
+        routes_.push_back(std::move(r));      // handler khali: sirf matching ke liye
+    }
+    return true;
+}
+
 // ============================================================
 //  fallbacks
 // ============================================================
@@ -517,6 +634,8 @@ void Router::clear()
 {
     routes_.clear();
     globalMiddleware_.clear();
+    globalAfter_.clear();
+    globalStages_.clear();
     namedMiddleware_.clear();
     prefix_.clear();
     groupMiddleware_.clear();

@@ -252,6 +252,43 @@ add_library(nova
         src/Game/Audio.cpp
         src/Game/Renderer.cpp
         src/Game/NavMesh.cpp
+        src/Auth/ApiKey.cpp
+        src/Auth/SessionAuth.cpp
+        src/Auth/Rbac.cpp
+        src/Auth/Csrf.cpp
+        src/Security/Cors.cpp
+        src/Security/SecurityHeaders.cpp
+        src/Security/Sanitizer.cpp
+        src/Queue/Job.cpp
+        src/Queue/MemoryQueue.cpp
+        src/Queue/FileQueue.cpp
+        src/Queue/JobRegistry.cpp
+        src/Queue/Queue.cpp
+        src/Queue/Worker.cpp
+        src/Scheduler/Scheduler.cpp
+        src/Mail/Message.cpp
+        src/Mail/MailBuilder.cpp
+        src/Mail/SmtpClient.cpp
+        src/Mail/Transport.cpp
+        src/Notification/Notification.cpp
+        src/Storage/Disk.cpp
+        src/Storage/SignedUrl.cpp
+        src/Storage/S3Driver.cpp
+        src/Storage/ImageInfo.cpp
+        src/Storage/Upload.cpp
+        src/Http/Middleware.cpp
+        src/Http/Multipart.cpp
+        src/Http/Stream.cpp
+        src/Http/Bench.cpp
+        src/Http/GracefulShutdown.cpp
+        src/Api/Envelope.cpp
+        src/Api/Resource.cpp
+        src/Api/Paginator.cpp
+        src/Api/OpenApi.cpp
+        src/Api/Versioning.cpp
+        src/Api/Webhook.cpp
+        src/Format/Markdown.cpp
+        src/I18n/I18n.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

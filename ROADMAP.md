@@ -28,12 +28,19 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Game UI + networking** (`UiContext` immediate-mode widgets `Canvas` par — label/button/checkbox/slider/textField/progressBar/panel/menu + hot/active/focus + theme; `UdpSocket`, `ReliableChannel` (seq + ack bitfield + resend), `Snapshot` + `SnapshotBuffer` interpolation) — `docs/ui.md`, `docs/net.md`
 - **Game event bus + audio** (`EventBus`: typed events, `on`/`once`/`off`/`emit`, queued `dispatchQueued()`, snapshot dispatch, `onAny`; `AudioClip`/`Sound` float PCM, `AudioLoader` WAV decode 8/16/24/32-bit + 16-bit encode, `AudioMixer` voices + equal-power pan + loop + sample-rate resample, 3D `playAt` + listener attenuation/pan) — `docs/eventbus.md`, `docs/audio.md`
 - **Game renderer + navmesh** (`Renderer` software 2D + 3D — line/rect/circle/triangle, clip, `Camera2D` world coords, sprite + bitmap text, z-buffered flat 3D triangles, `RenderStats`, `RenderTarget` backend interface; `NavMesh` convex polygons + `build()` neighbour links, `findPolygon`/`contains`/`closestPoint`, A* + funnel `findPath()`, `fromTilemap()`) — `docs/renderer.md`, `docs/navmesh.md`
+- **Section C: auth & security** (`nova::ApiKey` multi-key middleware, `SessionAuth` login/logout + remember-me cookie, `Rbac` roles/permissions + gates, `Csrf` token + middleware, full `Cors`, `SecurityHeaders` (CSP/HSTS/...), `HtmlSanitizer`) — `docs/auth.md`
+- **Section C: queue + scheduler** (`nova::Queue` in-memory + file drivers, `Job` delay/retry/failed store, `Worker`, `JobRegistry`; `nova::Scheduler` every-minute/hourly/daily/weekly + cron-like) — `docs/queue.md`
+- **Section C: mail + notifications** (`nova::Mail::Message` RFC 5322 MIME builder, `MailBuilder` + template bodies, `SmtpClient` (AUTH LOGIN/PLAIN), `Transport` (log/sendmail), `nova::Notification` channels) — `docs/mail.md`
+- **Section C: file storage** (`nova::Storage::Disk` local driver, HMAC `SignedUrl`, `S3Driver` (SigV4 signing + presigned URLs), `ImageInfo`, `storeUpload`) — `docs/storage.md`
+- **Section C: HTTP upgrade** (middleware pipeline + `Router::use/useAfter/group`, regex + optional route params, named routes + route cache, `MultipartForm` upload parsing, chunked/SSE streaming, ETag/Last-Modified 304 cache, content negotiation, gzip middleware, graceful shutdown + signals, `Client` retry/timeout/proxy/cookie jar/multipart/download, `Bench`) — `docs/http.md`
+- **Section C: API layer** (`Api::openApi()` OpenAPI 3.0 JSON from routes, `Resource` transformer, `Paginator`, API versioning (prefix + header), `Webhook` sign/verify/deliver/retry, Validator upgrade (dot notation, wildcards, custom messages, file/image, unique callback), error envelope + codes) — `docs/api.md`
+- **Section C: i18n + Markdown** (`nova::I18n` catalogs, locale switch, pluralisation, `Accept-Language` detect; `nova::Markdown::render`) — `docs/i18n.md`
 
 ## Aage
-- Auth (JWT, sessions, RBAC), Rate limiter, CSRF
-- Cache, Queue/Jobs, Events, Scheduler, Mail
-- HTTP upgrade (streaming, SSE, multipart upload, middleware pipeline)
-- OpenAPI, pagination, API resources, webhooks
+- HTTP/2, HTTP/3, GraphQL, gRPC
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
-- AI client (OpenAI-compatible + streaming)
-- i18n, Markdown renderer
+- AI client (OpenAI-compatible + streaming), embeddings, tool calling
+- Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)
+- Testing & quality (mocks, fuzz, benchmark, coverage, CI matrix, clang-tidy)
+- Docs website, getting-started tutorial, cookbook, API reference
+- Extra ideas (Section K): OTP/SMS, image processing, PDF, xlsx, money/INR, tracing, docker...

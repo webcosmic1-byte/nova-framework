@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -60,8 +61,17 @@ Http::Response paginated(const std::vector<Json>& items, std::size_t total,
 // Rules (string, '|' se juda):
 //   required | nullable | string | integer | numeric | boolean | array
 //   min:N | max:N | size:N | between:A,B | in:a,b,c | email | regex:<pattern>
+//   file | image | mimes:jpg,png | unique | exists
+//
+// Nested fields: "user.email" (dot notation).
+// Wildcards:     "items.*.name" (array/object ke har item par rule).
+// Custom messages: messages({{"email.required", "Email chahiye"}}).
+// unique/exists DB-backed nahi hai — callback do: v.unique("email", [&](const Json& v){ ... });
 class Validator {
 public:
+    // true = value available (unique) / mil gaya (exists)
+    using Check = std::function<bool(const Json&)>;
+
     explicit Validator(const Json& data = Json::object());
 
     // data ke saath rules bana do: Validator::make(req.json(), {{"name", "required|string"}})
@@ -70,10 +80,22 @@ public:
     Validator& rule(const std::string& field, const std::string& ruleText);
     Validator& rules(const std::map<std::string, std::string>& rules);
 
+    // ---- custom error messages ----
+    // key: "field.rule" ("email.required") ya sirf "rule" ("required")
+    // text me :attribute aur :value daal sakte ho
+    Validator& messages(const std::map<std::string, std::string>& messages);
+    Validator& message(const std::string& key, const std::string& text);
+
+    // ---- callback wale rules ----
+    // "unique" rule: callback true -> value unique hai (pass), false -> fail
+    Validator& unique(const std::string& field, Check isAvailable);
+    // "exists" rule: callback true -> value mil gaya (pass), false -> fail
+    Validator& exists(const std::string& field, Check found);
+
     bool passes() const;
     bool fails() const;
 
-    // field -> list of error messages
+    // field -> list of error messages (nested/wildcard ke liye "items.0.name")
     const std::map<std::string, std::vector<std::string>>& errors() const;
     std::string firstError() const;
 
@@ -82,9 +104,15 @@ public:
 
 private:
     void check() const;
+    void validateField(const std::string& ruleField, const std::string& path,
+                       const std::vector<std::string>& parts, bool present,
+                       const Json& value) const;
 
     Json data_;
     std::map<std::string, std::string> rules_;
+    std::map<std::string, std::string> messages_;
+    std::map<std::string, Check> uniqueChecks_;
+    std::map<std::string, Check> existsChecks_;
     mutable bool checked_ = false;
     mutable std::map<std::string, std::vector<std::string>> errors_;
 };

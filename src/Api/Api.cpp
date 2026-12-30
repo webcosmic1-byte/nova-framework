@@ -73,6 +73,7 @@ std::string fieldLabel(const std::string& field)
 {
     std::string out = field;
     std::replace(out.begin(), out.end(), '_', ' ');
+    std::replace(out.begin(), out.end(), '.', ' ');   // nested path: "user.email" -> "user email"
     return out;
 }
 
@@ -210,6 +211,211 @@ Validator& Validator::rules(const std::map<std::string, std::string>& rules)
     return *this;
 }
 
+// ---- custom messages / callback rules ----
+
+Validator& Validator::messages(const std::map<std::string, std::string>& messages)
+{
+    for (const auto& item : messages) messages_[item.first] = item.second;
+    return *this;
+}
+
+Validator& Validator::message(const std::string& key, const std::string& text)
+{
+    messages_[key] = text;
+    return *this;
+}
+
+Validator& Validator::unique(const std::string& field, Check isAvailable)
+{
+    uniqueChecks_[field] = std::move(isAvailable);
+    checked_ = false;
+    return *this;
+}
+
+Validator& Validator::exists(const std::string& field, Check found)
+{
+    existsChecks_[field] = std::move(found);
+    checked_ = false;
+    return *this;
+}
+
+namespace {
+
+// "user.email" -> {"user","email"}
+std::vector<std::string> splitPath(const std::string& path)
+{
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const std::size_t pos = path.find('.', start);
+        const std::string part = (pos == std::string::npos) ? path.substr(start)
+                                                            : path.substr(start, pos - start);
+        if (!part.empty()) out.push_back(part);
+        if (pos == std::string::npos) break;
+        start = pos + 1;
+    }
+    return out;
+}
+
+// dot path se value nikalo (object key ya array index)
+bool lookupPath(const Json& data, const std::string& path, Json& out)
+{
+    if (data.isObject() && data.contains(path)) {   // literal key "a.b" bhi ho sakta hai
+        out = data[path];
+        return true;
+    }
+    const std::vector<std::string> parts = splitPath(path);
+    if (parts.empty()) return false;
+
+    Json node = data;
+    for (const std::string& part : parts) {
+        if (node.isObject()) {
+            if (!node.contains(part)) return false;
+            node = node[part];
+        } else if (node.isArray()) {
+            std::size_t index = 0;
+            if (!parseSizeArg(part, index)) return false;
+            if (index >= node.size()) return false;
+            node = node[index];
+        } else {
+            return false;
+        }
+    }
+    out = node;
+    return true;
+}
+
+// "items.*.name" -> {"items.0.name", "items.1.name"}
+void expandWildcards(const Json& node, const std::vector<std::string>& parts, std::size_t index,
+                     const std::string& prefix, std::vector<std::string>& out)
+{
+    if (index >= parts.size()) {
+        out.push_back(prefix);
+        return;
+    }
+    const std::string& part = parts[index];
+
+    if (part == "*") {
+        if (node.isArray()) {
+            for (std::size_t i = 0; i < node.size(); ++i) {
+                const std::string child =
+                    prefix.empty() ? std::to_string(i) : prefix + "." + std::to_string(i);
+                expandWildcards(node[i], parts, index + 1, child, out);
+            }
+        } else if (node.isObject()) {
+            for (const std::string& key : node.keys()) {
+                const std::string child = prefix.empty() ? key : prefix + "." + key;
+                expandWildcards(node[key], parts, index + 1, child, out);
+            }
+        }
+        return;
+    }
+
+    const std::string child = prefix.empty() ? part : prefix + "." + part;
+    Json next;
+    if (lookupPath(node, part, next)) {
+        expandWildcards(next, parts, index + 1, child, out);
+    }
+}
+
+std::vector<std::string> expandPaths(const Json& data, const std::string& field)
+{
+    if (field.find('*') == std::string::npos) return {field};
+    std::vector<std::string> out;
+    expandWildcards(data, splitPath(field), 0, "", out);
+    return out;
+}
+
+void replaceAll(std::string& text, const std::string& from, const std::string& to)
+{
+    if (from.empty()) return;
+    std::size_t pos = 0;
+    while ((pos = text.find(from, pos)) != std::string::npos) {
+        text.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+}
+
+struct FileMeta {
+    bool isFile = false;
+    std::size_t size = 0;
+    std::string mime;
+    std::string name;
+};
+
+// uploaded file: { "name": "a.png", "size": 1234, "mime": "image/png" } ya path string
+FileMeta readFileMeta(const Json& value)
+{
+    FileMeta meta;
+    if (value.isObject()) {
+        for (const char* key : {"mime", "type", "content_type"}) {
+            if (value.contains(key) && value[key].isString()) { meta.mime = value[key].asString(); break; }
+        }
+        for (const char* key : {"name", "filename", "file_name"}) {
+            if (value.contains(key) && value[key].isString()) { meta.name = value[key].asString(); break; }
+        }
+        for (const char* key : {"size", "bytes", "length"}) {
+            if (value.contains(key) && value[key].isNumber()) {
+                const double size = value[key].toDouble();
+                meta.size = size > 0 ? static_cast<std::size_t>(size) : 0;
+                break;
+            }
+        }
+        for (char& c : meta.mime) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        meta.isFile = meta.size > 0 && (!meta.name.empty() || !meta.mime.empty());
+        return meta;
+    }
+    if (value.isString() && !value.asString().empty()) {
+        meta.isFile = true;
+        meta.name = value.asString();
+        meta.size = value.asString().size();
+    }
+    return meta;
+}
+
+std::string extensionOf(const std::string& name)
+{
+    const std::size_t slash = name.find_last_of("/\\");
+    const std::string base = slash == std::string::npos ? name : name.substr(slash + 1);
+    const std::size_t dot = base.rfind('.');
+    if (dot == std::string::npos || dot + 1 >= base.size()) return "";
+    return lowerCopy(base.substr(dot + 1));
+}
+
+bool isImageFile(const FileMeta& meta)
+{
+    if (meta.mime.rfind("image/", 0) == 0) return true;
+    const std::string ext = extensionOf(meta.name);
+    static const char* const kImages[] = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "tif", "tiff", "avif"};
+    for (const char* image : kImages) {
+        if (ext == image) return true;
+    }
+    return false;
+}
+
+bool mimeAllowed(const FileMeta& meta, const std::vector<std::string>& allowed)
+{
+    const std::string ext = extensionOf(meta.name);
+    for (const std::string& item : allowed) {
+        const std::string token = lowerCopy(item);
+        if (token.find('/') != std::string::npos) {
+            if (meta.mime == token) return true;
+            // "image/*" jaisa wildcard
+            if (token.size() > 2 && token.compare(token.size() - 2, 2, "/*") == 0) {
+                const std::string prefix = token.substr(0, token.size() - 1);
+                if (meta.mime.rfind(prefix, 0) == 0) return true;
+            }
+        } else if (ext == token) {
+            return true;
+        } else if (meta.mime == token) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void Validator::check() const
 {
     if (checked_) return;
@@ -224,134 +430,199 @@ void Validator::check() const
     for (const auto& item : rules_) {
         const std::string& field = item.first;
         const std::vector<std::string> parts = splitBy(item.second, '|');
-        const std::string label = fieldLabel(field);
-        const bool present = data_.contains(field);
 
-        bool required = false;
-        bool nullable = false;
-        for (const auto& p : parts) {
-            if (p == "required") required = true;
-            if (p == "nullable") nullable = true;
-        }
-
-        if (!present) {
-            if (required) {
-                errors_[field].push_back("The " + label + " field is required.");
-            }
-            continue;
-        }
-        const Json value = data_[field];
-        if (nullable && value.isNull()) continue;
-        // null ek present value hai: required hai to missing jaisa hi fail,
-        // warna aage type rules (string/numeric/...) null par hi fail karte hain.
-        if (required && value.isNull()) {
-            errors_[field].push_back("The " + label + " field is required.");
+        if (field.find('*') == std::string::npos) {
+            Json value;
+            const bool present = lookupPath(data_, field, value);
+            validateField(field, field, parts, present, value);
             continue;
         }
 
-        for (const auto& rawRule : parts) {
-            if (rawRule.empty() || rawRule == "required" || rawRule == "nullable") continue;
+        // wildcard: har matching path par rule lagao
+        const std::vector<std::string> paths = expandPaths(data_, field);
+        for (const std::string& path : paths) {
+            Json value;
+            const bool present = lookupPath(data_, path, value);
+            validateField(field, path, parts, present, value);
+        }
+    }
+}
 
-            std::string ruleName = rawRule;
-            std::string arg;
-            const std::size_t colon = rawRule.find(':');
-            if (colon != std::string::npos) {
-                ruleName = rawRule.substr(0, colon);
-                arg = rawRule.substr(colon + 1);
+void Validator::validateField(const std::string& ruleField, const std::string& path,
+                              const std::vector<std::string>& parts, bool present,
+                              const Json& value) const
+{
+    const std::string label = fieldLabel(path);
+
+    // custom message: path.rule -> ruleField.rule -> rule -> default
+    auto resolve = [&](const std::string& rule, const std::string& fallback) -> std::string {
+        const std::string keys[] = {path + "." + rule, ruleField + "." + rule, rule};
+        for (const std::string& key : keys) {
+            auto it = messages_.find(key);
+            if (it == messages_.end()) continue;
+            std::string text = it->second;
+            replaceAll(text, ":attribute", label);
+            std::string valueText;
+            if (value.isString()) valueText = value.asString();
+            else if (value.isPrimitive()) valueText = value.dump();
+            replaceAll(text, ":value", valueText);
+            return text;
+        }
+        return fallback;
+    };
+
+    bool required = false;
+    bool nullable = false;
+    for (const auto& p : parts) {
+        if (p == "required") required = true;
+        if (p == "nullable") nullable = true;
+    }
+
+    if (!present) {
+        if (required) {
+            errors_[path].push_back(resolve("required", "The " + label + " field is required."));
+        }
+        return;
+    }
+    if (nullable && value.isNull()) return;
+    // null ek present value hai: required hai to missing jaisa hi fail,
+    // warna aage type rules (string/numeric/...) null par hi fail karte hain.
+    if (required && value.isNull()) {
+        errors_[path].push_back(resolve("required", "The " + label + " field is required."));
+        return;
+    }
+
+    for (const auto& rawRule : parts) {
+        if (rawRule.empty() || rawRule == "required" || rawRule == "nullable") continue;
+
+        std::string ruleName = rawRule;
+        std::string arg;
+        const std::size_t colon = rawRule.find(':');
+        if (colon != std::string::npos) {
+            ruleName = rawRule.substr(0, colon);
+            arg = rawRule.substr(colon + 1);
+        }
+
+        auto fail = [&](const std::string& fallback) {
+            errors_[path].push_back(resolve(ruleName, fallback));
+        };
+
+        if (ruleName == "string") {
+            if (!value.isString()) fail("The " + label + " field must be a string.");
+        } else if (ruleName == "integer") {
+            if (!value.isNumberInteger()) fail("The " + label + " field must be an integer.");
+        } else if (ruleName == "numeric") {
+            if (!value.isNumber()) fail("The " + label + " field must be a number.");
+        } else if (ruleName == "boolean") {
+            if (!value.isBoolean()) fail("The " + label + " field must be true or false.");
+        } else if (ruleName == "array") {
+            if (!value.isArray()) fail("The " + label + " field must be an array.");
+        } else if (ruleName == "email") {
+            if (!value.isString() || !isEmail(value.asString())) {
+                fail("The " + label + " field must be a valid email address.");
             }
+        } else if (ruleName == "file") {
+            const FileMeta meta = readFileMeta(value);
+            if (!meta.isFile) fail("The " + label + " field must be a file.");
+        } else if (ruleName == "image") {
+            const FileMeta meta = readFileMeta(value);
+            if (!meta.isFile) fail("The " + label + " field must be an image.");
+            else if (!isImageFile(meta)) fail("The " + label + " field must be an image.");
+        } else if (ruleName == "mimes") {
+            const FileMeta meta = readFileMeta(value);
+            const std::vector<std::string> allowed = splitBy(arg, ',');
+            if (!meta.isFile) fail("The " + label + " field must be a file.");
+            else if (!mimeAllowed(meta, allowed)) {
+                fail("The " + label + " field must be a file of type: " + arg + ".");
+            }
+        } else if (ruleName == "unique" || ruleName == "exists") {
+            const std::map<std::string, Check>& checks =
+                (ruleName == "unique") ? uniqueChecks_ : existsChecks_;
+            auto it = checks.find(ruleField);
+            if (it == checks.end()) it = checks.find(path);
+            if (it == checks.end() || !it->second) continue;   // callback nahi diya -> rule skip
+            const bool ok = it->second(value);
+            if (ruleName == "unique" && !ok) fail("The " + label + " has already been taken.");
+            if (ruleName == "exists" && !ok) fail("The selected " + label + " is invalid.");
+        } else if (ruleName == "min" || ruleName == "max" || ruleName == "size") {
+            std::size_t limit = 0;
+            if (!parseSizeArg(arg, limit)) continue;   // stoul "-1" ko SIZE_MAX bana deta tha
 
-            auto fail = [&](const std::string& msg) { errors_[field].push_back(msg); };
+            // uploaded file object {"size": 2048, ...} ho to size par compare karo
+            const bool fileSize = value.isObject() && value.contains("size")
+                                  && value["size"].isNumber();
 
-            if (ruleName == "string") {
-                if (!value.isString()) fail("The " + label + " field must be a string.");
-            } else if (ruleName == "integer") {
-                if (!value.isNumberInteger()) fail("The " + label + " field must be an integer.");
-            } else if (ruleName == "numeric") {
-                if (!value.isNumber()) fail("The " + label + " field must be a number.");
-            } else if (ruleName == "boolean") {
-                if (!value.isBoolean()) fail("The " + label + " field must be true or false.");
-            } else if (ruleName == "array") {
-                if (!value.isArray()) fail("The " + label + " field must be an array.");
-            } else if (ruleName == "email") {
-                if (!value.isString() || !isEmail(value.asString())) {
-                    fail("The " + label + " field must be a valid email address.");
-                }
-            } else if (ruleName == "min" || ruleName == "max" || ruleName == "size") {
-                std::size_t limit = 0;
-                if (!parseSizeArg(arg, limit)) continue;   // stoul "-1" ko SIZE_MAX bana deta tha
-
-                // number ko double me compare karo: size_t me cast karne se
-                // negative pe UB hota tha aur 5.9 -> 5 truncate ho jata tha.
-                if (value.isNumber()) {
-                    const double actual = value.toDouble();
-                    const double lim = static_cast<double>(limit);
-                    if (ruleName == "min" && actual < lim) {
-                        fail("The " + label + " field must be at least " + std::to_string(limit) + ".");
-                    } else if (ruleName == "max" && actual > lim) {
-                        fail("The " + label + " field must not be greater than " + std::to_string(limit) + ".");
-                    } else if (ruleName == "size" && actual != lim) {
-                        fail("The " + label + " field must be " + std::to_string(limit) + ".");
-                    }
-                    continue;
-                }
-
-                std::size_t actual = 0;
-                bool comparable = true;
-                if (value.isString()) actual = value.asString().size();
-                else if (value.isArray()) actual = value.size();
-                else comparable = false;
-                if (!comparable) continue;
-
-                if (ruleName == "min" && actual < limit) {
+            // number ko double me compare karo: size_t me cast karne se
+            // negative pe UB hota tha aur 5.9 -> 5 truncate ho jata tha.
+            if (value.isNumber() || fileSize) {
+                const double actual = fileSize ? value["size"].toDouble() : value.toDouble();
+                const double lim = static_cast<double>(limit);
+                if (ruleName == "min" && actual < lim) {
                     fail("The " + label + " field must be at least " + std::to_string(limit) + ".");
-                } else if (ruleName == "max" && actual > limit) {
+                } else if (ruleName == "max" && actual > lim) {
                     fail("The " + label + " field must not be greater than " + std::to_string(limit) + ".");
-                } else if (ruleName == "size" && actual != limit) {
+                } else if (ruleName == "size" && actual != lim) {
                     fail("The " + label + " field must be " + std::to_string(limit) + ".");
                 }
-            } else if (ruleName == "between") {
-                const std::size_t comma = arg.find(',');
-                if (comma == std::string::npos) continue;
-                std::size_t low = 0, high = 0;
-                if (!parseSizeArg(arg.substr(0, comma), low)) continue;
-                if (!parseSizeArg(arg.substr(comma + 1), high)) continue;
-                if (value.isNumber()) {
-                    const double actual = value.toDouble();
-                    if (actual < static_cast<double>(low) || actual > static_cast<double>(high)) {
-                        fail("The " + label + " field must be between " + std::to_string(low)
-                             + " and " + std::to_string(high) + ".");
-                    }
-                    continue;
-                }
-                std::size_t actual = 0;
-                bool comparable = true;
-                if (value.isString()) actual = value.asString().size();
-                else if (value.isArray()) actual = value.size();
-                else comparable = false;
-                if (!comparable) continue;
-                if (actual < low || actual > high) {
+                continue;
+            }
+
+            std::size_t actual = 0;
+            bool comparable = true;
+            if (value.isString()) actual = value.asString().size();
+            else if (value.isArray()) actual = value.size();
+            else comparable = false;
+            if (!comparable) continue;
+
+            if (ruleName == "min" && actual < limit) {
+                fail("The " + label + " field must be at least " + std::to_string(limit) + ".");
+            } else if (ruleName == "max" && actual > limit) {
+                fail("The " + label + " field must not be greater than " + std::to_string(limit) + ".");
+            } else if (ruleName == "size" && actual != limit) {
+                fail("The " + label + " field must be " + std::to_string(limit) + ".");
+            }
+        } else if (ruleName == "between") {
+            const std::size_t comma = arg.find(',');
+            if (comma == std::string::npos) continue;
+            std::size_t low = 0, high = 0;
+            if (!parseSizeArg(arg.substr(0, comma), low)) continue;
+            if (!parseSizeArg(arg.substr(comma + 1), high)) continue;
+            if (value.isNumber()) {
+                const double actual = value.toDouble();
+                if (actual < static_cast<double>(low) || actual > static_cast<double>(high)) {
                     fail("The " + label + " field must be between " + std::to_string(low)
                          + " and " + std::to_string(high) + ".");
                 }
-            } else if (ruleName == "in") {
-                const std::vector<std::string> allowed = splitBy(arg, ',');
-                bool found = false;
-                if (value.isString()) {
-                    found = std::find(allowed.begin(), allowed.end(), value.asString()) != allowed.end();
-                } else if (value.isNumber()) {
-                    found = std::find(allowed.begin(), allowed.end(), value.dump()) != allowed.end();
+                continue;
+            }
+            std::size_t actual = 0;
+            bool comparable = true;
+            if (value.isString()) actual = value.asString().size();
+            else if (value.isArray()) actual = value.size();
+            else comparable = false;
+            if (!comparable) continue;
+            if (actual < low || actual > high) {
+                fail("The " + label + " field must be between " + std::to_string(low)
+                     + " and " + std::to_string(high) + ".");
+            }
+        } else if (ruleName == "in") {
+            const std::vector<std::string> allowed = splitBy(arg, ',');
+            bool found = false;
+            if (value.isString()) {
+                found = std::find(allowed.begin(), allowed.end(), value.asString()) != allowed.end();
+            } else if (value.isNumber()) {
+                found = std::find(allowed.begin(), allowed.end(), value.dump()) != allowed.end();
+            }
+            if (!found) fail("The selected " + label + " is invalid.");
+        } else if (ruleName == "regex") {
+            if (!value.isString()) continue;
+            try {
+                std::regex re(arg);
+                if (!std::regex_search(value.asString(), re)) {
+                    fail("The " + label + " field format is invalid.");
                 }
-                if (!found) fail("The selected " + label + " is invalid.");
-            } else if (ruleName == "regex") {
-                if (!value.isString()) continue;
-                try {
-                    std::regex re(arg);
-                    if (!std::regex_search(value.asString(), re)) {
-                        fail("The " + label + " field format is invalid.");
-                    }
-                } catch (...) {
-                    // galat regex rule ko ignore karo
-                }
+            } catch (...) {
+                // galat regex rule ko ignore karo
             }
         }
     }
@@ -381,13 +652,38 @@ std::string Validator::firstError() const
     return errors_.begin()->second.empty() ? "" : errors_.begin()->second.front();
 }
 
+namespace {
+
+// "user.email" -> {"user":{"email": ...}} (copy-and-write-back, JsonRef se bachne ke liye)
+void setNested(Json& target, const std::vector<std::string>& parts, std::size_t index,
+               const Json& value)
+{
+    if (index + 1 >= parts.size()) {
+        target[parts[index]] = value;
+        return;
+    }
+    Json child = target.contains(parts[index]) ? target[parts[index]] : Json::object();
+    if (!child.isObject()) child = Json::object();
+    setNested(child, parts, index + 1, value);
+    target[parts[index]] = child;
+}
+
+} // namespace
+
 Json Validator::validated() const
 {
     check();
     Json out = Json::object();
     if (!data_.isObject()) return out;
     for (const auto& item : rules_) {
-        if (data_.contains(item.first)) out[item.first] = data_[item.first];
+        if (item.first.find('*') != std::string::npos) continue;   // wildcard: skip
+        Json value;
+        if (!lookupPath(data_, item.first, value)) continue;
+        if (item.first.find('.') == std::string::npos) {
+            out[item.first] = value;
+            continue;
+        }
+        setNested(out, splitPath(item.first), 0, value);
     }
     return out;
 }

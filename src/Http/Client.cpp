@@ -14,7 +14,10 @@
 #include <nova/Http/Request.hpp>
 
 #include <cctype>
+#include <chrono>
 #include <cstring>
+#include <memory>
+#include <thread>
 
 #if defined(NOVA_HAS_TLS)
 #  define CPPHTTPLIB_OPENSSL_SUPPORT 1
@@ -235,8 +238,8 @@ Client& Client::followRedirects(bool on)
     return *this;
 }
 
-ClientResponse Client::send(const std::string& method, const std::string& path,
-                            const std::string& body, const std::string& contentType)
+ClientResponse Client::sendOnce(const std::string& method, const std::string& path,
+                                const std::string& body, const std::string& contentType)
 {
     ClientResponse out;
 
@@ -258,11 +261,22 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
     }
 #endif
 
-    httplib::Client cli(origin);   // "http://host:port" / "https://host:port"
+    // keep-alive: usi origin ke liye purana connection reuse karo
+    std::unique_ptr<httplib::Client> owned;
+    httplib::Client* cliPtr = nullptr;
+    if (keepAlive_ && keepAliveClient_ && keepAliveOrigin_ == origin) {
+        cliPtr = static_cast<httplib::Client*>(keepAliveClient_.get());
+    } else {
+        owned.reset(new httplib::Client(origin));   // "http://host:port" / "https://host:port"
+        cliPtr = owned.get();
+    }
+    httplib::Client& cli = *cliPtr;
     if (!cli.is_valid()) {
         out.error_ = "invalid url";
         return out;
     }
+    if (!proxyHost_.empty()) cli.set_proxy(proxyHost_, proxyPort_);
+    if (keepAlive_) cli.set_keep_alive(true);
 
     cli.set_connection_timeout(connectTimeout_, 0);
     cli.set_read_timeout(timeout_, 0);
@@ -290,6 +304,10 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
 
     httplib::Headers headers;
     for (const auto& item : headers_) headers.emplace(item.first, item.second);
+    if (cookieJar_ != nullptr) {
+        const std::string cookie = cookieJar_->header();
+        if (!cookie.empty()) headers.emplace("Cookie", cookie);
+    }
 
     const std::string upper = [&] {
         std::string m = method;
@@ -321,6 +339,10 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
         return out;
     }
 
+    if (keepAlive_ && owned) {
+        keepAliveClient_ = std::shared_ptr<httplib::Client>(owned.release());
+        keepAliveOrigin_ = origin;
+    }
     out.status_ = res->status;
     out.body_ = res->body;
     for (const auto& item : res->headers) {
@@ -329,7 +351,247 @@ ClientResponse Client::send(const std::string& method, const std::string& path,
         if (it == out.headers_.end()) out.headers_[item.first] = item.second;
         else it->second += ", " + item.second;
     }
+    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.headers_);
     return out;
+}
+
+// ============================================================
+//  retry wrapper
+// ============================================================
+
+ClientResponse Client::send(const std::string& method, const std::string& path,
+                            const std::string& body, const std::string& contentType)
+{
+    ClientResponse out = sendOnce(method, path, body, contentType);
+    int attempt = 0;
+    // 5xx ya transport error par phir se try (linear backoff)
+    while (attempt < retryCount_ && out.failed() && (out.hasError() || out.status() >= 500)) {
+        ++attempt;
+        if (retryBackoffMs_ > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(retryBackoffMs_ * attempt));
+        }
+        out = sendOnce(method, path, body, contentType);
+    }
+    return out;
+}
+
+Client& Client::retry(int count, int backoffMs)
+{
+    retryCount_ = count < 0 ? 0 : count;
+    retryBackoffMs_ = backoffMs < 0 ? 0 : backoffMs;
+    return *this;
+}
+
+Client& Client::proxy(const std::string& host, int port)
+{
+    proxyHost_ = host;
+    proxyPort_ = port > 0 ? port : 8080;
+    return *this;
+}
+
+Client& Client::keepAlive(bool on)
+{
+    keepAlive_ = on;
+    if (!on) {
+        keepAliveClient_.reset();
+        keepAliveOrigin_.clear();
+    }
+    return *this;
+}
+
+Client& Client::cookieJar(CookieJar* jar)
+{
+    cookieJar_ = jar;
+    return *this;
+}
+
+// ============================================================
+//  multipart upload
+// ============================================================
+
+std::string Client::buildMultipartBody(const std::vector<MultipartPart>& parts,
+                                       const std::string& boundary)
+{
+    std::string out;
+    for (const auto& part : parts) {
+        out += "--" + boundary + "\r\n";
+        out += "Content-Disposition: form-data; name=\"" + part.name + "\"";
+        if (!part.filename.empty()) out += "; filename=\"" + part.filename + "\"";
+        out += "\r\n";
+        if (!part.filename.empty() || !part.contentType.empty()) {
+            out += "Content-Type: "
+                 + (part.contentType.empty() ? std::string("application/octet-stream") : part.contentType)
+                 + "\r\n";
+        }
+        out += "\r\n";
+        out += part.data;
+        out += "\r\n";
+    }
+    out += "--" + boundary + "--\r\n";
+    return out;
+}
+
+ClientResponse Client::postMultipart(const std::string& path, const std::vector<MultipartPart>& parts)
+{
+    // deterministic boundary: data ka hash (test me bhi same rehta hai)
+    std::string seed;
+    for (const auto& part : parts) seed += part.name + ":" + part.filename + ":" + part.data + "|";
+    std::string boundary = "----novaBoundary";
+    {
+        std::uint64_t hash = 1469598103934665603ULL;
+        for (unsigned char c : seed) {
+            hash ^= static_cast<std::uint64_t>(c);
+            hash *= 1099511628211ULL;
+        }
+        static const char* digits = "0123456789abcdef";
+        for (int i = 15; i >= 0; --i) boundary += digits[(hash >> (i * 4)) & 0xFu];
+    }
+    return send("POST", path, buildMultipartBody(parts, boundary),
+                "multipart/form-data; boundary=" + boundary);
+}
+
+// ============================================================
+//  streaming download
+// ============================================================
+
+ClientResponse Client::download(const std::string& path,
+                                const std::function<bool(const char*, std::size_t)>& sink)
+{
+    ClientResponse out;
+    const std::string url = joinUrl(baseUrl_, path);
+    if (url.empty()) {
+        out.error_ = "empty url";
+        return out;
+    }
+    std::string origin;
+    std::string target;
+    splitUrl(url, origin, target);
+
+#if !defined(NOVA_HAS_TLS)
+    if (origin.rfind("https://", 0) == 0) {
+        out.error_ = "https support off hai (build NOVA_ENABLE_TLS=OFF ke saath hua hai)";
+        return out;
+    }
+#endif
+
+    httplib::Client cli(origin);
+    if (!cli.is_valid()) {
+        out.error_ = "invalid url";
+        return out;
+    }
+    cli.set_connection_timeout(connectTimeout_, 0);
+    cli.set_read_timeout(timeout_, 0);
+    cli.set_write_timeout(timeout_, 0);
+    cli.set_follow_location(followRedirects_);
+    if (!proxyHost_.empty()) cli.set_proxy(proxyHost_, proxyPort_);
+#if defined(NOVA_HAS_TLS)
+    cli.enable_server_certificate_verification(verifyTls_);
+#endif
+
+    httplib::Headers headers;
+    for (const auto& item : headers_) headers.emplace(item.first, item.second);
+    if (cookieJar_ != nullptr) {
+        const std::string cookie = cookieJar_->header();
+        if (!cookie.empty()) headers.emplace("Cookie", cookie);
+    }
+
+    std::string fallback;      // sink nahi diya to body yahan jama hoti hai
+    auto receiver = [&](const char* data, std::size_t length) -> bool {
+        if (!sink) {
+            fallback.append(data, length);
+            return true;
+        }
+        return sink(data, length);          // false = download band
+    };
+
+    httplib::Result res = cli.Get(target, headers, receiver);
+    if (!res) {
+        out.error_ = transportErrorText(res.error());
+        return out;
+    }
+    out.status_ = res->status;
+    out.body_ = sink ? std::string() : fallback;
+    for (const auto& item : res->headers) {
+        auto it = out.headers_.find(item.first);
+        if (it == out.headers_.end()) out.headers_[item.first] = item.second;
+        else it->second += ", " + item.second;
+    }
+    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.headers_);
+    return out;
+}
+
+// ============================================================
+//  CookieJar
+// ============================================================
+
+CookieJar::CookieJar() = default;
+
+void CookieJar::set(const std::string& name, const std::string& value)
+{
+    if (!name.empty()) cookies_[name] = value;
+}
+
+void CookieJar::storeFromResponse(const std::map<std::string, std::string>& headers)
+{
+    for (const auto& item : headers) {
+        if (item.first.size() != 10) continue;
+        bool same = true;
+        for (std::size_t i = 0; i < 10; ++i) {
+            if (std::tolower(static_cast<unsigned char>(item.first[i]))
+                != std::tolower(static_cast<unsigned char>("Set-Cookie"[i]))) {
+                same = false;
+                break;
+            }
+        }
+        if (!same) continue;
+        // "name=value; Path=/; HttpOnly" — pehla pair hi kaafi hai
+        std::string pair = item.second;
+        const std::size_t semi = pair.find(';');
+        if (semi != std::string::npos) pair = pair.substr(0, semi);
+        const std::size_t eq = pair.find('=');
+        if (eq == std::string::npos) continue;
+        std::string name = pair.substr(0, eq);
+        std::string value = pair.substr(eq + 1);
+        while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+        while (!value.empty() && value.back() == ' ') value.pop_back();
+        if (!name.empty()) cookies_[name] = value;
+    }
+}
+
+std::string CookieJar::header() const
+{
+    std::string out;
+    for (const auto& item : cookies_) {
+        if (!out.empty()) out += "; ";
+        out += item.first + "=" + item.second;
+    }
+    return out;
+}
+
+bool CookieJar::has(const std::string& name) const
+{
+    return cookies_.find(name) != cookies_.end();
+}
+
+std::string CookieJar::get(const std::string& name, const std::string& defaultValue) const
+{
+    const auto it = cookies_.find(name);
+    return it == cookies_.end() ? defaultValue : it->second;
+}
+
+std::size_t CookieJar::size() const
+{
+    return cookies_.size();
+}
+
+const std::map<std::string, std::string>& CookieJar::cookies() const
+{
+    return cookies_;
+}
+
+void CookieJar::clear()
+{
+    cookies_.clear();
 }
 
 ClientResponse Client::get(const std::string& path, const std::map<std::string, std::string>& query)

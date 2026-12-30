@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -57,6 +58,8 @@ constexpr int ServiceUnavailable = 503;
 constexpr int GatewayTimeout = 504;
 } // namespace Status
 
+class ChunkWriter;
+
 class Response {
 private:
     int status_ = 200;
@@ -64,6 +67,8 @@ private:
     std::vector<std::pair<std::string, std::string>> headers_;
     std::string body_;
     std::vector<Cookie> cookies_;
+    using ChunkCallback = std::function<void(ChunkWriter&)>;
+    ChunkCallback chunkCallback_;          // streaming response ka writer
 
 public:
     // ---- construction ----
@@ -180,6 +185,14 @@ public:
     const std::vector<Cookie>& cookies() const;
     Response& clearCookies();
     std::vector<std::string> cookieHeaders() const;       // har cookie ka Set-Cookie line
+
+    // ---- streaming / chunked ----
+    // handler body tukdon me likh sakta hai; Server Transfer-Encoding: chunked ke saath bhejta hai
+    Response& setChunked(ChunkCallback callback);
+    bool isChunked() const;
+    const ChunkCallback& chunkCallback() const;
+    // SSE ke headers: text/event-stream + no-cache + X-Accel-Buffering: no
+    Response& setSseHeaders();
 
     // ---- serialisation ----
     std::string toRaw() const;                            // poora HTTP response text

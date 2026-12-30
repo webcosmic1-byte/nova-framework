@@ -5,6 +5,9 @@
 
 #include <nova/Http/Server.hpp>
 
+#include <csignal>
+#include <nova/Http/Stream.hpp>
+
 #include <nova/Config.hpp>
 
 #include <algorithm>
@@ -552,6 +555,11 @@ Server::WebSocketHandler* Server::findWsHandler(const std::string& path)
 bool Server::start()
 {
     if (running_.load()) return false;
+
+#if !defined(_WIN32)
+    // band socket par likhne se process mare nahi (SIGPIPE) — server ka kaam hai ise ignore karna
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
 
 #if defined(_WIN32)
     WSADATA wsa;
@@ -1392,13 +1400,31 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
         } catch (...) {
             response = Http::Response::serverError("Internal Server Error");
         }
-        const std::size_t length = response.bodySize();
+        // streaming response: handler ka chunk writer chalao, chunked framing laga do
+        const bool chunked = response.isChunked();
+        std::string chunkedBody;
+        if (chunked) {
+            Http::ChunkWriter writer;
+            try {
+                response.chunkCallback()(writer);
+            } catch (const std::exception&) {
+                // beech me exception: jo likha gaya wo bhej do, stream terminate karo
+            } catch (...) {
+            }
+            chunkedBody = writer.buffer() + Http::Stream::last();
+        }
+        const std::size_t length = chunked ? chunkedBody.size() : response.bodySize();
         if (request.isHead()) response.clearBody();
         const int status = response.status();
         if (status == 204 || status == 304 || (status >= 100 && status < 200)) {
             // RFC 7230: 1xx/204/304 me body nahi, 204/1xx me Content-Length bhi nahi
             response.clearBody();
             response.removeHeader("Content-Length");
+        } else if (chunked) {
+            // Transfer-Encoding: chunked — Content-Length nahi bhejte (RFC 7230 §3.3.2)
+            response.removeHeader("Content-Length");
+            response.setHeader("Transfer-Encoding", "chunked");
+            response.setBody(request.isHead() ? std::string() : chunkedBody);
         } else {
             response.setHeader("Content-Length", std::to_string(length));
         }

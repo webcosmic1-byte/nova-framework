@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include <nova/Http/Middleware.hpp>
 #include <nova/Http/Request.hpp>
 #include <nova/Http/Response.hpp>
 #include <nova/Json/Json.hpp>
@@ -27,6 +28,7 @@ struct Route {
     std::string name;                          // "user.show" (url() ke liye)
     RouteHandler handler;
     std::vector<std::string> middleware;       // named middleware, is order me
+    std::vector<RouteMiddleware> middlewareFns; // anonymous per-route middleware (chain)
     std::map<std::string, std::string> where;  // param -> glob pattern (nova::Wildcard: "*", "?")
 };
 
@@ -52,6 +54,7 @@ struct Route {
 //  Pattern rules:
 //      /user/{id}        ek segment param
 //      /user/{id?}       optional segment (missing bhi chalega)
+//      /user/{id:\d+}    regex constraint (ECMAScript std::regex, poora segment match)
 //      /files/{path*}    baaki ka poora path (slash ke saath)
 //      /static/*         Wildcard glob (kisi bhi segment me * aur ?)
 // ============================================================
@@ -90,11 +93,17 @@ public:
     Router& name(const std::string& routeName);
     Router& middleware(const std::string& middlewareName);
     Router& middleware(const std::vector<std::string>& names);
+    Router& middlewareFn(Middleware fn);       // last route ka anonymous middleware
     Router& where(const std::string& param, const std::string& wildcardPattern);   // glob: "*" koi bhi run, "?" ek char (regex nahi)
 
     // ---- global middleware ----
     Router& use(const std::string& middlewareName, Middleware fn);
     Router& use(Middleware fn);                                        // har request par
+    // handler ke BAAD chalne wala hook (ETag, gzip, logging...) — registration order me
+    Router& useAfter(std::function<void(const Http::Request&, Http::Response&)> fn);
+    // before + after dono phase wala middleware (responseCache, gzipCompression,
+    // contentNegotiation...). before short-circuit kar sakta hai.
+    Router& use(const Http::MiddlewareDef& def);
     bool hasMiddleware(const std::string& middlewareName) const;
 
     // ---- groups ----
@@ -116,6 +125,14 @@ public:
     // ---- names / url ----
     std::string url(const std::string& routeName,
                     const std::map<std::string, std::string>& params = {}) const;
+    // alias: route("user.show", {{"id", "42"}}) == url(...)
+    std::string route(const std::string& routeName,
+                      const std::map<std::string, std::string>& params) const;
+
+    // ---- route cache (route table dump/load) ----
+    // JSON me sirf method/pattern/name/middleware/where jaate hain (handlers nahi)
+    std::string dumpRoutes() const;
+    bool loadRoutes(const std::string& json, std::string* error = nullptr);
     bool hasRoute(const std::string& routeName) const;
     const Route* route(const std::string& routeName) const;
 
@@ -133,6 +150,8 @@ public:
 private:
     std::vector<Route> routes_;
     std::vector<Middleware> globalMiddleware_;
+    Http::MiddlewarePipeline globalStages_;
+    std::vector<std::function<void(const Http::Request&, Http::Response&)>> globalAfter_;
     std::map<std::string, Middleware> namedMiddleware_;
     std::string prefix_;
     std::vector<std::string> groupMiddleware_;

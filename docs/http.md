@@ -151,3 +151,270 @@ store.find(id); store.destroy(id); store.purgeExpired();
 ```
 
 `SessionStore::create(id)` invalid id par naya random id bana deta hai (session fixation se bachao).
+
+---
+
+# HTTP Upgrade (Section C)
+
+Neeche wale sab `nova/Http/*` me hain. Har cheez ke apne headers hain — jo chahiye wahi include karo.
+
+| File | Kya deta hai |
+|---|---|
+| `<nova/Http/Middleware.hpp>` | middleware pipeline, ETag/cache, content negotiation, gzip |
+| `<nova/Http/Multipart.hpp>` | `multipart/form-data` parser |
+| `<nova/Http/Stream.hpp>` | chunked response + SSE |
+| `<nova/Http/Signals.hpp>` | SIGINT/SIGTERM graceful shutdown |
+| `<nova/Http/Bench.hpp>` | chhota benchmark helper |
+
+## 1. Middleware pipeline
+
+Middleware = `bool(const Request&, Response&)` — `true` = aage badho, `false` = yahin rok do
+(response tum bhar chuke ho). **Before** phase handler se pehle chalta hai.
+
+```cpp
+nova::Router router;
+router.use([](const nova::Http::Request& req, nova::Http::Response& res) {
+    res.setHeader("X-Powered-By", "nova");
+    return true;                       // aage badho
+});
+router.use("auth", [](const nova::Http::Request& req, nova::Http::Response& res) {
+    if (req.header("Authorization").empty()) {
+        res = nova::Http::Response::unauthorized();
+        return false;                  // short-circuit — handler nahi chalega
+    }
+    return true;
+});
+router.get("/me", handler).middleware("auth");     // per-route (naam se)
+router.get("/open", handler).middlewareFn([](const nova::Http::Request&, nova::Http::Response&) {
+    return true;                                   // per-route, anonymous
+});
+router.useAfter([](const nova::Http::Request&, nova::Http::Response& res) {
+    res.setHeader("X-Done", "1");                  // handler ke BAAD
+});
+```
+
+- **Global before**: `use(fn)` / `use(name, fn)` — sabse pehle, registration order me.
+- **Group middleware**: `group("/api", {"auth"}, [](Router& r){ ... })`.
+- **Per-route**: `.middleware("auth")`, `.middlewareFn(fn)`.
+- **After hooks**: `useAfter(fn)` — handler ke baad, registration order me.
+- Short-circuit hone par baaki before hooks aur handler nahi chalte.
+
+`nova::Http::MiddlewarePipeline` alag se bhi use ho sakta hai (Router ke bahar):
+
+```cpp
+nova::Http::MiddlewarePipeline pipeline;
+pipeline.add("timing",
+             [](const nova::Http::Request&, nova::Http::Response&) { return true; },   // before
+             [](const nova::Http::Request&, nova::Http::Response& res) {                // after
+                 res.setHeader("X-Timing", "1");
+             });
+pipeline.runAll(req, res, [&]{ router.handle(req, res); });   // before -> handler -> after
+nova::Http::MiddlewarePipeline::runOnion(layers, req, res, [&]{ handler(); });  // onion style (next())
+```
+
+Onion style me `next()` call karna zaroori hai — na karo to wahi short-circuit hai.
+
+### Before + after wala MiddlewareDef
+
+`responseCache`, `gzipCompression`, `contentNegotiation` `MiddlewareDef` dete hain
+(`{name, before, after}`) — `router.use(def)` dono phase chalata hai.
+
+## 2. Router upgrade
+
+```cpp
+router.get("/user/{id:\\d+}", handler);        // regex constraint (poora segment match)
+router.get("/user/{slug}", handler);           // sirf non-numeric
+router.get("/post/{id}/comment/{cid?}", handler).name("post.comment");  // optional param
+router.group("/api", {"auth"}, [](nova::Router& r) { r.get("/health", handler); });
+
+router.route("post.comment", {{"id", "7"}, {"cid", "9"}});   // "/post/7/comment/9"
+router.url("post.comment", {{"id", "7"}});                  // "/post/7/comment"  (alias)
+router.route("post.comment", {{"id", "7"}, {"cid", ""}});   // optional khali -> "/post/7/comment"
+```
+
+Regex constraint `std::regex` (ECMAScript) se match hota hai — poora segment. Galat regex =
+kabhi match nahi (crash nahi).
+
+### Route cache (dump / load)
+
+```cpp
+std::string cache = router.dumpRoutes();     // JSON: method, pattern, name, middleware, where
+nova::Router cached;
+cached.loadRoutes(cache);                    // handlers khali — sirf matching/url ke liye
+cached.has("GET", "/user/42");               // true
+```
+
+Handlers serialize nahi hote (wo C++ lambdas hain) — dump sirf route table ka
+*shape* hai: patterns, names, middleware names, `where` constraints.
+
+## 3. Multipart file upload
+
+```cpp
+nova::Http::MultipartForm form;
+std::string error;
+if (!nova::Http::MultipartForm::parseRequest(req, form, &error)) {
+    res.setStatus(400).setBody(error);
+    return;
+}
+std::string title = form.field("title");                 // form field
+const nova::UploadedFile* f = form.file("avatar");       // pehli file
+if (f) { f->filename; f->contentType; f->size(); f->data; }
+form.filesFor("photo");                                  // ek field ki saari files
+```
+
+- Boundary `Content-Type: multipart/form-data; boundary=...` se (quoted bhi chalega).
+- Part headers: `Content-Disposition` ka `name`/`filename`, `Content-Type` (default
+  `application/octet-stream`).
+- **Binary safe** — file data me `\0`, `\r\n\r\n` kuch bhi ho, waisa hi milta hai.
+- `parse(body, contentType, form, &error)` — body pehle se string me ho to.
+
+## 4. Chunked / streaming response + SSE
+
+```cpp
+router.get("/stream", [](const nova::Http::Request&, nova::Http::Response& res) {
+    res.setChunked([](nova::Http::ChunkWriter& out) {
+        out.write("pehla");            // "<hex>\r\npehla\r\n"
+        out.write("dusra");
+    });
+});
+```
+
+Server `Transfer-Encoding: chunked` bhejta hai (Content-Length nahi), aur ant me
+`0\r\n\r\n`. Handler ke andar kuch bhi exception aaye to jo likha gaya wo bhej kar
+stream terminate ho jata hai. `out.writeRaw(...)` framing ke bina likhta hai (SSE ke liye).
+
+```cpp
+router.get("/events", [](const nova::Http::Request&, nova::Http::Response& res) {
+    res.setSseHeaders();               // text/event-stream + no-cache + X-Accel-Buffering: no
+    res.setChunked([](nova::Http::ChunkWriter& out) {
+        out.writeRaw(nova::Http::Sse::event("namaste", "greet", "1"));
+        out.writeRaw(nova::Http::Sse::comment("ping"));
+    });
+});
+```
+
+`Sse::event(data, event, id, retryMs)` ka format:
+
+```
+event: greet
+id: 1
+data: namaste
+
+```
+
+Multi-line data har line ka apna `data:` line deta hai. `Sse::comment("ping")` -> `: ping\n\n`,
+`Sse::retry(3000)` -> `retry: 3000\n\n`.
+
+Helpers: `Stream::chunk(data)`, `Stream::last()`, `Stream::encode(chunks)`,
+`Stream::decode(body, out)` (tests/debug ke liye).
+
+> Note: is round me chunks handler ke khatam hone par ek saath socket par jaate hain
+> (framing poori chunked hai, isliye client ko streaming response milta hai). Live
+> incremental flush ek follow-up hai.
+
+## 5. Response caching + ETag + Last-Modified
+
+```cpp
+nova::Http::CacheOptions cache;
+cache.lastModified = true;
+cache.lastModifiedEpoch = 1700000000;     // time_t
+router.use(nova::Http::responseCache(cache));
+```
+
+- Body ka FNV-1a 64-bit hash -> `ETag: "<hex>"` (quoted, deterministic).
+- `If-None-Match` match (weak `W/` aur `*` bhi) -> **304**, body khali, ETag rehta hai.
+- `If-Modified-Since >= lastModifiedEpoch` -> **304**.
+- `Cache-Control` set hota hai (default `public, max-age=60`).
+- Sirf GET/HEAD par (POST par cache headers nahi lagte).
+- Helpers: `makeEtag(body)`, `etagMatches(ifNoneMatch, etag)`, `fnv1a64Hex(data)`,
+  `httpDate(epoch)`, `parseHttpDate(text, out)`.
+
+## 6. Content negotiation
+
+```cpp
+router.use(nova::Http::contentNegotiation({
+    {"application/json", "application/xml", "text/html"},   // offers
+    "format",                                              // ?format=xml shortcut
+    true, true                                             // Vary, 406
+}));
+```
+
+- `Accept` header q-values ke saath parse (`ContentNegotiator::parse`), exact match >
+  `type/*` > `*/*`.
+- `ContentNegotiator::best(accept, offers)` -> best type ya `""`.
+- `qualityFor(accept, mime)` -> 0.0 .. 1.0.
+- Kuch bhi match na ho to **406 Not Acceptable** (short-circuit).
+- Handler ke baad `Content-Type` negotiated type par set hota hai (agar handler ne
+  kuch offer-list wala hi set kiya tha), `X-Negotiated-Type` header bhi lagta hai.
+- `?format=json` se seedha select ho jata hai.
+
+## 7. Gzip compression
+
+```cpp
+nova::Http::CompressionOptions gzip;
+gzip.minSize = 256;                          // isse chhota body compress nahi
+router.use(nova::Http::gzipCompression(gzip));
+```
+
+- `Accept-Encoding: gzip` (q > 0) -> body `nova::Gzip` se compress, `Content-Encoding: gzip`,
+  `Content-Length` update, `Vary: Accept-Encoding`.
+- Compress karne se bada nikla / chhota body / galat content-type / pehle se
+  `Content-Encoding` set -> plain body hi jaata hai (Vary phir bhi lagta hai).
+- Purana `ETag` hata diya jata hai (body badal gaya).
+- Registration order: **etag pehle, gzip baad me** — after hooks usi order me chalte hain.
+
+## 8. Graceful shutdown
+
+```cpp
+nova::Server server(router);
+nova::Http::GracefulShutdown::install(&server);   // SIGINT / SIGTERM (POSIX), Ctrl+C (Windows)
+server.start();                                   // Ctrl+C -> stop()
+nova::Http::GracefulShutdown::uninstall();
+```
+
+- `server.shutdown(2000)` — accept band karta hai, in-flight connections ko max
+  2000 ms tak drain karta hai, phir `wait()`. `true` = sab drain ho gaye.
+- `GracefulShutdown::triggered()` flag, `reset()`, `trigger()` (tests ke liye).
+- Windows par `SetConsoleCtrlHandler` (CTRL_C / CTRL_BREAK / CTRL_CLOSE).
+
+## 9. HTTP client upgrade
+
+```cpp
+nova::Http::Client client("http://127.0.0.1:8080");
+nova::Http::CookieJar jar;
+
+client.retry(3, 100)        // 5xx / connection error par 3 retry, linear backoff (ms)
+      .timeout(5)           // per-request read timeout (seconds)
+      .proxy("10.0.0.1", 3128)
+      .keepAlive(true)      // usi origin ke liye connection reuse
+      .cookieJar(&jar);     // cookies requests ke beech yaad
+
+auto res = client.get("/users");
+res = client.postMultipart("/upload", {
+    {"title", "", "", "mera document"},                    // field
+    {"doc", "note.txt", "text/plain", "file ka data"},     // file
+});
+client.download("/big", [](const char* data, std::size_t len) {
+    // har tukda yahan aata hai; false return karo to download band
+    return true;
+});
+```
+
+- `postMultipart(path, parts)` — `MultipartPart{name, filename, contentType, data}`;
+  boundary data ke hash se deterministic banti hai. Server side par
+  `MultipartForm::parseRequest` se seedha parse ho jata hai.
+- `CookieJar`: `storeFromResponse(headers)`, `header()`, `set`, `get`, `has`, `size`, `clear`.
+- `download(path, sink)` — streaming (content receiver), body tukdon me aati hai.
+- Retry sirf tab jab response fail ho (`hasError()` ya status >= 500).
+
+## 10. Benchmark
+
+```cpp
+nova::Http::BenchResult r = nova::Http::Bench::httpGet("127.0.0.1", server.boundPort(), "/ping", 200);
+r.completed; r.failed; r.elapsedMs; r.requestsPerSecond; r.bytesRead;
+
+double ops = nova::Http::Bench::micro("hash", 10000, []{ /* kaam */ });
+```
+
+Ek keep-alive connection par sequential GET; server connection band kare to
+dobara connect kar leta hai. CI me chhota rakhne ke liye requests kam (20-200) rakho.

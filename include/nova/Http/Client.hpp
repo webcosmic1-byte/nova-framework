@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,36 @@ namespace Http {
 //  https + TLS verification default ON hai (verifyTls(false) se band).
 //  Andar ki HTTP library user ko dikhti nahi (private implementation).
 // ============================================================
+
+// ============================================================
+//  CookieJar — requests ke beech cookies yaad rakhta hai
+// ============================================================
+class CookieJar {
+public:
+    CookieJar();
+
+    void set(const std::string& name, const std::string& value);
+    // response ke Set-Cookie headers se cookies chuno
+    void storeFromResponse(const std::map<std::string, std::string>& headers);
+    // "a=1; b=2" (khali = koi cookie nahi)
+    std::string header() const;
+    bool has(const std::string& name) const;
+    std::string get(const std::string& name, const std::string& defaultValue = "") const;
+    std::size_t size() const;
+    const std::map<std::string, std::string>& cookies() const;
+    void clear();
+
+private:
+    std::map<std::string, std::string> cookies_;
+};
+
+// multipart upload ka ek part
+struct MultipartPart {
+    std::string name;
+    std::string filename;      // khali = normal form field (file nahi)
+    std::string contentType;
+    std::string data;
+};
 
 class ClientResponse {
 public:
@@ -68,6 +100,11 @@ public:
     Client& withBasicAuth(const std::string& user, const std::string& password);
 
     Client& timeout(int seconds);                                    // read timeout
+    // 5xx / connection error par retry: kitni baar + backoff (ms, linear)
+    Client& retry(int count, int backoffMs = 100);
+    Client& proxy(const std::string& host, int port = 8080);
+    Client& keepAlive(bool on);                                      // connection reuse
+    Client& cookieJar(CookieJar* jar);                               // cookies persist
     Client& connectTimeout(int seconds);
     Client& verifyTls(bool on);                                      // default true
     Client& followRedirects(bool on);                                // default true
@@ -84,9 +121,22 @@ public:
     ClientResponse request(const std::string& method, const std::string& path,
                            const std::string& body = "", const std::string& contentType = "");
 
+    // ---- multipart/form-data upload ----
+    ClientResponse postMultipart(const std::string& path, const std::vector<MultipartPart>& parts);
+    // boundary ke saath poora multipart body banao (boundary bahar milta hai)
+    static std::string buildMultipartBody(const std::vector<MultipartPart>& parts,
+                                          const std::string& boundary);
+
+    // ---- streaming download: har tukda sink me jaata hai ----
+    // sink false return kare to download rok do
+    ClientResponse download(const std::string& path,
+                            const std::function<bool(const char*, std::size_t)>& sink);
+
 private:
     ClientResponse send(const std::string& method, const std::string& path,
                         const std::string& body, const std::string& contentType);
+    ClientResponse sendOnce(const std::string& method, const std::string& path,
+                            const std::string& body, const std::string& contentType);
 
     std::string baseUrl_;
     std::map<std::string, std::string> headers_;
@@ -94,6 +144,14 @@ private:
     int connectTimeout_ = 10;
     bool verifyTls_ = true;
     bool followRedirects_ = true;
+    int retryCount_ = 0;
+    int retryBackoffMs_ = 100;
+    std::string proxyHost_;
+    int proxyPort_ = 8080;
+    bool keepAlive_ = false;
+    std::string keepAliveOrigin_;
+    std::shared_ptr<void> keepAliveClient_;      // httplib::Client (chhupa hua)
+    CookieJar* cookieJar_ = nullptr;
 };
 
 } // namespace Http
