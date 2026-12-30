@@ -364,6 +364,12 @@ void testLogFixes()
     NOVA_CHECK_FALSE(fileSink->hasError());
     NOVA_CHECK_EQ(fileSink->written(), static_cast<std::uint64_t>(80));
     NOVA_CHECK_TRUE(nova::FileSystem::exists(path));
+    // Windows par khuli hui file delete nahi hoti (sharing violation) aur
+    // FileSystem::remove us par throw karta hai -> test abort (0xc0000409).
+    // Isliye pehle sinks hatao (FileSink ka ofstream band ho jaye), phir remove.
+    a.clearSinks();
+    b.clearSinks();
+    fileSink.reset();
     nova::FileSystem::remove(path);
     for (int i = 1; i <= 3; ++i) {
         nova::FileSystem::remove(path + "." + std::to_string(i));

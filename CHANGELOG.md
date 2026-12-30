@@ -4,6 +4,22 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI test — CoreBugfixTest crash 0xc0000409)
+
+- **CoreBugfixTest**: Windows par `FileSystem::remove()` khuli hui file par throw karta
+  hai (sharing violation), aur test `FileSink` ka file handle band kiye bina file delete
+  kar raha tha -> uncaught exception -> abort (exit code 0xc0000409, check 167 ke baad).
+  Ab remove se pehle `clearSinks()` + `fileSink.reset()` kar diya (Linux par unlink khuli
+  file par bhi chalta hai, isliye wahan kabhi nahi dikha).
+
+### Fixed (Windows CI build — bcrypt link + picotls-openssl include)
+
+- **CMake**: picotls-minicrypto Windows par `BCryptGenRandom` (bcrypt.lib) use karta hai —
+  WIN32 par `nova` ab `bcrypt` link karta hai (warna `LNK2019: unresolved external symbol
+  BCryptGenRandom`). Aur jab machine par OpenSSL milta hai (GitHub Windows runner) to
+  picotls apna `picotls-openssl` target bhi banata hai — usko bhi picoquic ka include dir
+  aur ws2tcpip force-include milta hai (warna `C1083: wincompat.h`).
+
 ### Fixed (Windows CI build — picotls sockaddr_in6 / ws2tcpip)
 
 - **CMake**: picotls.c Windows par `sockaddr_in6` / `AF_INET6` / `inet_pton` use karta

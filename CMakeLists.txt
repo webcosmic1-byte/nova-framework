@@ -203,7 +203,10 @@ if (NOVA_ENABLE_HTTP3)
             # picotls me nahi — picoquic ke `picoquic/` folder me hai. Isliye picotls
             # ke targets ko picoquic ka include dir bhi dete hain (warna MSVC me
             # C1083: Cannot open include file: 'wincompat.h').
-            foreach (_nova_ptls_tgt IN ITEMS picotls-core picotls-minicrypto)
+            # picotls-openssl bhi add hota hai jab machine par OpenSSL mil jaata hai
+            # (GitHub ke Windows runner par milta hai) — usko bhi yahi include dir
+            # chahiye, warna wahan bhi C1083 'wincompat.h'.
+            foreach (_nova_ptls_tgt IN ITEMS picotls-core picotls-minicrypto picotls-openssl)
                 if (TARGET ${_nova_ptls_tgt})
                     target_include_directories(${_nova_ptls_tgt} PRIVATE
                             "${nova_picoquic_SOURCE_DIR}/picoquic")
@@ -219,7 +222,7 @@ if (NOVA_ENABLE_HTTP3)
                     "#ifndef NOMINMAX\n#  define NOMINMAX\n#endif\n"
                     "#include <winsock2.h>\n"
                     "#include <ws2tcpip.h>\n")
-            foreach (_nova_ptls_tgt IN ITEMS picotls-core picotls-minicrypto)
+            foreach (_nova_ptls_tgt IN ITEMS picotls-core picotls-minicrypto picotls-openssl)
                 if (TARGET ${_nova_ptls_tgt})
                     target_compile_definitions(${_nova_ptls_tgt} PRIVATE _WIN32_WINNT=0x0A00)
                     target_compile_options(${_nova_ptls_tgt} PRIVATE
@@ -493,6 +496,11 @@ endif ()
 # Windows: winsock (Server/Client dono use karte hain)
 if (WIN32)
     target_link_libraries(nova PRIVATE ws2_32)
+    if (NOVA_HTTP3_ACTIVE)
+        # picotls-minicrypto ka random Windows par BCryptGenRandom use karta hai
+        # (bcrypt.lib) — bina iske link par LNK2019: unresolved external symbol.
+        target_link_libraries(nova PRIVATE bcrypt)
+    endif ()
 endif ()
 
 # std::thread ke liye (Linux par -pthread, Windows par apne aap).
