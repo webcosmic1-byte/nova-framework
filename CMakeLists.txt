@@ -232,7 +232,7 @@ if (NOVA_ENABLE_HTTP3)
             # picotls-minicrypto ka random.c Windows Crypto API (bcrypt) use karta
             # hai. Har MSVC consumer ko uske saath bcrypt.lib milna zaroori hai.
             if (TARGET picotls-minicrypto)
-                target_link_libraries(picotls-minicrypto PRIVATE bcrypt)
+                target_link_libraries(picotls-minicrypto bcrypt)
             endif ()
         endif ()
         # picotls apne test binaries bhi unconditionally banata hai — unhe build
