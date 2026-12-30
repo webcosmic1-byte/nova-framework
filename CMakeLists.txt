@@ -117,30 +117,38 @@ set(NOVA_HTTP3_ACTIVE OFF)
 
 if (NOVA_ENABLE_HTTP3)
     # picotls apne CMakeLists me FIND_PACKAGE(PkgConfig REQUIRED) karta hai. Kai
-    # minimal images me pkg-config hota hi nahi (jaise ye sandbox) -> ek chhota shim
-    # jo "--version" ka jawab deta hai aur baaki sab par fail hota hai, taaki
-    # pkg_check_modules (brotli etc.) sab "not found" ho jaye.
+    # machines par pkg-config hota hi nahi (GitHub ka Windows runner, minimal
+    # containers). Pehle hum ek executable shim (sh/.bat) dete the, par Windows par
+    # FindPkgConfig ka `--version` check us .bat par fail ho jaata tha -> configure
+    # "Could NOT find PkgConfig" par ruk jaata tha.
+    #
+    # Ab module hi shadow karte hain: apna FindPkgConfig.cmake CMAKE_MODULE_PATH me
+    # sabse pehle rakhte hain — wo PkgConfig ko "mila hua" maanta hai aur saare
+    # pkg_check_modules ko "not found" bolta hai (picotls ke liye BROTLI etc.
+    # optional hain, WITH_BROTLI=OFF hai).
     find_program(NOVA_PKG_CONFIG_EXECUTABLE NAMES pkg-config pkgconf)
     if (NOT NOVA_PKG_CONFIG_EXECUTABLE)
-        if (WIN32)
-            # Windows par pkg-config aksar hota hi nahi (GitHub runner par bhi)
-            # -> .bat shim (shell script Windows par nahi chalti).
-            set(NOVA_PKG_CONFIG_SHIM "${CMAKE_BINARY_DIR}/nova-pkg-config-shim.bat")
-            file(WRITE "${NOVA_PKG_CONFIG_SHIM}"
-                    "@echo off\r\n"
-                    "rem Nova shim: koi .pc file nahi hai -> sab optional deps 'not found'.\r\n"
-                    "if \"%1\"==\"--version\" (echo 1.0 & exit /b 0)\r\n"
-                    "exit /b 1\r\n")
-        else ()
-            set(NOVA_PKG_CONFIG_SHIM "${CMAKE_BINARY_DIR}/nova-pkg-config-shim")
-            file(WRITE "${NOVA_PKG_CONFIG_SHIM}"
-                    "#!/bin/sh\n"
-                    "# Nova shim: koi .pc file nahi hai -> sab optional deps 'not found'.\n"
-                    "if [ \"$1\" = \"--version\" ]; then echo 1.0; exit 0; fi\n"
-                    "exit 1\n")
-            execute_process(COMMAND chmod +x "${NOVA_PKG_CONFIG_SHIM}")
-        endif ()
-        set(PKG_CONFIG_EXECUTABLE "${NOVA_PKG_CONFIG_SHIM}" CACHE FILEPATH "pkg-config shim" FORCE)
+        set(NOVA_CMAKE_MODULES_DIR "${CMAKE_BINARY_DIR}/nova-cmake-modules")
+        file(MAKE_DIRECTORY "${NOVA_CMAKE_MODULES_DIR}")
+        file(WRITE "${NOVA_CMAKE_MODULES_DIR}/FindPkgConfig.cmake"
+                "# Nova shim: is machine par pkg-config nahi hai -> sab optional deps 'not found'.\n"
+                "set(PkgConfig_FOUND TRUE)\n"
+                "set(PkgConfig_VERSION \"1.0\")\n"
+                "set(PKG_CONFIG_VERSION_STRING \"1.0\")\n"
+                "set(PKG_CONFIG_EXECUTABLE \"\" CACHE FILEPATH \"pkg-config (Nova shim: nahi hai)\" FORCE)\n"
+                "macro(pkg_check_modules _nova_prefix)\n"
+                "    set(\${_nova_prefix}_FOUND FALSE)\n"
+                "    set(\${_nova_prefix}_LIBRARIES \"\")\n"
+                "    set(\${_nova_prefix}_INCLUDE_DIRS \"\")\n"
+                "endmacro()\n"
+                "macro(pkg_search_module _nova_prefix)\n"
+                "    set(\${_nova_prefix}_FOUND FALSE)\n"
+                "endmacro()\n"
+                "macro(pkg_get_variable _nova_out _nova_mod _nova_var)\n"
+                "    set(\${_nova_out} \"\")\n"
+                "endmacro()\n")
+        list(PREPEND CMAKE_MODULE_PATH "${NOVA_CMAKE_MODULES_DIR}")
+        message(STATUS "Nova: pkg-config nahi mila -> FindPkgConfig shim module use hoga")
     endif ()
 
     # picoquic/picotls ke apne tests, demo, benchmark, log tools band — hume sirf

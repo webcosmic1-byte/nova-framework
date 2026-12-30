@@ -4,6 +4,17 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — FindPkgConfig shim module instead of an executable shim)
+
+- **CMake**: picoquic ke saath aane wala picotls `FIND_PACKAGE(PkgConfig REQUIRED)` karta
+  hai, aur CI machine par pkg-config nahi hota. Pehle hum ek executable shim (Linux par
+  `sh`, Windows par `.bat`) dete the — par Windows par FindPkgConfig ka `--version` check
+  us `.bat` par fail ho jaata tha, isliye configure "Could NOT find PkgConfig" par ruk
+  jaata tha. Ab `pkg-config` na milne par CMake khud ek `FindPkgConfig.cmake` shim
+  module likhta hai (`${CMAKE_BINARY_DIR}/nova-cmake-modules/`) aur usse
+  `CMAKE_MODULE_PATH` me sabse pehle rakhta hai: PkgConfig "mila hua" maana jata hai aur
+  saare `pkg_check_modules` "not found" dete hain (picotls ke liye BROTLI optional hai).
+
 ### Fixed (Windows CI — picotls pkg-config shim + `_WINDOWS` define)
 
 - **CMake**: picotls apne CMakeLists me `FIND_PACKAGE(PkgConfig REQUIRED)` karta hai aur
