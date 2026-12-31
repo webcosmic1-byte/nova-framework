@@ -4,6 +4,14 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — AiAgentTest MSVC parse error)
+
+- **tests/Ai/AiAgentTest.cpp**: `NOVA_CHECK_THROWS(McpClient(std::shared_ptr<McpTransport>()))`
+  MSVC me "most vexing parse" ban jaata tha (`error C2063: 'std::shared_ptr<...>': not a
+  function`). Ab `std::shared_ptr<McpTransport> nullTransport;` banate hain aur brace-init se
+  pass karte hain: `NOVA_CHECK_THROWS(McpClient{nullTransport});` (simple `McpClient(x)`
+  bhi declaration ban jaata hai).
+
 ### Fixed (Section F — streaming, SentencePiece, MCP stdio, ONNX Runtime)
 
 - **Http/Client + Http/Server (real POST streaming)**: naya `Client::postStream()` +

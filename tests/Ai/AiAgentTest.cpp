@@ -969,7 +969,10 @@ NOVA_TEST_MAIN("nova::Ai agent framework + MCP client")
     NOVA_CHECK_STR_EQ(transport->sentJson().back()["id"].asString(), std::string("2"));
 
     // null transport -> error
-    NOVA_CHECK_THROWS(McpClient(std::shared_ptr<McpTransport>()));
+    // Brace-init zaroori hai: `McpClient(nullTransport);` ko C++ ek function/variable
+    // declaration samajh leta hai (most vexing parse) -> MSVC C2063 / clang error.
+    std::shared_ptr<McpTransport> nullTransport;
+    NOVA_CHECK_THROWS(McpClient{nullTransport});
 }
 
 // ============================================================
