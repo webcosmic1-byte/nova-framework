@@ -107,15 +107,15 @@ MiddlewarePipeline& MiddlewarePipeline::addAfter(const std::string& name, AfterF
 
 MiddlewarePipeline& MiddlewarePipeline::add(const std::string& name, OnionMiddleware onion)
 {
-    // onion ko before/after me todo: before me "next" ek flag set karta hai
-    struct State {
-        bool proceeded = false;
-    };
-    auto state = std::make_shared<State>();
-    MiddlewareFn before = [onion, state](const Request& request, Response& response) {
-        NextFn next = [state]() { state->proceeded = true; };
+    // onion ko before/after me todo: before me "next" ek flag set karta hai.
+    // Flag PER-REQUEST hona chahiye (aur thread-safe) — pehle ek hi shared_ptr sab
+    // requests me bant raha tha, isliye ek baar next() call hone ke baad aage ke
+    // short-circuit requests bhi nikal jate the (aur worker threads me data race).
+    MiddlewareFn before = [onion](const Request& request, Response& response) {
+        auto proceeded = std::make_shared<bool>(false);   // har call ka apna flag
+        NextFn next = [proceeded]() { *proceeded = true; };
         onion(request, response, next);
-        return state->proceeded;
+        return *proceeded;
     };
     return add(name, std::move(before), nullptr);
 }
@@ -419,15 +419,26 @@ double ContentNegotiator::qualityFor(const std::string& acceptHeader, const std:
     const std::string wanted = mimeOnly(mime);
     const std::string major = wanted.substr(0, wanted.find('/'));
     const std::vector<AcceptType> list = parse(acceptHeader);
-    double best = 0.0;
+    // RFC 7231: sabse SPECIFIC match ka q decide karta hai, max q nahi.
+    // Isliye "text/html;q=0, */*;q=0.8" me text/html ka q = 0 (acceptable nahi).
+    // specificity: exact = 3, type/* = 2, */* = 1
+    double bestQ = 0.0;
+    int bestSpec = 0;
     for (const auto& item : list) {
-        bool hit = false;
-        if (item.type == wanted || item.type == "*/*") hit = true;
+        int spec = 0;
+        if (item.type == wanted) spec = 3;
+        else if (item.type == "*/*") spec = 1;
         else if (item.type.size() > 2 && item.type.compare(item.type.size() - 2, 2, "/*") == 0
-                 && item.type.substr(0, item.type.size() - 2) == major) hit = true;
-        if (hit) best = std::max(best, item.q);
+                 && item.type.substr(0, item.type.size() - 2) == major) spec = 2;
+        if (spec == 0) continue;
+        if (spec > bestSpec) {
+            bestSpec = spec;
+            bestQ = item.q;              // zyada specific ne pehle wala override kiya
+        } else if (spec == bestSpec) {
+            bestQ = std::max(bestQ, item.q);   // same specificity -> best q
+        }
     }
-    return best;
+    return bestQ;
 }
 
 std::string ContentNegotiator::best(const std::string& acceptHeader, const std::vector<std::string>& available)

@@ -129,19 +129,30 @@ const Session* SessionAuth::sessionFor(const Http::Request& req) const
 Session& SessionAuth::login(const Http::Request& req, Http::Response& res, const std::string& userId)
 {
     Session* existing = sessionFor(req);
-    Session& session = existing != nullptr ? *existing : store_.create();
-    // session fixation se bacho: login par naya id
-    if (existing != nullptr) {
-        session.regenerate();
+    Session* session = existing;
+    if (session != nullptr) {
+        // session fixation se bacho: login par naya id. regenerate() store ko bhi
+        // re-key karta hai aur purana id mita deta hai (purane cookie se session nahi milega).
+        // regenerate() ke baad purana Session* invalid ho jata hai (entry hatti hai),
+        // isliye naya pointer store se dobara lete hain.
+        const std::string newId = session->regenerate();
+        Session* fresh = store_.find(newId);
+        if (fresh != nullptr) {
+            session = fresh;
+        } else {
+            session = &store_.create();
+        }
+    } else {
+        session = &store_.create();
     }
-    session.set(sessionKey_, userId);
-    session.touch();
-    store_.save(session);
+    session->set(sessionKey_, userId);
+    session->touch();
+    store_.save(*session);
 
-    Cookie cookie(cookieName_, session.id());
+    Cookie cookie(cookieName_, session->id());
     cookie.setPath(path_).setHttpOnly(true).setSecure(secure_).setSameSite(sameSite_);
     res.setCookie(cookie);
-    return session;
+    return *session;
 }
 
 bool SessionAuth::logout(const Http::Request& req, Http::Response& res)

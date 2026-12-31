@@ -103,8 +103,15 @@ Session& Session::setId(const std::string& id)
 
 std::string Session::regenerate()
 {
+    const std::string oldId = id_;
     id_ = generateId();
     dirty_ = true;
+    // Session fixation fix: pehle sirf id_ badalta tha aur store me purani key par
+    // wahi object pada rehta tha — purane cookie se bhi logged-in session mil jata tha.
+    // Ab store ko bolo ki purani key hata kar nayi par re-key kare.
+    if (owner_ != nullptr && oldId != id_) {
+        owner_->rekey(oldId, *this);      // andar copy banti hai, isliye `this` safe rehta hai
+    }
     return id_;
 }
 
@@ -500,6 +507,7 @@ Session& SessionStore::create()
     Session s;
     s.setLifetime(lifetime_);
     const std::string id = s.id();
+    s.owner_ = this;
     auto result = sessions_.emplace(id, std::move(s));
     return result.first->second;
 }
@@ -513,6 +521,7 @@ Session& SessionStore::create(const std::string& id)
     if (!Session::isValidId(id) || sessions_.count(id) != 0) return create();
     Session s(id);
     s.setLifetime(lifetime_);
+    s.owner_ = this;
     auto result = sessions_.emplace(id, std::move(s));
     return result.first->second;
 }
@@ -526,6 +535,7 @@ Session* SessionStore::find(const std::string& id)
         sessions_.erase(it);
         return nullptr;
     }
+    it->second.owner_ = this;              // regenerate() ke liye owner yaad rakho
     return &it->second;
 }
 
@@ -553,7 +563,25 @@ bool SessionStore::save(const Session& session)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!Session::isValidId(session.id())) return false;
-    sessions_[session.id()] = session;
+    Session copy = session;
+    copy.owner_ = this;
+    sessions_[session.id()] = std::move(copy);
+    return true;
+}
+
+bool SessionStore::rekey(const std::string& oldId, const Session& session)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!Session::isValidId(session.id())) return false;
+    // pehle copy banao — oldId wali entry erase hone par `session` reference
+    // (jo usi map node me rehta hai) invalid ho jata hai, isliye key bhi copy se lo.
+    Session copy = session;
+    copy.owner_ = this;
+    const std::string newId = copy.id();
+    if (!oldId.empty() && oldId != newId) {
+        sessions_.erase(oldId);            // purana id poori tarah hatao
+    }
+    sessions_[newId] = std::move(copy);
     return true;
 }
 

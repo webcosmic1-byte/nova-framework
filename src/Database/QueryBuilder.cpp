@@ -373,6 +373,8 @@ std::string QueryBuilder::buildSelect(const std::string& columns, bool forceLimi
 
     if (forceLimitOne) {
         sql += " LIMIT 1";
+        // pehle offset() ignore hota tha -> offset(5).first() row 1 deta tha
+        if (offset_ >= 0) sql += " OFFSET " + std::to_string(offset_);
     } else if (includeOrder) {
         if (limit_ >= 0) sql += " LIMIT " + std::to_string(limit_);
         if (offset_ >= 0) {

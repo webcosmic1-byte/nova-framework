@@ -380,7 +380,7 @@ void ServerSession::start()
     // max concurrent 100, initial window default, max frame 16384
     emit_(makeSettings({{SettingHeaderTableSize, 4096},
                         {SettingEnablePush, 0},
-                        {SettingMaxConcurrentStreams, 100},
+                        {SettingMaxConcurrentStreams, static_cast<std::uint32_t>(kMaxConcurrentStreams)},
                         {SettingMaxFrameSize, kDefaultMaxFrameSize}})
               .serialize());
 }
@@ -533,39 +533,139 @@ void ServerSession::onHeaders(const Frame& f)
         fail(ErrProtocolError, "HEADERS on stream 0");
         return;
     }
+    // client ke streams odd hote hain (RFC 7540 §5.1.1) — even id = PROTOCOL_ERROR
+    if ((f.streamId & 1u) == 0) {
+        fail(ErrProtocolError, "client stream id even");
+        return;
+    }
     std::string block;
     if (!parseHeadersPayload(f, block)) {
         fail(ErrProtocolError, "bad HEADERS payload");
         return;
     }
-    if (f.streamId > lastStreamId_) lastStreamId_ = f.streamId;
+
+    auto existing = streams_.find(f.streamId);
+    const bool isNew = (existing == streams_.end());
+    if (isNew) {
+        // naya stream purane lastStreamId se bada hona chahiye (monotonic)
+        if (f.streamId <= lastStreamId_) {
+            fail(ErrProtocolError, "stream id decreasing");
+            return;
+        }
+        if (activeStreamCount() >= kMaxConcurrentStreams) {
+            // apna advertised MAX_CONCURRENT_STREAMS — naya stream refuse karo.
+            // Header block decode karna phir bhi zaroori hai (HPACK table sync),
+            // isliye state rakh kar END_HEADERS par decode + RST_STREAM karte hain.
+            StreamState& refused = streams_[f.streamId];
+            refused.refused = true;
+            refused.headerBlock += block;
+            if (refused.headerBlock.size() > kMaxHeaderBlockSize) {
+                fail(ErrEnhanceYourCalm, "header block too large");
+                return;
+            }
+            if ((f.flags & FlagEndStream) != 0) refused.endStream = true;
+            if ((f.flags & FlagEndHeaders) == 0) {
+                pendingContinuationStream_ = f.streamId;
+                return;
+            }
+            finishHeaderBlock(f.streamId);
+            return;
+        }
+        lastStreamId_ = f.streamId;
+    }
 
     StreamState& st = streams_[f.streamId];
     st.gotHeaders = true;
     st.headerBlock += block;
+    if (st.headerBlock.size() > kMaxHeaderBlockSize) {
+        // buffered header block ka cap — peer hume flood kar raha hai
+        fail(ErrEnhanceYourCalm, "header block too large");
+        return;
+    }
     if ((f.flags & FlagEndStream) != 0) st.endStream = true;
 
     if ((f.flags & FlagEndHeaders) == 0) {
         pendingContinuationStream_ = f.streamId;      // CONTINUATION me baaki aayega
         return;
     }
-    dispatch(f.streamId);
+    finishHeaderBlock(f.streamId);
 }
 
 void ServerSession::onContinuation(const Frame& f)
 {
     StreamState& st = streams_[f.streamId];
     st.headerBlock += f.payload;
+    if (st.headerBlock.size() > kMaxHeaderBlockSize) {
+        fail(ErrEnhanceYourCalm, "header block too large");
+        return;
+    }
     if ((f.flags & FlagEndHeaders) != 0) {
         pendingContinuationStream_ = 0;
-        dispatch(f.streamId);
+        finishHeaderBlock(f.streamId);
     }
+}
+
+// HPACK ki dynamic table poore connection me shared hai — block ka decode
+// hamesha ARRIVAL order me hona chahiye. Pehle decode stream ke complete hone
+// (endStream) par hota tha, to body ka intezaar karta stream baad ke stream se
+// pehle decode ho jata tha -> index mismatch / galat headers. Ab block poora
+// aate hi decode hota hai, dispatch baad me (jab stream complete ho).
+void ServerSession::finishHeaderBlock(std::uint32_t streamId)
+{
+    auto it = streams_.find(streamId);
+    if (it == streams_.end()) return;
+    StreamState& st = it->second;
+    if (st.refused) {
+        std::vector<Hpack::HeaderField> ignored;
+        if (!decoder_.decode(st.headerBlock, ignored)) {
+            fail(ErrCompressionError, "bad header block");
+            return;
+        }
+        st.headerBlock.clear();
+        sendError(streamId, ErrRefusedStream, "too many concurrent streams");
+        streams_.erase(it);
+        return;
+    }
+    if (!st.decoded) {
+        std::vector<Hpack::HeaderField> fields;
+        if (!decoder_.decode(st.headerBlock, fields)) {
+            fail(ErrCompressionError, "bad header block");
+            return;
+        }
+        st.headerBlock.clear();
+        st.fields = std::move(fields);
+        st.decoded = true;
+        st.gotHeaders = true;
+    } else {
+        // trailers — decode karo (table sync) par ignore karo
+        std::vector<Hpack::HeaderField> ignored;
+        if (!decoder_.decode(st.headerBlock, ignored)) {
+            fail(ErrCompressionError, "bad header block");
+            return;
+        }
+        st.headerBlock.clear();
+    }
+    dispatch(streamId);
+}
+
+std::size_t ServerSession::activeStreamCount() const
+{
+    std::size_t count = 0;
+    for (const auto& kv : streams_) {
+        if (!kv.second.refused) ++count;
+    }
+    return count;
 }
 
 void ServerSession::onData(const Frame& f)
 {
     if (f.streamId == 0) {
         fail(ErrProtocolError, "DATA on stream 0");
+        return;
+    }
+    // client ke DATA par bhi even stream id illegal hai
+    if ((f.streamId & 1u) == 0) {
+        fail(ErrProtocolError, "client stream id even");
         return;
     }
     std::string data;
@@ -590,17 +690,14 @@ void ServerSession::dispatch(std::uint32_t streamId)
     auto it = streams_.find(streamId);
     if (it == streams_.end()) return;
     StreamState& st = it->second;
-    if (st.responded || !st.gotHeaders) return;
+    if (st.responded || !st.gotHeaders || !st.decoded) return;
     if (!st.endStream) return;                        // body abhi aa rahi hai
 
     st.responded = true;
     ++requestCount_;
 
-    std::vector<Hpack::HeaderField> fields;
-    if (!decoder_.decode(st.headerBlock, fields)) {
-        fail(ErrCompressionError, "bad header block");
-        return;
-    }
+    // header block pehle hi (arrival order me) decode ho chuka hai
+    const std::vector<Hpack::HeaderField> fields = st.fields;
     st.headerBlock.clear();
 
     std::string method = "GET";
@@ -633,25 +730,45 @@ void ServerSession::dispatch(std::uint32_t streamId)
     } catch (...) {
         response = Http::Response::serverError("Internal Server Error");
     }
+    // HEAD/204/304 ke liye body ka size clearBody() se PEHLE lena hai —
+    // content-length wahi original size hai.
+    const int statusCode = response.status();
+    const std::string fullBody = response.body();
+    const bool noBodyStatus = (statusCode == 204 || statusCode == 304 ||
+                               (statusCode >= 100 && statusCode < 200));
     if (method == "HEAD") response.clearBody();
 
-    // ---- response headers ----
+    std::string explicitLength;
+    for (const auto& kv : response.headers()) {
+        if (lowerAscii(kv.first) == "content-length") explicitLength = kv.second;
+    }
+
     std::vector<Hpack::HeaderField> out;
-    out.emplace_back(":status", std::to_string(response.status()));
+    out.emplace_back(":status", std::to_string(statusCode));
     for (const auto& kv : response.headers()) {
         const std::string name = lowerAscii(kv.first);
         if (isHopByHop(name)) continue;
         out.emplace_back(name, kv.second);
     }
     for (const std::string& cookie : response.cookieHeaders()) {
-        const std::size_t colon = cookie.find(':');
-        if (colon == std::string::npos) continue;
-        std::string value = cookie.substr(colon + 1);
+        // cookieHeaders() "name=value; Path=/..." deta hai — "Set-Cookie: " prefix
+        // nahi hota. Pehle ':' dhoondh kar uske baad ka hissa liya jata tha, isliye
+        // bina ':' wali cookie poori gayab ho jati thi aur value me ':' (Expires,
+        // domain:port) ho to cookie kat jati thi.
+        std::string value = cookie;
+        if (value.size() >= 11 && lowerAscii(value.substr(0, 11)) == "set-cookie:") {
+            value.erase(0, 11);
+        }
         while (!value.empty() && value[0] == ' ') value.erase(0, 1);
+        if (value.empty()) continue;
         out.emplace_back("set-cookie", value);
     }
-    const std::string body = response.body();
-    out.emplace_back("content-length", std::to_string(body.size()));
+    if (!noBodyStatus) {
+        out.emplace_back("content-length",
+                         explicitLength.empty() ? std::to_string(fullBody.size()) : explicitLength);
+    }
+    const std::string body = noBodyStatus ? std::string() : response.body();
+
 
     const std::string block = encoder_.encode(out);
     const std::uint32_t maxFrame = kDefaultMaxFrameSize;
@@ -863,7 +980,16 @@ bool Client::request(const std::string& method, const std::string& path, const s
             if ((f.flags & FlagAck) == 0) sendAll(fd, makeSettingsAck().serialize());
             break;
         case FramePing:
-            if ((f.flags & FlagAck) == 0) sendAll(fd, makePing(0, true).serialize());
+            if ((f.flags & FlagAck) == 0) {
+                // PING ACK me wahi 8-byte payload echo hota hai (RFC 7540 §6.7) —
+                // pehle 8 zero bytes bhej dete the
+                Frame ack;
+                ack.type = FramePing;
+                ack.flags = FlagAck;
+                ack.streamId = 0;
+                ack.payload = f.payload;
+                sendAll(fd, ack.serialize());
+            }
             break;
         case FrameWindowUpdate:
             break;
@@ -908,6 +1034,13 @@ bool Client::request(const std::string& method, const std::string& path, const s
         case FrameData: {
             std::string data;
             if (parseDataPayload(f, data)) out.body += data;
+            // flow control: jitna DATA consume kiya utni window wapas do
+            // (connection + stream) — warna 64 KB se bade response par peer atak jata hai
+            if (!data.empty()) {
+                const std::uint32_t inc = static_cast<std::uint32_t>(data.size());
+                sendAll(fd, makeWindowUpdate(0, inc).serialize());
+                sendAll(fd, makeWindowUpdate(f.streamId, inc).serialize());
+            }
             if ((f.flags & FlagEndStream) != 0) done = true;
             break;
         }

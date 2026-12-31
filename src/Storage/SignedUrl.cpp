@@ -34,6 +34,16 @@ std::string payloadOf(const std::string& key, std::int64_t expiresAt)
     return key + "\n" + std::to_string(expiresAt);
 }
 
+// canonical key: aage ke '/' hata do aur %XX decode kar do.
+// build() aur verify() dono isi form par sign/check karte hain, warna
+// build("https://cdn", "/docs/a.pdf") ka URL verify() me "bad signature" deta tha.
+std::string canonicalKey(const std::string& key)
+{
+    std::string out = key;
+    while (!out.empty() && out.front() == '/') out.erase(0, 1);
+    return SignedUrl::decodeComponent(out);
+}
+
 } // namespace
 
 std::string SignedUrl::encodeComponent(const std::string& text, bool encodeSlash)
@@ -107,9 +117,10 @@ std::string SignedUrl::build(const std::string& baseUrl, const std::string& key,
 {
     std::string base = baseUrl;
     while (base.size() > 1 && base.back() == '/') base.pop_back();
-    std::string path = key;
-    while (!path.empty() && path.front() == '/') path.erase(0, 1);
-    return base + "/" + encodeComponent(path, false) + "?" + queryString(key, expiresAt, secret);
+    // key ko wahi canonical form me lo jo verify() keyFromUrl() se nikalta hai
+    const std::string canonical = canonicalKey(key);
+    return base + "/" + encodeComponent(canonical, false) + "?"
+         + queryString(canonical, expiresAt, secret);
 }
 
 std::map<std::string, std::string> SignedUrl::parseQuery(const std::string& query)
@@ -147,8 +158,8 @@ std::string SignedUrl::keyFromUrl(const std::string& url)
         const std::size_t slash = text.find('/', scheme + 3);
         path = (slash == std::string::npos) ? std::string() : text.substr(slash);
     }
-    while (!path.empty() && path.front() == '/') path.erase(0, 1);
-    return decodeComponent(path);
+    // build() bhi yahi canonical form use karta hai (dekho canonicalKey)
+    return canonicalKey(path);
 }
 
 bool SignedUrl::isExpired(std::int64_t expiresAt, std::int64_t nowValue)

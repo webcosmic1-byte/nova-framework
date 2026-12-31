@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,11 @@ private:
     static std::int64_t nowSeconds();
 
     std::shared_ptr<CacheDriver> driver_;
+    // tag index read-modify-write hai (fetch -> edit -> store). Bina lock ke
+    // do thread ek hi tag par put() karein to ek index entry gum ho jati thi
+    // aur flushTag() us key ko kabhi nahi hatata tha. shared_ptr isliye ki
+    // Cache copyable rahe (RateLimiter Cache by value leta hai).
+    std::shared_ptr<std::mutex> tagMutex_ = std::make_shared<std::mutex>();
 };
 
 } // namespace nova

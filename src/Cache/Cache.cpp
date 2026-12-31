@@ -43,6 +43,8 @@ void Cache::put(const std::string& key, const Json& value, int ttlSeconds,
     const std::int64_t expiresAt = ttlSeconds > 0 ? nowSeconds() + ttlSeconds : 0;
     driver_->store(key, value, expiresAt);
 
+    // poora tag-index update critical section me (fetch -> prune -> store)
+    std::lock_guard<std::mutex> tagLock(*tagMutex_);
     for (const auto& tag : tags) {
         Json index = Json::array();
         Json existing;
@@ -158,6 +160,8 @@ void Cache::flush()
 void Cache::flushTag(const std::string& tag)
 {
     const std::string indexKey = tagKey(tag);
+    // index padhne-se-hatane tak lock, warna concurrent put() ke saath race
+    std::lock_guard<std::mutex> tagLock(*tagMutex_);
     Json index;
     std::int64_t expiresAt = 0;
     if (driver_->fetch(indexKey, index, expiresAt) && index.isArray()) {

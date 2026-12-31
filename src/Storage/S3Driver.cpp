@@ -225,9 +225,20 @@ std::string S3Driver::canonicalUri(const std::string& key) const
     return "/" + encodedKey;
 }
 
+// Request kahan jayegi: path-style me endpoint par, virtual-hosted me
+// bucket.endpoint par (signature bhi usi host ke liye banta hai).
+std::string S3Driver::baseUrl() const
+{
+    if (config_.pathStyle || config_.bucket.empty()) return config_.endpoint;
+    const std::size_t scheme = config_.endpoint.find("://");
+    const std::string prefix =
+        (scheme == std::string::npos) ? std::string("https") : config_.endpoint.substr(0, scheme);
+    return prefix + "://" + host();
+}
+
 std::string S3Driver::objectUrl(const std::string& key) const
 {
-    return config_.endpoint + canonicalUri(key);
+    return baseUrl() + canonicalUri(key);
 }
 
 std::map<std::string, std::string> S3Driver::signHeaders(
@@ -299,7 +310,7 @@ std::string S3Driver::presignedUrl(const std::string& key, std::int64_t expiresI
 {
     std::string query;
     const std::string signatureText = presignedSignature(key, expiresIn, nowValue, &query);
-    return config_.endpoint + canonicalUri(key) + "?" + query + "&X-Amz-Signature="
+    return baseUrl() + canonicalUri(key) + "?" + query + "&X-Amz-Signature="
          + signatureText;
 }
 
@@ -313,7 +324,7 @@ bool S3Driver::putObject(const std::string& key, const std::string& data,
     const std::map<std::string, std::string> headers =
         signHeaders("PUT", uri, "", {}, payloadHash, 0);
 
-    Http::Client client(config_.endpoint);
+    Http::Client client(baseUrl());
     client.timeout(config_.timeoutSeconds).connectTimeout(config_.timeoutSeconds)
           .verifyTls(config_.verifyTls);
     for (const auto& item : headers) client.withHeader(item.first, item.second);
@@ -334,7 +345,7 @@ std::optional<std::string> S3Driver::getObject(const std::string& key)
     const std::map<std::string, std::string> headers =
         signHeaders("GET", uri, "", {}, sha256Hex(""), 0);
 
-    Http::Client client(config_.endpoint);
+    Http::Client client(baseUrl());
     client.timeout(config_.timeoutSeconds).connectTimeout(config_.timeoutSeconds)
           .verifyTls(config_.verifyTls);
     for (const auto& item : headers) client.withHeader(item.first, item.second);
@@ -355,7 +366,7 @@ bool S3Driver::deleteObject(const std::string& key)
     const std::map<std::string, std::string> headers =
         signHeaders("DELETE", uri, "", {}, sha256Hex(""), 0);
 
-    Http::Client client(config_.endpoint);
+    Http::Client client(baseUrl());
     client.timeout(config_.timeoutSeconds).connectTimeout(config_.timeoutSeconds)
           .verifyTls(config_.verifyTls);
     for (const auto& item : headers) client.withHeader(item.first, item.second);
@@ -383,7 +394,7 @@ std::vector<S3Object> S3Driver::listObjects(const std::string& prefix, int maxKe
     const std::map<std::string, std::string> headers =
         signHeaders("GET", uri, query, {}, sha256Hex(""), 0);
 
-    Http::Client client(config_.endpoint);
+    Http::Client client(baseUrl());
     client.timeout(config_.timeoutSeconds).connectTimeout(config_.timeoutSeconds)
           .verifyTls(config_.verifyTls);
     for (const auto& item : headers) client.withHeader(item.first, item.second);

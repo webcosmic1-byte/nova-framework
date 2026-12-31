@@ -115,6 +115,9 @@ public:
                                    std::string* canonicalRequestOut = nullptr) const;
 
 private:
+    // path-style / virtual-hosted dono ke liye sahi base URL
+    std::string baseUrl() const;
+
     S3Config config_;
     mutable std::string lastError_;
 };

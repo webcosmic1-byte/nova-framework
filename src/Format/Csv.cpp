@@ -100,10 +100,6 @@ Csv::Rows Csv::parse(std::string_view text, char delimiter)
                 row.clear();
                 field.clear();
                 fieldStarted = false;
-            } else if (i + 1 >= text.size() && !rows.empty() && hasContentRow(rows)) {
-                // file ke aakhir wali khaali line (jaise "a,b\n\n") ko row mat banao —
-                // RFC 4180 me empty record nahi hota. Pehli line khaali ho (write({{""}}) == "\n")
-                // to usko row hi maano, warna round-trip tootta hai.
             } else {
                 // khaali line = ek khaali field wali row
                 row.push_back(std::string());
@@ -124,6 +120,14 @@ Csv::Rows Csv::parse(std::string_view text, char delimiter)
     if (fieldStarted || !field.empty() || !row.empty()) {
         row.push_back(std::move(field));
         rows.push_back(std::move(row));
+    }
+
+    // file ke aakhir wali saari khaali lines ek hi baar me hata do (RFC 4180 me empty
+    // record nahi hota). Pehle sirf aakhri line dekhi jati thi, isliye "a,b\n\n" me 1 row
+    // aur "a,b\n\n\n" me 3 rows aate the. Poori file khaali rows ki ho (write({{""}}) == "\n")
+    // to kuch nahi hatate, warna round-trip tootta hai.
+    while (rows.size() > 1 && rows.back().size() == 1 && rows.back()[0].empty() && hasContentRow(rows)) {
+        rows.pop_back();
     }
 
     return rows;

@@ -257,10 +257,19 @@ private:
 // ---- selector ----
 
 struct SimpleSelector {
-    std::string tag;                              // "" ya "*" = koi bhi
+    std::string tag;   // "" ya "*" = koi bhi
     std::string id;
     std::vector<std::string> classes;
-    std::vector<std::pair<std::string, std::string>> attrs;   // value "" = sirf hone chahiye
+
+    // hasValue false = sirf attribute ka hona chahiye; true = value bhi match ho
+    // (pehle "value empty" ka matlab "kuch bhi chalega" tha, isliye [attr=""] bhi
+    //  har us element se match kar jata tha jisme attr hai — galat)
+    struct AttrSel {
+        std::string name;
+        std::string value;
+        bool hasValue = false;
+    };
+    std::vector<AttrSel> attrs;
 };
 
 struct Part {
@@ -306,13 +315,13 @@ std::vector<Part> parseSelector(const std::string& selector)
 
                 const std::size_t eq = inside.find('=');
                 if (eq == std::string::npos) {
-                    part.simple.attrs.emplace_back(inside, "");
+                    part.simple.attrs.push_back(SimpleSelector::AttrSel{inside, "", false});
                 } else {
                     std::string value = inside.substr(eq + 1);
                     if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'') && value.back() == value.front()) {
                         value = value.substr(1, value.size() - 2);
                     }
-                    part.simple.attrs.emplace_back(inside.substr(0, eq), value);
+                    part.simple.attrs.push_back(SimpleSelector::AttrSel{inside.substr(0, eq), value, true});
                 }
             } else {
                 ++i;
@@ -359,8 +368,8 @@ bool matchesSimple(const HtmlNode& node, const SimpleSelector& sel)
         if (!node.hasClass(cls)) return false;
     }
     for (const auto& attr : sel.attrs) {
-        if (!node.hasAttribute(attr.first)) return false;
-        if (!attr.second.empty() && node.attribute(attr.first) != attr.second) return false;
+        if (!node.hasAttribute(attr.name)) return false;
+        if (attr.hasValue && node.attribute(attr.name) != attr.value) return false;
     }
     return true;
 }
@@ -432,10 +441,13 @@ bool HtmlNode::hasClass(std::string_view className) const
 {
     const std::string classes = attribute("class");
     std::size_t pos = 0;
+    // class list me sirf ' ' nahi, tab/newline jaise whitespace bhi ho sakte hain
+    // (pehle "a\tb" me "b" kabhi match nahi karta tha)
     while (pos <= classes.size()) {
-        std::size_t end = classes.find(' ', pos);
-        if (end == std::string::npos) end = classes.size();
-        if (classes.compare(pos, end - pos, className) == 0 && end - pos == className.size()) return true;
+        while (pos < classes.size() && std::isspace(static_cast<unsigned char>(classes[pos]))) ++pos;
+        std::size_t end = pos;
+        while (end < classes.size() && !std::isspace(static_cast<unsigned char>(classes[end]))) ++end;
+        if (end - pos == className.size() && classes.compare(pos, end - pos, className) == 0) return true;
         pos = end + 1;
     }
     return false;

@@ -41,6 +41,8 @@ public:
     void set(const std::string& name, const std::string& value);
     // response ke Set-Cookie headers se cookies chuno
     void storeFromResponse(const std::map<std::string, std::string>& headers);
+    // ek hi naam ke kai headers (jaise kai Set-Cookie) — order/duplicate bane rehte hain
+    void storeFromResponse(const std::vector<std::pair<std::string, std::string>>& headers);
     // "a=1; b=2" (khali = koi cookie nahi)
     std::string header() const;
     bool has(const std::string& name) const;
@@ -50,6 +52,7 @@ public:
     void clear();
 
 private:
+    void storeCookieText(const std::string& value);   // ek Set-Cookie value parse karo
     std::map<std::string, std::string> cookies_;
 };
 
@@ -76,6 +79,10 @@ public:
 
     std::string header(const std::string& name, const std::string& defaultValue = "") const;
     const std::map<std::string, std::string>& headers() const;
+    // original headers (duplicates ke saath, jaise do Set-Cookie)
+    const std::vector<std::pair<std::string, std::string>>& rawHeaders() const;
+    // ek naam ke saare values (multi-value headers ke liye)
+    std::vector<std::string> headerValues(const std::string& name) const;
 
     Json json() const;                        // body ko Json (throws on bad json)
     bool tryJson(Json& out) const;
@@ -86,6 +93,7 @@ private:
     std::string body_;
     std::string error_;
     std::map<std::string, std::string> headers_;
+    std::vector<std::pair<std::string, std::string>> rawHeaders_;
 };
 
 class Client {

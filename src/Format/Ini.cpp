@@ -309,10 +309,21 @@ std::vector<Ini::Entry> Ini::entries(std::string_view section) const
 std::string Ini::dump() const
 {
     std::string out;
+
+    // default (bina naam wala) section hamesha sabse pehle likho — uske liye INI me
+    // koi header nahi hota, isliye wo beech/me aakhir me aaye to uske keys pichhle
+    // [section] ke andar hi re-parse ho jate the
     for (const auto& section : sections_) {
-        if (!section.name.empty()) {
-            out += '[' + section.name + "]\n";
+        if (!section.name.empty()) continue;
+        for (const auto& entry : section.entries) {
+            out += quoteIni(entry.first, true) + " = " + quoteIni(entry.second, false) + "\n";
         }
+        if (!section.entries.empty()) out += "\n";
+    }
+
+    for (const auto& section : sections_) {
+        if (section.name.empty()) continue;
+        out += '[' + section.name + "]\n";
         for (const auto& entry : section.entries) {
             // key aur value dono quote/escape hote hain (key me # ; = newline ho to
             // pehle dump() aisa line likhta tha jo parse() wapas nahi padh paata tha)

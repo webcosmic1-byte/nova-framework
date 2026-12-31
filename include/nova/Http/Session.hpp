@@ -28,8 +28,14 @@ namespace nova {
 //      store.find(s.id());                    // expired session -> nullptr
 // ============================================================
 
+class SessionStore;
+
 class Session {
 private:
+    friend class SessionStore;                      // rekey/owner ke liye
+    // is session ka owner store (null = store me nahi hai). SessionStore::create/find/save
+    // isko set karta hai, taaki regenerate() purani key store se hata sake.
+    SessionStore* owner_ = nullptr;
     std::string id_;
     std::map<std::string, std::string> data_;
     std::map<std::string, std::string> flash_;      // pichhle request ke flash
@@ -49,7 +55,9 @@ public:
     // ---- id ----
     const std::string& id() const;
     Session& setId(const std::string& id);
-    std::string regenerate();                       // naya id, data wahi
+    // naya id, data wahi. Agar session kisi SessionStore me hai to store bhi
+    // re-key hota hai aur purana id poori tarah mit jata hai (session fixation se bachao).
+    std::string regenerate();
     static std::string generateId();                // random UUID v4
     static bool isValidId(const std::string& id);
 
@@ -139,6 +147,8 @@ public:
     bool exists(const std::string& id) const;
     bool destroy(const std::string& id);
     bool save(const Session& session);              // store me daalo / update karo
+    // purani key hatao aur nayi key par session rakho (regenerate ke liye)
+    bool rekey(const std::string& oldId, const Session& session);
     std::size_t count() const;
     std::size_t purgeExpired();
     void clear();

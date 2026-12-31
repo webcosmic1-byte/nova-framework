@@ -22,13 +22,29 @@ std::string lowerCopy(const std::string& text)
 
 // Header name/value me CR/LF/control chars nahi hone chahiye (response splitting).
 // User input se aaya data header me dala to wo sanitize ho jata hai.
+// Comment ke mutabik: saare C0 (0x00-0x1F) + DEL (0x7F) hata do — pehle sirf
+// \r, \n aur \0 hate the, baaki control bytes (jaise \x0b, \x1b) nikal jate the.
 std::string cleanHeaderText(const std::string& text)
 {
     std::string out;
     out.reserve(text.size());
     for (char c : text) {
         const unsigned char uc = static_cast<unsigned char>(c);
-        if (uc == '\r' || uc == '\n' || uc == 0) continue;
+        if (uc <= 0x1F || uc == 0x7F) continue;
+        out += c;
+    }
+    return out;
+}
+
+// Header NAME me ':' aur ' ' bhi illegal hain (RFC 7230 token) — inhe bhi hata do
+// (warna "X: Y" jaisa naam value ko split kar sakta hai).
+std::string cleanHeaderName(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc <= 0x20 || uc == 0x7F || uc == ':') continue;
         out += c;
     }
     return out;
@@ -443,7 +459,7 @@ Response& Response::setProtocol(const std::string& protocol)
 
 Response& Response::setHeader(const std::string& name, const std::string& value)
 {
-    const std::string cleanName = cleanHeaderText(name);
+    const std::string cleanName = cleanHeaderName(name);
     const std::string cleanValue = cleanHeaderText(value);
     if (cleanName.empty()) return *this;
     for (auto& h : headers_) {
@@ -459,7 +475,7 @@ Response& Response::setHeader(const std::string& name, const std::string& value)
 
 Response& Response::addHeader(const std::string& name, const std::string& value)
 {
-    const std::string cleanName = cleanHeaderText(name);
+    const std::string cleanName = cleanHeaderName(name);
     const std::string cleanValue = cleanHeaderText(value);
     if (cleanName.empty()) return *this;
     for (auto& h : headers_) {

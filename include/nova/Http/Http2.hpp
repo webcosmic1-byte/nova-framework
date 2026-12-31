@@ -44,6 +44,11 @@ constexpr std::uint32_t kDefaultMaxFrameSize = 16384;
 constexpr std::uint32_t kDefaultWindowSize = 65535;
 constexpr std::size_t kPrefaceSize = 24;
 
+// apna advertised SETTINGS_MAX_CONCURRENT_STREAMS — ab sach me enforce hota hai
+constexpr std::size_t kMaxConcurrentStreams = 100;
+// ek header block (HEADERS + CONTINUATION) ka cap — buffer blow-up se bachne ke liye
+constexpr std::size_t kMaxHeaderBlockSize = 64u * 1024u;
+
 // "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 const std::string& preface();
 
@@ -179,6 +184,8 @@ public:
     bool goawaySent() const { return goawaySent_; }
     std::uint32_t lastStreamId() const { return lastStreamId_; }
     std::size_t requestCount() const { return requestCount_; }
+    // abhi kitne streams khule hain (MAX_CONCURRENT_STREAMS check ke liye)
+    std::size_t activeStreams() const { return activeStreamCount(); }
 
     // peer ki settings (SETTINGS frame se) — test/debug ke liye
     std::uint32_t peerSetting(std::uint16_t id, std::uint32_t fallback = 0) const;
@@ -187,9 +194,13 @@ private:
     struct StreamState {
         std::string headerBlock;
         std::string body;
+        // header block jis order me aaya usi order me decode hote hi yahan rakha jata hai
+        std::vector<Hpack::HeaderField> fields;
         bool gotHeaders = false;
+        bool decoded = false;      // HPACK block decode ho chuka (arrival order me)
         bool endStream = false;
         bool responded = false;
+        bool refused = false;      // MAX_CONCURRENT_STREAMS se zyada -> RST_STREAM
     };
 
     Emit emit_;
@@ -220,6 +231,9 @@ private:
     void onContinuation(const Frame& f);
 
     void dispatch(std::uint32_t streamId);
+    // header block poora aaya (END_HEADERS) — turant, arrival order me decode karo
+    void finishHeaderBlock(std::uint32_t streamId);
+    std::size_t activeStreamCount() const;
     void sendError(std::uint32_t streamId, std::uint32_t code, const std::string& debug);
     void fail(std::uint32_t errorCode, const std::string& debug);
     void send(std::uint32_t streamId, std::uint8_t type, std::uint8_t flags, const std::string& payload);

@@ -20,26 +20,43 @@ bool isNameChar(char c)
 
 bool isSpace(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 
-// "javascript:alert(1)" -> "javascript"
-std::string schemeOf(const std::string& url)
+// URL se wo noise hatao jo browser khud strip karta hai (TAB / CR / LF / control chars).
+// "java\tscript:alert(1)" browser ke liye "javascript:alert(1)" hi hai — isliye
+// scheme deciden se pehle yahi normalization karni padti hai.
+std::string stripUrlNoise(const std::string& url)
 {
-    std::size_t i = 0;
-    // aage-peeche ka control/space hatao (browser bhi ignore karta hai)
-    while (i < url.size() && (isSpace(url[i]) || static_cast<unsigned char>(url[i]) < 0x20)) {
-        ++i;
+    std::string out;
+    out.reserve(url.size());
+    for (char c : url) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u <= 0x20 || u == 0x7f) continue;      // control + space sab hatao
+        out.push_back(c);
     }
-    std::string head;
-    for (; i < url.size(); ++i) {
-        const char c = url[i];
+    return out;
+}
+
+// schemeOf ka nateeja:
+//   0 = koi scheme nahi (relative URL / anchor) -> allowed
+//   1 = scheme mila (out me lowercase)            -> allow-list se check karo
+//   2 = colon to hai par scheme ka naam kharab    -> reject
+int schemeOf(const std::string& url, std::string& scheme)
+{
+    scheme.clear();
+    const std::string norm = stripUrlNoise(url);   // browser jaisa normalize
+    for (std::size_t i = 0; i < norm.size(); ++i) {
+        const char c = norm[i];
         if (c == ':') {
-            return head.empty() ? std::string() : head;
+            return scheme.empty() ? 2 : 1;          // ":foo" jaisa kuch -> reject
+        }
+        if (c == '/' || c == '?' || c == '#') {
+            return 0;                              // path / query / fragment shuru -> relative
         }
         if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '+' && c != '-' && c != '.') {
-            return std::string();          // scheme nahi hai
+            return 2;                              // scheme me galat char -> reject
         }
-        head.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        scheme.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     }
-    return std::string();
+    return 0;                                      // colon hi nahi mila -> relative
 }
 
 } // namespace
@@ -298,18 +315,26 @@ std::string HtmlSanitizer::escapeText(const std::string& text)
 
 bool HtmlSanitizer::urlAllowed(const std::string& url) const
 {
-    const std::string scheme = schemeOf(url);
-    if (scheme.empty()) {
-        return true;
+    std::string scheme;
+    const int kind = schemeOf(url, scheme);
+    if (kind == 0) {
+        return true;                         // relative URL / anchor
+    }
+    if (kind == 2) {
+        return false;                        // kharab scheme -> allow nahi
     }
     return schemes_.count(scheme) > 0;
 }
 
 bool HtmlSanitizer::isSafeUrl(const std::string& url)
 {
-    const std::string scheme = schemeOf(url);
-    if (scheme.empty()) {
-        return true;                     // relative URL / anchor
+    std::string scheme;
+    const int kind = schemeOf(url, scheme);
+    if (kind == 0) {
+        return true;                         // relative URL / anchor
+    }
+    if (kind == 2) {
+        return false;
     }
     return scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel";
 }
@@ -501,7 +526,8 @@ std::string HtmlSanitizer::sanitize(const std::string& html) const
                     continue;             // javascript: / vbscript: / data: out
                 }
                 // "data:image/..." img ke liye bhi default me nahi (allowUrlScheme se kholo)
-                if (lowercase(trim(value)).compare(0, 5, "data:") == 0) {
+                // tab/newline wala "da\tta:" bhi pakdo — browser isko strip kar deta hai
+                if (lowercase(stripUrlNoise(value)).compare(0, 5, "data:") == 0) {
                     continue;
                 }
             }

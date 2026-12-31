@@ -37,6 +37,12 @@ std::size_t findMappingColon(const std::string& line)
     bool inDouble = false;
     for (std::size_t i = 0; i < line.size(); ++i) {
         const char ch = line[i];
+        // double-quoted ke andar \" quote band nahi karta — warna "a\"b": x jaisi
+        // key ka ':' hi nahi milta tha aur poori line scalar ban jati thi
+        if (inDouble && ch == '\\' && i + 1 < line.size()) {
+            ++i;
+            continue;
+        }
         if (ch == '"' && !inSingle) inDouble = !inDouble;
         else if (ch == '\'' && !inDouble) inSingle = !inSingle;
         else if (ch == ':' && !inSingle && !inDouble) {
@@ -302,7 +308,46 @@ Json parseScalarText(const std::string& rawIn)
 struct Line {
     int indent;
     std::string text;
+    bool blank = false;     // khaali line
+    bool comment = false;   // '#' se shuru comment line
 };
+
+// quoted key ko asli string me badlo — sirf quotes hataana kaafi nahi tha, escape bhi
+// kholna padta hai (pehle "a\\b" / "a\nb" wale keys dump()->parse() me corrupt ho jate the)
+std::string unquoteYamlKey(const std::string& quoted)
+{
+    if (quoted.size() < 2) return quoted;
+    const char q = quoted.front();
+    if (q != '"' && q != '\'') return quoted;
+    if (quoted.back() != q) return quoted;
+
+    std::string out;
+    if (q == '\'') {
+        // single-quoted me escape nahi hota, sirf '' ka matlab ' hota hai
+        for (std::size_t i = 1; i + 1 < quoted.size(); ++i) {
+            out += quoted[i];
+            if (quoted[i] == '\'' && i + 2 < quoted.size() && quoted[i + 1] == '\'') ++i;
+        }
+        return out;
+    }
+    for (std::size_t i = 1; i + 1 < quoted.size(); ++i) {
+        const char ch = quoted[i];
+        if (ch == '\\' && i + 2 < quoted.size()) {
+            const char esc = quoted[++i];
+            switch (esc) {
+            case 'n': out += '\n'; break;
+            case 't': out += '\t'; break;
+            case 'r': out += '\r'; break;
+            case '"': out += '"'; break;
+            case '\\': out += '\\'; break;
+            default: out += esc; break;
+            }
+            continue;
+        }
+        out += ch;
+    }
+    return out;
+}
 
 class Parser {
 public:
@@ -311,16 +356,34 @@ public:
     Json parse()
     {
         splitLines();
-        if (lines_.empty()) return Json();
-
         std::size_t i = 0;
-        Json result = parseNode(i, lines_[0].indent);
+        skipIgnorable(i);
+        if (i >= lines_.size()) return Json();
+
+        Json result = parseNode(i, lines_[i].indent);
         return result;
     }
 
 private:
     std::string_view text_;
     std::vector<Line> lines_;
+
+    // khaali aur comment lines structure ke liye kuch nahi hain — sirf block scalar
+    // (| aur >) ke andar wo content hote hain
+    void skipIgnorable(std::size_t& i) const
+    {
+        while (i < lines_.size() && (lines_[i].blank || lines_[i].comment)) ++i;
+    }
+
+    // "---" ke baad sirf spaces ya '#' comment ho to wo document marker hai
+    // ("--- # cfg" pehle ek scalar ban jata tha aur poora mapping ud jata tha)
+    static bool isDocumentMarker(const std::string& content)
+    {
+        if (content.size() < 3 || content.compare(0, 3, "---") != 0) return false;
+        std::size_t p = 3;
+        while (p < content.size() && (content[p] == ' ' || content[p] == '\t')) ++p;
+        return p == content.size() || content[p] == '#';
+    }
 
     void splitLines()
     {
@@ -344,11 +407,19 @@ private:
             if (k < raw.size() && raw[k] == '\t') throw FormatError("Yaml: tab se indent nahi hoti");
 
             const std::string content = raw.substr(k);
-            if (content.empty() || content[0] == '#') {
+            // khaali aur comment lines bhi rakhte hain (flag ke saath) — block scalar ke
+            // andar ye content hoti hain. Structure parsers inko skip kar dete hain.
+            if (content.empty()) {
+                lines_.push_back(Line{indent, std::string(), true, false});
                 if (end == text_.size()) break;
                 continue;
             }
-            if (content == "---") {
+            if (content[0] == '#') {
+                lines_.push_back(Line{indent, content, false, true});
+                if (end == text_.size()) break;
+                continue;
+            }
+            if (isDocumentMarker(content)) {
                 if (!firstDoc) break;   // pehla document hi lete hain
                 if (end == text_.size()) break;
                 continue;
@@ -356,7 +427,7 @@ private:
             if (content == "...") break;
 
             firstDoc = false;
-            lines_.push_back(Line{indent, content});
+            lines_.push_back(Line{indent, content, false, false});
             if (end == text_.size()) break;
         }
     }
@@ -368,6 +439,7 @@ private:
 
     Json parseNode(std::size_t& i, int indent)
     {
+        skipIgnorable(i);
         if (i >= lines_.size()) return Json();
         if (isSequenceLine(lines_[i])) return parseSequence(i, indent);
         // ek akela scalar bhi valid YAML document hai (dump() top-level scalar/null
@@ -382,14 +454,19 @@ private:
     {
         Json array = Json::array();
 
-        while (i < lines_.size() && lines_[i].indent == indent && isSequenceLine(lines_[i])) {
+        while (i < lines_.size()) {
+            skipIgnorable(i);
+            if (i >= lines_.size() || lines_[i].indent != indent || !isSequenceLine(lines_[i])) break;
             std::string rest = lines_[i].text.substr(1);
             if (!rest.empty() && rest[0] == ' ') rest = rest.substr(1);
             rest = trim(rest);
 
             if (rest.empty() || rest[0] == '#') {
                 ++i;
-                if (i < lines_.size() && lines_[i].indent > indent) {
+                std::size_t look = i;
+                skipIgnorable(look);
+                if (look < lines_.size() && lines_[look].indent > indent) {
+                    i = look;
                     array.pushBack(parseNode(i, lines_[i].indent));
                 } else {
                     array.pushBack(Json());
@@ -417,28 +494,37 @@ private:
     {
         Json object = Json::object();
 
-        while (i < lines_.size() && lines_[i].indent == indent && !isSequenceLine(lines_[i])) {
+        while (i < lines_.size()) {
+            skipIgnorable(i);
+            if (i >= lines_.size() || lines_[i].indent != indent || isSequenceLine(lines_[i])) break;
             const std::string line = lines_[i].text;
             const std::size_t colon = findMappingColon(line);
             if (colon == std::string::npos) {
                 throw FormatError("Yaml: mapping line me ':' nahi mila: " + line);
             }
 
+            // quoted key ke andar ke escapes bhi kholo (sirf quotes hataane se
+            // "a\"b" / "a\\b" / "a\nb" jaisi keys round-trip me bigad jati thin)
             std::string key = trim(line.substr(0, colon));
             if (key.size() >= 2 && ((key.front() == '"' && key.back() == '"') ||
                                     (key.front() == '\'' && key.back() == '\''))) {
-                key = key.substr(1, key.size() - 2);
+                key = unquoteYamlKey(key);
             }
             std::string rest = trim(line.substr(colon + 1));
             ++i;
 
             if (rest.empty() || rest[0] == '#') {
-                if (i < lines_.size() && lines_[i].indent > indent) {
+                std::size_t look = i;
+                skipIgnorable(look);
+                if (look < lines_.size() && lines_[look].indent > indent) {
+                    i = look;
                     object[key] = parseNode(i, lines_[i].indent);
-                } else if (i < lines_.size() && lines_[i].indent == indent && isSequenceLine(lines_[i])) {
+                } else if (look < lines_.size() && lines_[look].indent == indent && isSequenceLine(lines_[look])) {
                     // YAML me sequence same indent par bhi ho sakti hai
+                    i = look;
                     object[key] = parseSequence(i, indent);
                 } else {
+                    i = look;
                     object[key] = Json();
                 }
                 continue;
@@ -459,17 +545,35 @@ private:
     {
         const bool folded = style[0] == '>';
         const bool strip = style.size() > 1 && style[1] == '-';
+        const bool keep = style.size() > 1 && style[1] == '+';
 
         std::vector<std::string> parts;
         int blockIndent = -1;
 
-        while (i < lines_.size() && lines_[i].indent > indent) {
-            if (blockIndent < 0) blockIndent = lines_[i].indent;
-            std::string content = lines_[i].text;
+        while (i < lines_.size()) {
+            const Line& line = lines_[i];
+            if (line.blank) {
+                // khaali line block ke andar content hai (pehle splitLines use phenk deta
+                // tha, isliye "a\n\n  b" -> "a\nb" ho jata tha). Iska indent maayne nahi rakhta.
+                parts.push_back(std::string());
+                ++i;
+                continue;
+            }
+            if (line.indent <= indent) break;
+            // '#' wali line bhi yahan content hai, comment nahi
+            if (blockIndent < 0) blockIndent = line.indent;
             // original indent se blockIndent tak ke spaces hata do
-            const int extra = lines_[i].indent - blockIndent;
-            parts.push_back(std::string(static_cast<std::size_t>(extra > 0 ? extra : 0), ' ') + content);
+            const int extra = line.indent - blockIndent;
+            parts.push_back(std::string(static_cast<std::size_t>(extra > 0 ? extra : 0), ' ') + line.text);
             ++i;
+        }
+
+        // aakhir wali khaali lines chomping se tay hoti hain
+        const bool hasContent = !parts.empty();
+        std::size_t trailing = 0;
+        while (!parts.empty() && parts.back().empty()) {
+            parts.pop_back();
+            ++trailing;
         }
 
         std::string out;
@@ -477,8 +581,13 @@ private:
             if (k > 0) out += folded ? " " : "\n";
             out += parts[k];
         }
-        if (!strip && !folded) out += '\n';
-        if (!strip && folded) out += '\n';
+        if (strip) return Json(out);              // |- : koi aakhir newline nahi
+        if (keep) {                               // |+ : saari khaali lines bani rehti hain
+            out += '\n';
+            out += std::string(trailing, '\n');
+            return Json(out);
+        }
+        if (hasContent) out += '\n';              // clip (default): sirf ek newline
         return Json(out);
     }
 };

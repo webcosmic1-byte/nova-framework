@@ -29,7 +29,8 @@ namespace nova {
 //  Support: [table], [a.b], [[array.of.tables]], dotted keys, basic/literal
 //  strings (escapes + multiline), integers (dec/hex/oct/bin, underscores),
 //  floats, booleans, arrays (multi-line, trailing comma), inline tables.
-//  Dates/times string ki tarah rehti hain; inf/nan bhi string ("inf"/"nan").
+//  Dates/times string ki tarah rehti hain; inf/-inf/nan (aur +nan/-nan) double
+//  ban jate hain (std::numeric_limits<double>::infinity() / quiet_NaN()).
 //  Galat TOML -> nova::FormatError.
 // ============================================================
 class Toml {

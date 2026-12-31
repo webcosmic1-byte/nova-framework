@@ -52,44 +52,30 @@ std::string fromHex(const std::string& hex)
 // ---- chhota raw socket client (tests ke liye) ----
 class RawSocket {
 public:
-#if defined(_WIN32)
-    using SocketHandle = SOCKET;
-    static constexpr SocketHandle InvalidSocket = INVALID_SOCKET;
-#else
-    using SocketHandle = int;
-    static constexpr SocketHandle InvalidSocket = -1;
-#endif
-
     ~RawSocket() { close(); }
 
     bool connectTo(int port)
     {
 #if defined(_WIN32)
         WSADATA wsa;
-        if (::WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
-        fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (fd_ == InvalidSocket) return false;
-
-        const DWORD timeoutMs = 5000;
-        ::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO,
-                     reinterpret_cast<const char*>(&timeoutMs),
-                     static_cast<int>(sizeof(timeoutMs)));
+        WSAStartup(MAKEWORD(2, 2), &wsa);
+        fd_ = static_cast<std::intptr_t>(::socket(AF_INET, SOCK_STREAM, 0));
+        if (fd_ == static_cast<std::intptr_t>(INVALID_SOCKET)) return false;
 #else
         fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (fd_ == InvalidSocket) return false;
-
+        if (fd_ < 0) return false;
+#endif
         timeval tv;
         tv.tv_sec = 5;
         tv.tv_usec = 0;
-        ::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO,
+        ::setsockopt(static_cast<int>(fd_), SOL_SOCKET, SO_RCVTIMEO,
                      reinterpret_cast<const char*>(&tv), sizeof(tv));
-#endif
 
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_port = htons(static_cast<unsigned short>(port));
         ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-        if (::connect(fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        if (::connect(static_cast<int>(fd_), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
             close();
             return false;
         }
@@ -101,7 +87,7 @@ public:
         std::size_t off = 0;
         while (off < bytes.size()) {
             const int n = static_cast<int>(
-                ::send(fd_, bytes.data() + off, static_cast<int>(bytes.size() - off), 0));
+                ::send(static_cast<int>(fd_), bytes.data() + off, static_cast<int>(bytes.size() - off), 0));
             if (n <= 0) return false;
             off += static_cast<std::size_t>(n);
         }
@@ -133,7 +119,7 @@ public:
         buf_.clear();
         char buffer[4096];
         for (;;) {
-            const int n = static_cast<int>(::recv(fd_, buffer, sizeof(buffer), 0));
+            const int n = static_cast<int>(::recv(static_cast<int>(fd_), buffer, sizeof(buffer), 0));
             if (n <= 0) break;
             out.append(buffer, static_cast<std::size_t>(n));
         }
@@ -142,13 +128,13 @@ public:
 
     void close()
     {
-        if (fd_ == InvalidSocket) return;
+        if (fd_ < 0) return;
 #if defined(_WIN32)
-        ::closesocket(fd_);
+        ::closesocket(static_cast<SOCKET>(fd_));
 #else
-        ::close(fd_);
+        ::close(static_cast<int>(fd_));
 #endif
-        fd_ = InvalidSocket;
+        fd_ = -1;
     }
 
 private:
@@ -158,7 +144,7 @@ private:
     {
         char buffer[4096];
         while (buf_.size() < count) {
-            const int n = static_cast<int>(::recv(fd_, buffer, sizeof(buffer), 0));
+            const int n = static_cast<int>(::recv(static_cast<int>(fd_), buffer, sizeof(buffer), 0));
             if (n <= 0) return false;
             buf_.append(buffer, static_cast<std::size_t>(n));
         }
@@ -167,7 +153,7 @@ private:
         return true;
     }
 
-    SocketHandle fd_ = InvalidSocket;
+    std::intptr_t fd_ = -1;
     std::string buf_;
 };
 

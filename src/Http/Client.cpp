@@ -18,6 +18,7 @@
 #include <cstring>
 #include <memory>
 #include <thread>
+#include <utility>
 
 #if defined(NOVA_HAS_TLS)
 #  define CPPHTTPLIB_OPENSSL_SUPPORT 1
@@ -70,6 +71,54 @@ std::string buildQuery(const std::map<std::string, std::string>& query)
     for (const auto& item : query) {
         if (!out.empty()) out += '&';
         out += Request::urlEncode(item.first) + "=" + Request::urlEncode(item.second);
+    }
+    return out;
+}
+
+// Authorization header hai ya nahi — naam case-insensitive hota hai (RFC 7230),
+// isliye "Authorization" aur "AUTHORIZATION" dono pakde jate hain.
+// Credential ho to redirect khud follow nahi karte (dusre host par token chala jata).
+bool hasAuthorizationHeader(const std::map<std::string, std::string>& headers)
+{
+    for (const auto& item : headers) {
+        if (item.first.size() != 13) continue;
+        bool same = true;
+        for (std::size_t i = 0; i < 13; ++i) {
+            if (std::tolower(static_cast<unsigned char>(item.first[i]))
+                != std::tolower(static_cast<unsigned char>("Authorization"[i]))) {
+                same = false;
+                break;
+            }
+        }
+        if (same) return true;
+    }
+    return false;
+}
+
+bool iequalsAscii(const std::string& a, const char* lowerB, std::size_t bLen)
+{
+    if (a.size() != bLen) return false;
+    for (std::size_t i = 0; i < bLen; ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != lowerB[i]) return false;
+    }
+    return true;
+}
+
+// ek Set-Cookie value me kabhi kabhi comma se jude kai cookies aa jate hain
+// ("a=1; Path=/, b=2; Path=/"). Expires ki date me bhi comma hota hai
+// ("Expires=Wed, 21 Oct 2015 07:28:00 GMT") — us tukde me '=' wala naam nahi hota,
+// isliye har comma par todna safe hai: date ka tukda cookie nahi banta.
+std::vector<std::string> splitCookieHeaderValue(const std::string& value)
+{
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    while (start <= value.size()) {
+        const std::size_t comma = value.find(',', start);
+        const std::size_t end = (comma == std::string::npos) ? value.size() : comma;
+        std::string part = value.substr(start, end - start);
+        if (!part.empty()) out.push_back(part);
+        if (comma == std::string::npos) break;
+        start = comma + 1;
     }
     return out;
 }
@@ -146,6 +195,34 @@ std::string ClientResponse::header(const std::string& name, const std::string& d
 }
 
 const std::map<std::string, std::string>& ClientResponse::headers() const { return headers_; }
+
+const std::vector<std::pair<std::string, std::string>>& ClientResponse::rawHeaders() const
+{
+    return rawHeaders_;
+}
+
+std::vector<std::string> ClientResponse::headerValues(const std::string& name) const
+{
+    std::vector<std::string> out;
+    for (const auto& item : rawHeaders_) {
+        if (iequalsAscii(item.first, "set-cookie", 10) && iequalsAscii(name, "set-cookie", 10)) {
+            // Set-Cookie ek hi line me comma se juda ho sakta hai
+            for (const std::string& part : splitCookieHeaderValue(item.second)) out.push_back(part);
+            continue;
+        }
+        if (item.first.size() != name.size()) continue;
+        bool same = true;
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            if (std::tolower(static_cast<unsigned char>(item.first[i]))
+                != std::tolower(static_cast<unsigned char>(name[i]))) {
+                same = false;
+                break;
+            }
+        }
+        if (same) out.push_back(item.second);
+    }
+    return out;
+}
 
 Json ClientResponse::json() const
 {
@@ -282,21 +359,7 @@ ClientResponse Client::sendOnce(const std::string& method, const std::string& pa
     cli.set_read_timeout(timeout_, 0);
     cli.set_write_timeout(timeout_, 0);
     // Authorization ho to redirect khud follow mat karo (dusre host par credential jata hai).
-    // Header naam case-insensitive hota hai (RFC 7230) — "AUTHORIZATION" bhi pakdo,
-    // pehle sirf do exact spelling check hoti thi aur credential redirect par chala jata tha.
-    bool hasAuth = false;
-    for (const auto& item : headers_) {
-        if (item.first.size() != 13) continue;
-        bool same = true;
-        for (std::size_t i = 0; i < 13; ++i) {
-            if (std::tolower(static_cast<unsigned char>(item.first[i]))
-                != std::tolower(static_cast<unsigned char>("Authorization"[i]))) {
-                same = false;
-                break;
-            }
-        }
-        if (same) hasAuth = true;
-    }
+    bool hasAuth = hasAuthorizationHeader(headers_);
     cli.set_follow_location(followRedirects_ && !hasAuth);
 #if defined(NOVA_HAS_TLS)
     cli.enable_server_certificate_verification(verifyTls_);
@@ -345,13 +408,16 @@ ClientResponse Client::sendOnce(const std::string& method, const std::string& pa
     }
     out.status_ = res->status;
     out.body_ = res->body;
+    out.rawHeaders_.clear();
     for (const auto& item : res->headers) {
-        // same header multiple baar aaye to comma se jodo
+        // duplicate headers (jaise do Set-Cookie) original order me yaad rakho
+        out.rawHeaders_.emplace_back(item.first, item.second);
+        // map me same header multiple baar aaye to comma se jodo
         auto it = out.headers_.find(item.first);
         if (it == out.headers_.end()) out.headers_[item.first] = item.second;
         else it->second += ", " + item.second;
     }
-    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.headers_);
+    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.rawHeaders_);
     return out;
 }
 
@@ -482,7 +548,9 @@ ClientResponse Client::download(const std::string& path,
     cli.set_connection_timeout(connectTimeout_, 0);
     cli.set_read_timeout(timeout_, 0);
     cli.set_write_timeout(timeout_, 0);
-    cli.set_follow_location(followRedirects_);
+    // sendOnce() jaisa hi: Authorization ho to redirect khud follow mat karo,
+    // warna 302 ke baad bearer token dusre host ko chala jata hai.
+    cli.set_follow_location(followRedirects_ && !hasAuthorizationHeader(headers_));
     if (!proxyHost_.empty()) cli.set_proxy(proxyHost_, proxyPort_);
 #if defined(NOVA_HAS_TLS)
     cli.enable_server_certificate_verification(verifyTls_);
@@ -511,12 +579,14 @@ ClientResponse Client::download(const std::string& path,
     }
     out.status_ = res->status;
     out.body_ = sink ? std::string() : fallback;
+    out.rawHeaders_.clear();
     for (const auto& item : res->headers) {
+        out.rawHeaders_.emplace_back(item.first, item.second);
         auto it = out.headers_.find(item.first);
         if (it == out.headers_.end()) out.headers_[item.first] = item.second;
         else it->second += ", " + item.second;
     }
-    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.headers_);
+    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.rawHeaders_);
     return out;
 }
 
@@ -531,30 +601,36 @@ void CookieJar::set(const std::string& name, const std::string& value)
     if (!name.empty()) cookies_[name] = value;
 }
 
+void CookieJar::storeCookieText(const std::string& value)
+{
+    // "name=value; Path=/; HttpOnly" — pehla pair hi kaafi hai
+    std::string pair = value;
+    const std::size_t semi = pair.find(';');
+    if (semi != std::string::npos) pair = pair.substr(0, semi);
+    const std::size_t eq = pair.find('=');
+    if (eq == std::string::npos) return;
+    std::string name = pair.substr(0, eq);
+    std::string val = pair.substr(eq + 1);
+    while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+    while (!val.empty() && val.back() == ' ') val.pop_back();
+    if (!name.empty()) cookies_[name] = val;
+}
+
 void CookieJar::storeFromResponse(const std::map<std::string, std::string>& headers)
 {
     for (const auto& item : headers) {
-        if (item.first.size() != 10) continue;
-        bool same = true;
-        for (std::size_t i = 0; i < 10; ++i) {
-            if (std::tolower(static_cast<unsigned char>(item.first[i]))
-                != std::tolower(static_cast<unsigned char>("Set-Cookie"[i]))) {
-                same = false;
-                break;
-            }
-        }
-        if (!same) continue;
-        // "name=value; Path=/; HttpOnly" — pehla pair hi kaafi hai
-        std::string pair = item.second;
-        const std::size_t semi = pair.find(';');
-        if (semi != std::string::npos) pair = pair.substr(0, semi);
-        const std::size_t eq = pair.find('=');
-        if (eq == std::string::npos) continue;
-        std::string name = pair.substr(0, eq);
-        std::string value = pair.substr(eq + 1);
-        while (!name.empty() && name.front() == ' ') name.erase(name.begin());
-        while (!value.empty() && value.back() == ' ') value.pop_back();
-        if (!name.empty()) cookies_[name] = value;
+        if (!iequalsAscii(item.first, "set-cookie", 10)) continue;
+        // map me kai Set-Cookie comma se jude hue aate hain -> sabko todo
+        for (const std::string& part : splitCookieHeaderValue(item.second)) storeCookieText(part);
+    }
+}
+
+void CookieJar::storeFromResponse(const std::vector<std::pair<std::string, std::string>>& headers)
+{
+    for (const auto& item : headers) {
+        if (!iequalsAscii(item.first, "set-cookie", 10)) continue;
+        // har Set-Cookie header apni jagah — pehle wali cookie par baad wali jeetati hai
+        for (const std::string& part : splitCookieHeaderValue(item.second)) storeCookieText(part);
     }
 }
 

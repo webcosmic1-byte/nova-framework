@@ -129,8 +129,9 @@ ImageInfo ImageInfo::detect(const std::uint8_t* data, std::size_t size)
             info.width = static_cast<int>(p[0] | (p[1] << 8) | (p[2] << 16)) + 1;
             info.height = static_cast<int>(p[3] | (p[4] << 8) | (p[5] << 16)) + 1;
         } else if (size >= 30 && startsWith(data + 12, size - 12, "VP8 ", 4)) {
-            // lossy: 3-byte frame tag + start code 9D 01 2A, phir 16-bit w/h
-            const std::uint8_t* p = data + 26;
+            // lossy: chunk header (12..19) ke baad 3-byte frame tag, phir
+            // start code 9D 01 2A — wo data+23 par hai, data+26 par nahi.
+            const std::uint8_t* p = data + 23;
             if (p[0] == 0x9D && p[1] == 0x01 && p[2] == 0x2A) {
                 info.width = static_cast<int>((p[3] | (p[4] << 8)) & 0x3FFF);
                 info.height = static_cast<int>((p[5] | (p[6] << 8)) & 0x3FFF);

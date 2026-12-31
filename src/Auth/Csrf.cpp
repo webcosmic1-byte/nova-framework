@@ -167,8 +167,18 @@ RouteMiddleware Csrf::middleware() const
             return true;
         }
         for (const std::string& path : self.except_) {
-            if (!path.empty() && req.path().rfind(path, 0) == 0) {
+            if (path.empty()) continue;
+            const std::string& p = req.path();
+            if (p == path) {
                 return true;
+            }
+            // Prefix match sirf '/' boundary par: "/api/webhook" exempt hai to
+            // "/api/webhook-evil" exempt NAHI hona chahiye.
+            if (p.size() > path.size() && p.compare(0, path.size(), path) == 0) {
+                const char next = path.back() == '/' ? '/' : p[path.size()];
+                if (path.back() == '/' || next == '/') {
+                    return true;
+                }
             }
         }
         if (self.verifyRequest(req)) {

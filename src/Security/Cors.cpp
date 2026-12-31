@@ -29,6 +29,55 @@ bool isLocalhostOrigin(const std::string& origin)
             || low.rfind("https://localhost", 0) == 0;
 }
 
+bool allDigits(const std::string& text)
+{
+    if (text.empty()) return false;
+    for (char c : text) {
+        if (c < '0' || c > '9') return false;
+    }
+    return true;
+}
+
+// Origin ko theek se todo: sirf "scheme://host[:port]" valid hai.
+// Path / query / fragment / userinfo wala kuch bhi origin nahi hota (browser aisa
+// bhejta hi nahi) — aise string par host match karna bypass ban jata tha:
+// "https://evil.com/x.example.com" me host "evil.com" hai, par suffix match ho jata tha.
+bool hostFromOrigin(const std::string& origin, std::string& host)
+{
+    host.clear();
+    const std::string low = lowerText(origin);
+    const std::size_t schemeEnd = low.find("://");
+    if (schemeEnd == std::string::npos || schemeEnd == 0) return false;
+    for (std::size_t i = 0; i < schemeEnd; ++i) {
+        const char c = low[i];
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '-'
+                     || c == '.';
+        if (!ok) return false;
+    }
+    const std::string rest = low.substr(schemeEnd + 3);
+    if (rest.empty()) return false;
+    if (rest.find_first_of("/?#@") != std::string::npos) return false;   // origin me path nahi hota
+    std::string h = rest;
+    if (h[0] == '[') {                       // IPv6 literal: [::1]:8443
+        const std::size_t close = h.find(']');
+        if (close == std::string::npos) return false;
+        const std::string after = h.substr(close + 1);
+        if (!after.empty()) {
+            if (after[0] != ':' || !allDigits(after.substr(1))) return false;
+        }
+        h = h.substr(0, close + 1);
+    } else {
+        const std::size_t colon = h.find(':');
+        if (colon != std::string::npos) {
+            if (!allDigits(h.substr(colon + 1))) return false;
+            h = h.substr(0, colon);          // port hatao — match sirf host par
+        }
+    }
+    if (h.empty()) return false;
+    host = h;
+    return true;
+}
+
 } // namespace
 
 Cors::Cors()
@@ -137,32 +186,26 @@ bool Cors::originAllowed(const std::string& origin) const
         return true;
     }
     const std::string low = lowerText(origin);
+    std::string host;
+    const bool hostOk = hostFromOrigin(origin, host);   // scheme://host[:port] parse
     for (const std::string& pattern : origins_) {
         const std::string p = lowerText(pattern);
         if (p == low) {
             return true;
         }
         if (p.rfind("*.", 0) == 0) {
-            // "*.example.com" -> "https://api.example.com"
+            // "*.example.com" -> sirf host par match (path/port ignore), ek label se aage
             const std::string suffix = p.substr(1);            // ".example.com"
-            const std::size_t schemeEnd = low.find("://");
-            if (schemeEnd != std::string::npos) {
-                const std::string host = low.substr(schemeEnd + 3);
-                if (endsWith(host, suffix) && host.size() > suffix.size()) {
-                    return true;
-                }
+            if (hostOk && endsWith(host, suffix) && host.size() > suffix.size()) {
+                return true;
             }
             continue;
         }
         if (p.rfind(".", 0) == 0) {
             // ".example.com" -> example.com aur *.example.com dono
-            const std::size_t schemeEnd = low.find("://");
-            if (schemeEnd != std::string::npos) {
-                const std::string host = low.substr(schemeEnd + 3);
-                const std::string bare = p.substr(1);
-                if (host == bare || (endsWith(host, p) && host.size() > p.size())) {
-                    return true;
-                }
+            const std::string bare = p.substr(1);
+            if (hostOk && (host == bare || (endsWith(host, p) && host.size() > p.size()))) {
+                return true;
             }
         }
     }

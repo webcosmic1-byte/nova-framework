@@ -58,17 +58,26 @@ public:
     void shutdown();
 
 private:
-    void workerLoop();
+    // Worker ka poora state ek shared_ptr me rehta hai: shutdown() khud worker
+    // se bulane par wo thread detach ho jata hai, aur pool object (uska daba)
+    // tab tak mar chuka hota hai. shared_ptr ki wajah se detached worker ke
+    // paas state zinda rehta hai — use destroyed pool ko chhune ki zarurat nahi.
+    struct SharedState {
+        std::queue<std::function<void()>> tasks;
+        mutable std::mutex mutex;
+        std::condition_variable cv;
+        std::condition_variable idleCv;
+        bool stopping = false;
+        std::size_t active = 0;
+    };
 
+    // static hai taaki detached worker ko `this` ki zarurat na pade
+    static void workerLoop(std::shared_ptr<SharedState> state);
+
+    std::shared_ptr<SharedState> state_;
     std::vector<std::thread> workers_;
-    std::queue<std::function<void()>> tasks_;
-    mutable std::mutex mutex_;
-    std::condition_variable cv_;
-    std::condition_variable idleCv_;
-    bool stopping_ = false;
     bool joined_ = false;
     std::mutex joinMutex_;
-    std::size_t active_ = 0;
     std::size_t threadCount_ = 0;
 };
 
@@ -86,11 +95,11 @@ auto ThreadPool::submit(Fn&& fn, Args&&... args)
     std::future<ReturnType> future = task->get_future();
 
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (stopping_) throw std::runtime_error("ThreadPool::submit: pool band ho chuka hai");
-        tasks_.push([task]() { (*task)(); });
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        if (state_->stopping) throw std::runtime_error("ThreadPool::submit: pool band ho chuka hai");
+        state_->tasks.push([task]() { (*task)(); });
     }
-    cv_.notify_one();
+    state_->cv.notify_one();
     return future;
 }
 

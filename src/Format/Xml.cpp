@@ -141,9 +141,43 @@ private:
                 continue;
             }
             if (startsWith("<!DOCTYPE") || startsWith("<!doctype")) {
-                const std::size_t end = text_.find('>', pos_);
-                if (end == std::string_view::npos) throw FormatError("Xml::parse: DOCTYPE band nahi hua");
-                pos_ = end + 1;
+                // pehla '>' dhoondhna galat tha — internal subset (<!ENTITY ...>) ka '>' bhi
+                // wahi mil jata tha aur DOCTYPE adhura kat jata tha. Bracket depth aur
+                // quotes ka dhyan rakho.
+                std::size_t p = pos_;
+                int brackets = 0;
+                char quote = '\0';
+                bool closed = false;
+                while (p < text_.size()) {
+                    const char ch = text_[p];
+                    if (quote != '\0') {
+                        if (ch == quote) quote = '\0';
+                        ++p;
+                        continue;
+                    }
+                    if (ch == '"' || ch == '\'') {
+                        quote = ch;
+                        ++p;
+                        continue;
+                    }
+                    if (ch == '[') {
+                        ++brackets;
+                        ++p;
+                        continue;
+                    }
+                    if (ch == ']') {
+                        if (brackets > 0) --brackets;
+                        ++p;
+                        continue;
+                    }
+                    if (ch == '>' && brackets == 0) {
+                        pos_ = p + 1;
+                        closed = true;
+                        break;
+                    }
+                    ++p;
+                }
+                if (!closed) throw FormatError("Xml::parse: DOCTYPE band nahi hua");
                 continue;
             }
             break;
@@ -491,11 +525,15 @@ std::vector<XmlNode> Xml::select(const XmlNode& root, std::string_view xpath)
             throw FormatError("Xml::select: text()/@attr step ke liye selectText/selectAttribute use karo");
         }
 
+        // [n] har parent ke apne result par lagta hai, poore flattened set par nahi
+        // (pehle "a/b[1]" do parents ke bachchon me se sirf ek hi nikaalta tha)
         for (const XmlNode* node : current) {
-            if (step.descendant) collectDescendants(*node, step, next);
-            else collectChildren(*node, step, next);
+            std::vector<const XmlNode*> mine;
+            if (step.descendant) collectDescendants(*node, step, mine);
+            else collectChildren(*node, step, mine);
+            applyIndex(mine, step.index);
+            next.insert(next.end(), mine.begin(), mine.end());
         }
-        applyIndex(next, step.index);
         current = next;
         if (current.empty()) break;
     }

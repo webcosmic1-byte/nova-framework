@@ -83,9 +83,14 @@ bool Queue::fail(Job job, const std::string& error, std::int64_t nowTime)
     job.lastError = error;
     if (job.attempts < job.maxAttempts) {
         // backoff: base * 2^(attempts-1)  (attempts 1 -> base, 2 -> 2*base ...)
-        const int shift = std::min(std::max(job.attempts - 1, 0), 20);
-        const int wait = backoff_ * (1 << shift);
-        job.availableAt = nowTime + (wait < 0 ? 0 : wait);
+        // int me multiply karne se overflow ho kar wait negative ho jata tha
+        // aur "wait < 0 ? 0 : wait" use 0 bana deta -> hot retry loop.
+        // Ab 64-bit + cap (kisi bhi retry ka wait maxBackoffSeconds se aage nahi).
+        const long long maxBackoff = 86400;   // ek din
+        const int shift = std::min(std::max(job.attempts - 1, 0), 30);
+        long long wait = static_cast<long long>(backoff_) * (1LL << shift);
+        if (wait < 0 || wait > maxBackoff) wait = maxBackoff;
+        job.availableAt = nowTime + wait;
         driver_->push(job);
         return false;      // retry ke liye wapas queue me
     }

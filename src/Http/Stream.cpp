@@ -93,17 +93,29 @@ bool Stream::decode(const std::string& encoded, std::vector<std::string>& chunks
         const std::string sizeHex = sizeLine.substr(0, sizeLine.find(';'));
         if (sizeHex.empty()) return false;
         std::size_t size = 0;
+        // hex parse with overflow check: pehle 64-bit overflow se "ffffffffffffffec"
+        // jaise size par pos wrap ho jata tha aur loop kabhi khatam nahi hota tha.
+        const std::size_t kMaxChunk = 64u * 1024u * 1024u;   // 64 MB — isse bada chunk reject
+        if (sizeHex.size() > 16) return false;               // 16 hex digits = 64-bit limit
         for (char c : sizeHex) {
-            if (c >= '0' && c <= '9') size = (size << 4) | static_cast<std::size_t>(c - '0');
-            else if (c >= 'a' && c <= 'f') size = (size << 4) | static_cast<std::size_t>(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') size = (size << 4) | static_cast<std::size_t>(c - 'A' + 10);
+            std::size_t digit = 0;
+            if (c >= '0' && c <= '9') digit = static_cast<std::size_t>(c - '0');
+            else if (c >= 'a' && c <= 'f') digit = static_cast<std::size_t>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') digit = static_cast<std::size_t>(c - 'A' + 10);
             else return false;
+            if (size > (kMaxChunk >> 4)) return false;       // aage shift karne se pehle limit check
+            size = (size << 4) | digit;
+            if (size > kMaxChunk) return false;
         }
         pos = lineEnd + 2;
         if (size == 0) return true;                 // last chunk
-        if (pos + size + 2 > encoded.size()) return false;
+        // overflow-safe: pehle remaining length check, phir pos badhao
+        if (size > encoded.size() - pos) return false;
+        if (encoded.size() - pos - size < 2) return false;
         chunks.push_back(encoded.substr(pos, size));
-        pos += size + 2;
+        pos += size;
+        if (encoded.compare(pos, 2, "\r\n") != 0) return false;   // chunk ke baad CRLF hona chahiye
+        pos += 2;
     }
     return false;
 }

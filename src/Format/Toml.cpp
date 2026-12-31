@@ -514,6 +514,11 @@ private:
                 const unsigned long long value = std::stoull(clean.substr(2), &used, base);
                 // "0x1G" / "0b12" pehle chupchap accept ho jate the
                 if (used != clean.size() - 2) throw FormatError("Toml::parse: galat number: " + token);
+                // 0xFFFFFFFFFFFFFFFF jaisa value long long me fit nahi hota — pehle wo
+                // chupchap -1 ban jata tha (silent overflow), ab FormatError
+                if (value > static_cast<unsigned long long>(std::numeric_limits<long long>::max())) {
+                    throw FormatError("Toml::parse: number 64-bit signed se bahar: " + token);
+                }
                 return Json(static_cast<long long>(value));
             }
 

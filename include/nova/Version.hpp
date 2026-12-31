@@ -10,8 +10,8 @@
 // ---- library version (CMakeLists.txt ke project VERSION se aata hai) ----
 #ifndef NOVA_VERSION_MAJOR
 #define NOVA_VERSION_MAJOR 0
-#define NOVA_VERSION_MINOR 1
-#define NOVA_VERSION_PATCH 0
+#define NOVA_VERSION_MINOR 2
+#define NOVA_VERSION_PATCH 2
 #endif
 
 #define NOVA_VERSION_STR_INNER(x) #x

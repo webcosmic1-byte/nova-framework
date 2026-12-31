@@ -4,6 +4,59 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (review #2 — 36 findings: security, HTTP/2, format parsers, runtime)
+
+- **Auth/Session** — session fixation: `Session::regenerate()` ab `SessionStore::rekey()`
+  se purani id ka entry hata kar nayi id par daalta hai (purani id se login nahi hota);
+  `SessionAuth::login()` regenerate ke baad session ko store se dobara leta hai.
+- **Security/Sanitizer** — `javascript:` XSS: URL se TAB/CR/LF/control chars strip hote
+  hain aur galat scheme "relative" nahi maani jaati (reject hoti hai).
+- **Http/Http2** — h2 par `Set-Cookie` headers poore jaate hain (colon par split nahi);
+  HPACK header blocks arrival order me decode hote hain; client PING ka payload echo
+  karta hai; HEAD/204/304 par fake `content-length: 0` nahi; client `WINDOW_UPDATE`
+  bhejta hai, server MAX_CONCURRENT_STREAMS/stream-id/header-block (64 KB) limits
+  lagata hai.
+- **Http/Server** — write-idle deadline (`timeout * 4`): pending output wali atki hui
+  connection slot ko chhod deta hai (pehle hamesha ke liye pin ho jaati thi).
+- **Http/Response** — `cleanHeaderText` sab C0 controls + DEL strip karta hai;
+  header name me `:`/space bhi nahi jaate.
+- **Http/Client** — `download()` redirect par Authorization nahi bhejta (jaisa
+  `sendOnce()` karta hai); ek response ke kai `Set-Cookie` ab CookieJar me sab jaate
+  hain (`rawHeaders()` / `headerValues()` bhi add).
+- **Http/Stream** — chunked decoder me overflow-safe size parse (hex range check,
+  64 MB cap, trailing CRLF verify) — `ffffffffffffffec` jaisa payload hang nahi karta.
+- **Http/Middleware** — onion middleware ka `proceeded` flag ab per-request hai;
+  Accept negotiation RFC 7231 ke hisaab se sabse specific match ka q leta hai
+  (`text/html;q=0, */*;q=0.8` ab text/html nahi chunta).
+- **Auth/Csrf** — except-path ab `/` boundary par match karta hai
+  (`/api/webhook` se `/api/webhook-evil` exempt nahi hota).
+- **Security/Cors** — wildcard match sirf host par (scheme://host[:port] parse karke),
+  path/port wale galat matches band.
+- **Storage/SignedUrl** — build() aur verify() ek hi canonical key par sign karte hain.
+- **Storage/ImageInfo** — WebP lossy (VP8) header `data + 23` se padha jaata hai.
+- **Storage/S3Driver** — virtual-hosted style (`pathStyle=false`) ab bucket host par
+  request karta hai (signature bhi wahi).
+- **Database/QueryBuilder** — `first()` ab `offset()` maanta hai (`LIMIT 1 OFFSET n`).
+- **Mail/Message** — Message-ID me extra `>` nahi; encodeWord UTF-8 character boundary
+  par todta hai.
+- **Thread/ThreadPool** — worker state `shared_ptr` me: worker se `shutdown()` par
+  detached thread destroyed pool ko touch nahi karta.
+- **Cache** — tag index ka read-modify-write mutex me (concurrent put par entry nahi jaati).
+- **Queue** — backoff 64-bit me with 86400 s cap (overflow se hot retry loop band).
+- **Format/Toml** — `0x/0o/0b` literal `LLONG_MAX` se bada ho to FormatError.
+- **Format/Yaml** — block scalars me blank/`#` lines bachti hain; `--- # comment`
+  document marker; quoted keys unescape hote hain.
+- **Format/Ini** — `dump()` default section pehle likhta hai (header ke bina).
+- **Format/Xml** — DOCTYPE internal subset (`<!ENTITY>`) parsa jaata hai; `[n]` per
+  parent lagta hai.
+- **Format/Csv** — blank-line handling consistent (`a,b\n\n` aur `a,b\n\n\n` = 1 row).
+- **Format/HtmlParser** — `hasClass` sab whitespace par split karta hai; `[attr=""]`
+  sirf khali value par match karta hai.
+- **Version.hpp** — fallback 0.1.0 -> 0.2.2 (.env ke saath match).
+- **Tests** — 4 naye regression test files: `tests/Http/Http2Bugfix2Test.cpp`,
+  `tests/Security/SecurityBugfix2Test.cpp`, `tests/Format/FormatBugfix2Test.cpp`,
+  `tests/Core/CoreBugfix2Test.cpp` (har finding ke liye check).
+
 ### Fixed (Windows CI — stuck POLLHUP connection, Http2Test diagnostics)
 
 - **Http/Server**: POLLHUP par out me pada data bhejne ki koshish hoti hai (onWritable) aur

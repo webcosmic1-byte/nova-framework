@@ -188,11 +188,22 @@ std::string encodeWord(const std::string& text)
     if (!needsEncodedWord(text)) return text;
     std::string out;
     const std::size_t chunk = 45;     // 45 bytes -> 60 base64 chars + wrapper < 75
-    for (std::size_t i = 0; i < text.size(); i += chunk) {
+    std::size_t i = 0;
+    while (i < text.size()) {
+        // chunk ko UTF-8 character ke boundary par hi kaato — multi-byte
+        // character ko beech se todne par decoder ko kachra milta tha.
+        std::size_t end = i + chunk;
+        if (end > text.size()) end = text.size();
+        // agar end kisi continuation byte (10xxxxxx) par hai to peeche khisak jao
+        while (end > i + 1 && end < text.size()
+               && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+            --end;
+        }
         if (i) out += "\r\n ";
         out += "=?UTF-8?B?";
-        out += Base64::encode(text.substr(i, chunk));
+        out += Base64::encode(text.substr(i, end - i));
         out += "?=";
+        i = end;
     }
     return out;
 }
@@ -335,7 +346,15 @@ std::string Message::headers() const
     std::string id = messageId;
     if (id.empty()) {
         const std::size_t at = from.find('@');
-        const std::string domain = (at == std::string::npos) ? "nova.local" : from.substr(at + 1);
+        std::string domain = (at == std::string::npos) ? "nova.local" : from.substr(at + 1);
+        // "Alice <alice@example.com>" me domain ke aakhir me '>' aa jata tha
+        // -> "<uuid@example.com>>" jaisa galat Message-ID.
+        while (!domain.empty()
+               && (domain.back() == '>' || domain.back() == ' ' || domain.back() == '\t'
+                   || domain.back() == '\r' || domain.back() == '\n')) {
+            domain.pop_back();
+        }
+        if (domain.empty()) domain = "nova.local";
         id = Uuid::v4().toString() + "@" + domain;
     }
     out << foldHeader("Message-ID", "<" + id + ">");

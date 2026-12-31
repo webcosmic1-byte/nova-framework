@@ -8,13 +8,7 @@
 
 namespace nova {
 
-namespace {
-
-thread_local const ThreadPool* activeThreadPool = nullptr;
-
-} // namespace
-
-ThreadPool::ThreadPool(std::size_t threads)
+ThreadPool::ThreadPool(std::size_t threads) : state_(std::make_shared<SharedState>())
 {
     // NOVA_THREADS (.env) set ho to wahi default; 0 / na ho to hardware_concurrency.
     if (threads == 0) {
@@ -28,7 +22,8 @@ ThreadPool::ThreadPool(std::size_t threads)
     workers_.reserve(threads);
     try {
         for (std::size_t i = 0; i < threads; ++i) {
-            workers_.emplace_back([this] { workerLoop(); });
+            std::shared_ptr<SharedState> state = state_;
+            workers_.emplace_back([state] { workerLoop(state); });
         }
     } catch (...) {
         // aadhe bane joinable threads ka destructor std::terminate karta — pehle band karo
@@ -39,23 +34,19 @@ ThreadPool::ThreadPool(std::size_t threads)
 
 ThreadPool::~ThreadPool() { shutdown(); }
 
-void ThreadPool::workerLoop()
+void ThreadPool::workerLoop(std::shared_ptr<SharedState> state)
 {
-    activeThreadPool = this;
     for (;;) {
         std::function<void()> task;
 
         {
-            std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait(lock, [this] { return stopping_ || !tasks_.empty(); });
-            if (stopping_ && tasks_.empty()) {
-                activeThreadPool = nullptr;
-                return;
-            }
+            std::unique_lock<std::mutex> lock(state->mutex);
+            state->cv.wait(lock, [&state] { return state->stopping || !state->tasks.empty(); });
+            if (state->stopping && state->tasks.empty()) return;
 
-            task = std::move(tasks_.front());
-            tasks_.pop();
-            ++active_;
+            task = std::move(state->tasks.front());
+            state->tasks.pop();
+            ++state->active;
         }
 
         try {
@@ -65,9 +56,9 @@ void ThreadPool::workerLoop()
         }
 
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            --active_;
-            if (tasks_.empty() && active_ == 0) idleCv_.notify_all();
+            std::lock_guard<std::mutex> lock(state->mutex);
+            --state->active;
+            if (state->tasks.empty() && state->active == 0) state->idleCv.notify_all();
         }
     }
 }
@@ -76,49 +67,50 @@ std::size_t ThreadPool::size() const noexcept { return threadCount_; }
 
 std::size_t ThreadPool::pending() const
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return tasks_.size();
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return state_->tasks.size();
 }
 
 bool ThreadPool::isRunning() const
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return !stopping_;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return !state_->stopping;
 }
 
 bool ThreadPool::isBusy() const
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return !tasks_.empty() || active_ > 0;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return !state_->tasks.empty() || state_->active > 0;
 }
 
 void ThreadPool::waitAll()
 {
-    std::unique_lock<std::mutex> lock(mutex_);
-    idleCv_.wait(lock, [this] { return tasks_.empty() && active_ == 0; });
+    std::unique_lock<std::mutex> lock(state_->mutex);
+    state_->idleCv.wait(lock, [this] { return state_->tasks.empty() && state_->active == 0; });
 }
 
 void ThreadPool::shutdown()
 {
-    if (activeThreadPool == this) {
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stopping_ = true;
-        }
-        cv_.notify_all();
-        return;
-    }
-
     std::lock_guard<std::mutex> joinLock(joinMutex_);   // dusra shutdown() join khatam hone tak ruke
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> lock(state_->mutex);
         if (joined_) return;
-        stopping_ = true;
+        state_->stopping = true;
     }
-    cv_.notify_all();
+    state_->cv.notify_all();
 
+    const std::thread::id self = std::this_thread::get_id();
     for (auto& worker : workers_) {
         if (!worker.joinable()) continue;
+        if (worker.get_id() == self) {
+            // Worker ke andar se shutdown()/~ThreadPool(): khud ko join karna
+            // resource_deadlock_would_occur / hang deta tha. Apne aap ko
+            // detach kar do, baaki workers normal join hote hain.
+            // Detached thread ke paas SharedState ka shared_ptr hai, isliye
+            // pool object marne ke baad bhi wo safe rehta hai.
+            worker.detach();
+            continue;
+        }
         worker.join();
     }
     workers_.clear();

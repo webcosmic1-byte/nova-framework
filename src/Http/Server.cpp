@@ -353,6 +353,8 @@ struct Server::Conn {
     bool tlsWantRead = false;
 
     std::chrono::steady_clock::time_point lastActive;
+    // aakhri baar socket par kuch likha kab gaya (write progress ka timestamp)
+    std::chrono::steady_clock::time_point lastWrite;
     std::string remoteAddress;
     int remotePort = 0;
 
@@ -1018,12 +1020,22 @@ void Server::checkTimeouts()
         // request in flight hai (handler chal raha hai) -> response abhi aayega,
         // usko idle maan kar connection band nahi karna
         if (c->inFlight.load()) continue;
-        // response out me pada hai (bhejna baaki hai) -> band karna response kho dega
+        // response out me pada hai (bhejna baaki hai) -> band karna response kho dega,
+        // par isko hamesha ke liye rakhna bhi galat hai: client jo padhna hi band kar
+        // de wo slot pin kar deta tha (maxConnections_ ke baad naye socket reject hote the).
+        // Isliye write-idle deadline: itni der me ek bhi byte na gaya to connection band.
+        const auto writeLimit = limit * 4;
+        bool hasPending = false;
         {
             std::lock_guard<std::mutex> lock(c->outMutex);
-            if (!c->out.empty()) continue;
+            hasPending = !c->out.empty();
         }
-        if (c->closing.load()) continue;   // closing path ise khud band karega
+        if (hasPending || c->closing.load()) {
+            // closing path ise khud band karta hai, par adhure pending write ka bhi
+            // bounded lifetime hai
+            if (now - c->lastWrite > writeLimit) dead.push_back(c);
+            continue;
+        }
         if (now - c->lastActive > limit) dead.push_back(c);
     }
     for (auto& c : dead) closeConn(c);
@@ -1058,6 +1070,7 @@ void Server::acceptNew(std::intptr_t listenFdValue)
         c->fd = client;
         c->id = loop_->nextId++;
         c->lastActive = std::chrono::steady_clock::now();
+        c->lastWrite = c->lastActive;
 
         char text[INET_ADDRSTRLEN] = {0};
         if (::inet_ntop(AF_INET, &clientAddress.sin_addr, text, sizeof(text)) != nullptr) {
@@ -1235,6 +1248,7 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
             }
             c->tlsOutSent += static_cast<std::size_t>(n);
             c->lastActive = std::chrono::steady_clock::now();
+            c->lastWrite = c->lastActive;
         }
         c->tlsOut.clear();
         c->tlsOutSent = 0;
@@ -1295,6 +1309,7 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
         }
         sent += static_cast<std::size_t>(n);
         c->lastActive = std::chrono::steady_clock::now();
+        c->lastWrite = c->lastActive;
     }
 
     if (sent < chunk.size()) {
