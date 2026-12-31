@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -15,6 +17,31 @@
 
 namespace nova {
 namespace Ai {
+
+namespace {
+
+// "<0x41>" jaisa byte-fallback piece -> byte value (0..255), warna -1
+int parseBytePiece(const std::string& piece)
+{
+    if (piece.size() != 6) return -1;
+    if (piece[0] != '<' || piece[1] != '0' || (piece[2] != 'x' && piece[2] != 'X') ||
+        piece[5] != '>') {
+        return -1;
+    }
+    int value = 0;
+    for (std::size_t i = 3; i < 5; ++i) {
+        const char c = piece[i];
+        int digit = -1;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        if (digit < 0) return -1;
+        value = value * 16 + digit;
+    }
+    return value;
+}
+
+} // namespace
 
 // ---- UTF-8 helpers ----
 
@@ -77,6 +104,12 @@ void BpeTokenizer::clear()
     index_.clear();
     merges_.clear();
     ranks_.clear();
+    scores_.clear();
+    types_.clear();
+    byteIds_.fill(-1);
+    addDummyPrefix_ = true;
+    bosId_ = -1;
+    eosId_ = -1;
     unkId_ = 0;
 }
 
@@ -225,6 +258,8 @@ Tokenized BpeTokenizer::encode(const std::string& text) const
     if (vocab_.empty()) {
         throw AiError("BpeTokenizer::encode: vocab khaali hai (pehle train() ya load() karo)");
     }
+    // SentencePiece .model se load hua hai (scores maujood hain) -> Viterbi
+    if (!scores_.empty()) return encodeUnigram(text);
     Tokenized out;
     for (const std::string& word : splitIntoWords(text)) {
         if (ranks_.empty()) {
@@ -274,7 +309,24 @@ std::vector<int> BpeTokenizer::encodeIds(const std::string& text) const
 std::string BpeTokenizer::decode(const std::vector<int>& ids) const
 {
     std::string text;
-    for (int id : ids) text += token(id);
+    for (int id : ids) {
+        const std::string piece = token(id);            // bahar wala id -> AiError
+        if (!types_.empty() && static_cast<std::size_t>(id) < types_.size()) {
+            const int type = types_[static_cast<std::size_t>(id)];
+            if (type == static_cast<int>(PieceType::Control) ||
+                type == static_cast<int>(PieceType::Unused)) {
+                continue;                               // <s>, </s>, unused — text me nahi aate
+            }
+            if (type == static_cast<int>(PieceType::Byte)) {
+                const int value = parseBytePiece(piece);   // "<0x41>" -> 'A'
+                if (value >= 0) {
+                    text += static_cast<char>(value);
+                    continue;
+                }
+            }
+        }
+        text += piece;
+    }
     // "▁" wapas space
     const std::string marker = spaceMarker();
     std::string out;
@@ -312,6 +364,19 @@ std::string BpeTokenizer::toJson() const
         merges.pushBack(pair);
     }
     root["merges"] = merges;
+
+    // SentencePiece .model se aaya tokenizer: scores/types bhi save karo,
+    // taaki load ke baad wahi Viterbi behaviour mile.
+    if (!scores_.empty()) {
+        root["sentencepiece"] = nova::Json(true);
+        root["add_dummy_prefix"] = nova::Json(addDummyPrefix_);
+        nova::Json scoreArray = nova::Json::array();
+        for (float score : scores_) scoreArray.pushBack(nova::Json(static_cast<double>(score)));
+        root["scores"] = scoreArray;
+        nova::Json typeArray = nova::Json::array();
+        for (int type : types_) typeArray.pushBack(nova::Json(type));
+        root["types"] = typeArray;
+    }
     return root.dump(2);
 }
 
@@ -353,6 +418,30 @@ BpeTokenizer BpeTokenizer::fromJson(const std::string& text)
             static_cast<std::size_t>(tokenizer.unkId_) >= tokenizer.vocab_.size()) {
             throw AiError("BpeTokenizer::fromJson: unk_id vocab se bahar hai");
         }
+    }
+
+    // SentencePiece model wala data (agar save hua tha)
+    if (root.contains("scores") && root["scores"].isArray()) {
+        const nova::Json scoreArray = root["scores"];
+        if (scoreArray.size() != tokenizer.vocab_.size()) {
+            throw AiError("BpeTokenizer::fromJson: scores ka size vocab se match nahi karta");
+        }
+        for (const nova::Json& item : scoreArray.getArray()) {
+            tokenizer.scores_.push_back(static_cast<float>(item.toDouble()));
+        }
+        if (root.contains("types") && root["types"].isArray()) {
+            const nova::Json typeArray = root["types"];
+            if (typeArray.size() != tokenizer.vocab_.size()) {
+                throw AiError("BpeTokenizer::fromJson: types ka size vocab se match nahi karta");
+            }
+            for (const nova::Json& item : typeArray.getArray()) {
+                tokenizer.types_.push_back(static_cast<int>(item.toLong()));
+            }
+        }
+        if (root.contains("add_dummy_prefix") && root["add_dummy_prefix"].isBoolean()) {
+            tokenizer.addDummyPrefix_ = root["add_dummy_prefix"].toBool();
+        }
+        tokenizer.refreshModelTables();
     }
     return tokenizer;
 }
@@ -456,6 +545,446 @@ BpeTokenizer BpeTokenizer::fromVocabFile(const std::string& path)
     std::ostringstream buffer;
     buffer << in.rdbuf();
     return fromVocabText(buffer.str());
+}
+
+// ============================================================
+//  SentencePiece ka binary .model (protobuf ModelProto)
+//
+//  Wire format (field numbers SentencePiece me stable hain):
+//    ModelProto     : 1 = repeated SentencePiece, 2 = TrainerSpec,
+//                     3 = NormalizerSpec, 4 = SelfTestData,
+//                     5 = DenormalizerSpec
+//    SentencePiece  : 1 = piece (string), 2 = score (float, fixed32),
+//                     3 = type (enum varint)
+//    NormalizerSpec : 3 = add_dummy_prefix (bool varint)
+//
+//  Yahan apna chhota reader hai — koi protobuf library nahi chahiye.
+//  Har read bounds-check hota hai; kata hua / galat input -> false ->
+//  upar AiError.
+// ============================================================
+namespace {
+
+class PbReader {
+public:
+    explicit PbReader(const std::string& bytes) : data_(bytes) {}
+
+    bool eof() const { return pos_ >= data_.size(); }
+    std::size_t remaining() const { return data_.size() - pos_; }
+
+    // varint (base-128, little endian). Bahut lamba ya kata hua -> false.
+    bool readVarint(std::uint64_t& out)
+    {
+        std::uint64_t result = 0;
+        int shift = 0;
+        while (true) {
+            if (pos_ >= data_.size()) return false;
+            const unsigned char byte = static_cast<unsigned char>(data_[pos_++]);
+            if (shift > 63) return false;
+            result |= static_cast<std::uint64_t>(byte & 0x7Fu) << shift;
+            if ((byte & 0x80u) == 0) break;
+            shift += 7;
+            if (shift > 63) return false;
+        }
+        out = result;
+        return true;
+    }
+
+    // tag = (field_number << 3) | wire_type
+    bool readTag(std::uint32_t& field, std::uint32_t& wire)
+    {
+        std::uint64_t tag = 0;
+        if (!readVarint(tag)) return false;
+        if (tag == 0 || tag > 0xFFFFFFFFull) return false;
+        wire = static_cast<std::uint32_t>(tag & 0x7u);
+        field = static_cast<std::uint32_t>(tag >> 3);
+        return field != 0;
+    }
+
+    bool readLengthDelimited(std::string& out)
+    {
+        std::uint64_t length = 0;
+        if (!readVarint(length)) return false;
+        if (length > remaining()) return false;              // kata hua length
+        out.assign(data_, pos_, static_cast<std::size_t>(length));
+        pos_ += static_cast<std::size_t>(length);
+        return true;
+    }
+
+    bool readFixed32(std::uint32_t& out)
+    {
+        if (remaining() < 4) return false;
+        out = 0;
+        for (int i = 0; i < 4; ++i) {
+            out |= static_cast<std::uint32_t>(static_cast<unsigned char>(data_[pos_ + i]))
+                   << (8 * i);
+        }
+        pos_ += 4;
+        return true;
+    }
+
+    bool readFixed64(std::uint64_t& out)
+    {
+        if (remaining() < 8) return false;
+        out = 0;
+        for (int i = 0; i < 8; ++i) {
+            out |= static_cast<std::uint64_t>(static_cast<unsigned char>(data_[pos_ + i]))
+                   << (8 * i);
+        }
+        pos_ += 8;
+        return true;
+    }
+
+    // anjaan field chhod do (wire type ke hisaab se)
+    bool skip(std::uint32_t wire)
+    {
+        switch (wire) {
+            case 0: { std::uint64_t v = 0; return readVarint(v); }
+            case 1: { std::uint64_t v = 0; return readFixed64(v); }
+            case 2: { std::string v; return readLengthDelimited(v); }
+            case 5: { std::uint32_t v = 0; return readFixed32(v); }
+            default: return false;                            // groups / invalid wire type
+        }
+    }
+
+private:
+    const std::string& data_;
+    std::size_t pos_ = 0;
+};
+
+struct SpmPiece {
+    std::string piece;
+    float score = 0.0f;
+    int type = static_cast<int>(PieceType::Normal);
+    bool sawPiece = false;
+};
+
+struct SpmModel {
+    std::vector<SpmPiece> pieces;
+    bool addDummyPrefix = true;
+};
+
+// SentencePiece message: 1 = piece, 2 = score (float), 3 = type (varint)
+bool parseSentencePieceMessage(const std::string& bytes, SpmPiece& out)
+{
+    PbReader reader(bytes);
+    while (!reader.eof()) {
+        std::uint32_t field = 0;
+        std::uint32_t wire = 0;
+        if (!reader.readTag(field, wire)) return false;
+        if (field == 1) {
+            if (wire != 2) return false;
+            if (!reader.readLengthDelimited(out.piece)) return false;
+            out.sawPiece = true;
+        } else if (field == 2) {
+            if (wire != 5) return false;                      // float = fixed32
+            std::uint32_t bits = 0;
+            if (!reader.readFixed32(bits)) return false;
+            std::memcpy(&out.score, &bits, sizeof(out.score));
+        } else if (field == 3) {
+            if (wire != 0) return false;
+            std::uint64_t value = 0;
+            if (!reader.readVarint(value)) return false;
+            out.type = static_cast<int>(value);
+        } else if (!reader.skip(wire)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// NormalizerSpec: 3 = add_dummy_prefix (bool)
+bool parseNormalizerSpec(const std::string& bytes, SpmModel& out)
+{
+    PbReader reader(bytes);
+    while (!reader.eof()) {
+        std::uint32_t field = 0;
+        std::uint32_t wire = 0;
+        if (!reader.readTag(field, wire)) return false;
+        if (field == 3) {
+            if (wire != 0) return false;
+            std::uint64_t value = 0;
+            if (!reader.readVarint(value)) return false;
+            out.addDummyPrefix = (value != 0);
+        } else if (!reader.skip(wire)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ModelProto: 1 = repeated SentencePiece, 3 = NormalizerSpec (baaki skip)
+bool parseModelProto(const std::string& bytes, SpmModel& out)
+{
+    PbReader reader(bytes);
+    while (!reader.eof()) {
+        std::uint32_t field = 0;
+        std::uint32_t wire = 0;
+        if (!reader.readTag(field, wire)) return false;
+        if (field == 1) {
+            if (wire != 2) return false;
+            std::string sub;
+            if (!reader.readLengthDelimited(sub)) return false;
+            SpmPiece piece;
+            if (!parseSentencePieceMessage(sub, piece)) return false;
+            if (!piece.sawPiece) return false;                // piece field hi nahi
+            out.pieces.push_back(std::move(piece));
+        } else if (field == 3) {
+            if (wire != 2) return false;
+            std::string sub;
+            if (!reader.readLengthDelimited(sub)) return false;
+            if (!parseNormalizerSpec(sub, out)) return false;
+        } else if (!reader.skip(wire)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+void BpeTokenizer::refreshModelTables()
+{
+    byteIds_.fill(-1);
+    bosId_ = -1;
+    eosId_ = -1;
+    if (types_.empty() || types_.size() != vocab_.size()) return;
+    for (std::size_t i = 0; i < vocab_.size(); ++i) {
+        const std::string& piece = vocab_[i];
+        switch (static_cast<PieceType>(types_[i])) {
+            case PieceType::Unknown:
+                unkId_ = static_cast<int>(i);                 // <unk> ka id model se hi
+                break;
+            case PieceType::Control:
+                if (piece == "<s>") bosId_ = static_cast<int>(i);
+                else if (piece == "</s>") eosId_ = static_cast<int>(i);
+                break;
+            case PieceType::Byte: {
+                const int value = parseBytePiece(piece);
+                if (value >= 0 && byteIds_[static_cast<std::size_t>(value)] < 0) {
+                    byteIds_[static_cast<std::size_t>(value)] = static_cast<int>(i);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+int BpeTokenizer::pieceType(int id) const
+{
+    if (id < 0 || static_cast<std::size_t>(id) >= vocab_.size()) {
+        throw AiError("BpeTokenizer::pieceType: id " + std::to_string(id) +
+                      " vocab se bahar hai");
+    }
+    if (types_.size() != vocab_.size()) return static_cast<int>(PieceType::Normal);
+    return types_[static_cast<std::size_t>(id)];
+}
+
+float BpeTokenizer::pieceScore(int id) const
+{
+    if (id < 0 || static_cast<std::size_t>(id) >= vocab_.size()) {
+        throw AiError("BpeTokenizer::pieceScore: id " + std::to_string(id) +
+                      " vocab se bahar hai");
+    }
+    if (scores_.size() != vocab_.size()) return 0.0f;
+    return scores_[static_cast<std::size_t>(id)];
+}
+
+BpeTokenizer BpeTokenizer::fromSentencePieceBytes(const std::string& bytes)
+{
+    if (bytes.empty()) {
+        throw AiError("BpeTokenizer::fromSentencePieceBytes: input khaali hai");
+    }
+
+    SpmModel model;
+    if (!parseModelProto(bytes, model)) {
+        throw AiError("BpeTokenizer::fromSentencePieceBytes: ModelProto parse nahi hua "
+                      "(bytes kate hue ya galat hain)");
+    }
+    if (model.pieces.empty()) {
+        throw AiError("BpeTokenizer::fromSentencePieceBytes: model me ek bhi piece nahi hai");
+    }
+
+    BpeTokenizer tokenizer;
+    tokenizer.vocab_.reserve(model.pieces.size());
+    tokenizer.scores_.reserve(model.pieces.size());
+    tokenizer.types_.reserve(model.pieces.size());
+    for (const SpmPiece& piece : model.pieces) {
+        if (piece.piece.empty()) {
+            throw AiError("BpeTokenizer::fromSentencePieceBytes: khaali piece mila (id " +
+                          std::to_string(tokenizer.vocab_.size()) + ")");
+        }
+        const int id = static_cast<int>(tokenizer.vocab_.size());
+        tokenizer.vocab_.push_back(piece.piece);
+        tokenizer.scores_.push_back(piece.score);
+        tokenizer.types_.push_back(piece.type);
+        // pehla hi id jeetta hai (duplicate piece ho to bhi deterministic)
+        if (tokenizer.index_.find(piece.piece) == tokenizer.index_.end()) {
+            tokenizer.index_[piece.piece] = id;
+        }
+    }
+    tokenizer.addDummyPrefix_ = model.addDummyPrefix;
+    tokenizer.unkId_ = 0;
+    tokenizer.refreshModelTables();                   // UNKNOWN piece se unkId, CONTROL se bos/eos
+    // model me UNKNOWN type ka piece hi nahi hai to "<unk>" naam dhoondo, warna id 0
+    bool hasUnknownType = false;
+    for (int type : tokenizer.types_) {
+        if (type == static_cast<int>(PieceType::Unknown)) { hasUnknownType = true; break; }
+    }
+    if (!hasUnknownType) {
+        const auto unk = tokenizer.index_.find("<unk>");
+        tokenizer.unkId_ = (unk == tokenizer.index_.end()) ? 0 : unk->second;
+    }
+    return tokenizer;
+}
+
+BpeTokenizer BpeTokenizer::fromSentencePieceModel(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw AiError("BpeTokenizer::fromSentencePieceModel: file khuli nahi: " + path);
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return fromSentencePieceBytes(buffer.str());
+}
+
+// ---- unigram Viterbi encoding (scores wale model ke liye) ----
+Tokenized BpeTokenizer::encodeUnigram(const std::string& text) const
+{
+    Tokenized out;
+    if (text.empty()) return out;                     // SentencePiece bhi khaali deta hai
+
+    const std::string marker = spaceMarker();
+    // normalise: space -> "▁", aur add_dummy_prefix ho to shuru me ek "▁"
+    std::string normalized;
+    if (addDummyPrefix_) normalized += marker;
+    for (char c : text) {
+        if (c == ' ') normalized += marker;
+        else normalized += c;
+    }
+
+    const std::vector<std::string> cps = utf8Codepoints(normalized);
+    const std::size_t n = cps.size();
+    if (n == 0) return out;
+
+    // sabse lamba piece kitne codepoints ka hai — usse aage dhoondhna bekaar hai
+    std::size_t maxPieceLen = 1;
+    for (const std::string& piece : vocab_) {
+        const std::size_t len = utf8Codepoints(piece).size();
+        if (len > maxPieceLen) maxPieceLen = len;
+    }
+
+    // unknown ka penalty: SentencePiece jaisa "sabse kam score - 10"
+    double minScore = 0.0;
+    bool haveScore = false;
+    for (std::size_t i = 0; i < scores_.size(); ++i) {
+        const int type = (types_.size() == vocab_.size()) ? types_[i]
+                                                          : static_cast<int>(PieceType::Normal);
+        if (type != static_cast<int>(PieceType::Normal) &&
+            type != static_cast<int>(PieceType::UserDefined)) {
+            continue;
+        }
+        if (!haveScore || static_cast<double>(scores_[i]) < minScore) {
+            minScore = static_cast<double>(scores_[i]);
+            haveScore = true;
+        }
+    }
+    const double unkScore = minScore - 10.0;
+
+    const double NEG = -1e30;
+    std::vector<double> best(n + 1, NEG);
+    std::vector<std::size_t> backStart(n + 1, 0);
+    std::vector<int> backId(n + 1, -1);
+    best[0] = 0.0;
+
+    for (std::size_t i = 0; i < n; ++i) {
+        if (best[i] <= NEG / 2.0) continue;
+
+        // (a) vocab ke pieces jo yahan se match karte hain
+        std::string candidate;
+        for (std::size_t len = 1; len <= maxPieceLen && i + len <= n; ++len) {
+            candidate += cps[i + len - 1];
+            const auto it = index_.find(candidate);
+            if (it == index_.end()) continue;
+            const int id = it->second;
+            if (id < 0 || static_cast<std::size_t>(id) >= scores_.size()) continue;
+            const int type = (types_.size() == vocab_.size())
+                                 ? types_[static_cast<std::size_t>(id)]
+                                 : static_cast<int>(PieceType::Normal);
+            if (type == static_cast<int>(PieceType::Control) ||
+                type == static_cast<int>(PieceType::Unused) ||
+                type == static_cast<int>(PieceType::Unknown) ||
+                type == static_cast<int>(PieceType::Byte)) {
+                continue;                             // ye text me segment nahi karte
+            }
+            const std::size_t j = i + len;
+            const double score = best[i] + static_cast<double>(scores_[static_cast<std::size_t>(id)]);
+            // zyada score jeeta; barabar par lamba piece jeeta (deterministic)
+            const bool better = (score > best[j] + 1e-12) ||
+                                (score > best[j] - 1e-12 &&
+                                 (backId[j] < 0 || (j - backStart[j]) < len));
+            if (better) {
+                best[j] = score;
+                backStart[j] = i;
+                backId[j] = id;
+            }
+        }
+
+        // (b) ek unknown codepoint
+        {
+            const std::size_t j = i + 1;
+            const double score = best[i] + unkScore;
+            if (score > best[j] + 1e-12) {
+                best[j] = score;
+                backStart[j] = i;
+                backId[j] = unkId_;
+            }
+        }
+    }
+
+    // backtrack: (start, end) spans aur unke ids
+    std::vector<std::pair<std::size_t, std::size_t>> spans;
+    std::vector<int> ids;
+    std::size_t pos = n;
+    while (pos > 0) {
+        std::size_t start = backStart[pos];
+        int id = backId[pos];
+        if (id < 0 || start >= pos) {                 // kabhi na ho, par safe raho
+            start = pos - 1;
+            id = unkId_;
+        }
+        spans.push_back({start, pos});
+        ids.push_back(id);
+        pos = start;
+    }
+    std::reverse(spans.begin(), spans.end());
+    std::reverse(ids.begin(), ids.end());
+
+    // byte-fallback: unknown codepoint ke saare bytes ke BYTE pieces maujood hon
+    // to unhi ko use karo
+    for (std::size_t k = 0; k < ids.size(); ++k) {
+        const std::size_t start = spans[k].first;
+        const std::size_t end = spans[k].second;
+        if (ids[k] == unkId_ && end == start + 1) {
+            const std::string& cp = cps[start];
+            bool allBytes = !cp.empty();
+            for (std::size_t b = 0; b < cp.size() && allBytes; ++b) {
+                const unsigned char value = static_cast<unsigned char>(cp[b]);
+                if (byteIds_[value] < 0) allBytes = false;
+            }
+            if (allBytes) {
+                for (std::size_t b = 0; b < cp.size(); ++b) {
+                    const int byteId = byteIds_[static_cast<unsigned char>(cp[b])];
+                    out.ids.push_back(byteId);
+                    out.tokens.push_back(token(byteId));
+                }
+                continue;
+            }
+        }
+        out.ids.push_back(ids[k]);
+        out.tokens.push_back(token(ids[k]));
+    }
+    return out;
 }
 
 } // namespace Ai

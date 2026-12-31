@@ -486,8 +486,8 @@ Isliye wrapper aise likha gaya hai ki dono haal me compile ho:
 
 | haalat | kya hota hai |
 |---|---|
-| `NOVA_HAS_ONNXRUNTIME` defined nahi (default) | class compile hoti hai; `runtimeAvailable()` -> `false`; `load()` / `run()` saaf `AiError` dete hain |
-| `NOVA_HAS_ONNXRUNTIME` defined + onnxruntime linked | asli `Ort::Session` use hota hai |
+| `NOVA_ENABLE_ONNXRUNTIME=OFF` (default) — `NOVA_HAS_ONNXRUNTIME` defined nahi | class compile hoti hai; `runtimeAvailable()` -> `false`; `load()` / `run()` saaf `AiError` dete hain |
+| `NOVA_ENABLE_ONNXRUNTIME=ON` — CMake ORT dhoondh ke `NOVA_HAS_ONNXRUNTIME` define karta hai + link karta hai | asli `Ort::Session` use hota hai |
 
 ```cpp
 nova::Ai::OnnxModel::runtimeAvailable();   // true/false
@@ -506,38 +506,76 @@ ORT ke headers public header me nahi aate — `OnnxModel` ke andar pimpl
 Input/output tensors `float32` me convert hote hain (Tensor `double`
 rakhta hai).
 
-### Enable karne ka tarika
+### Enable karne ka tarika (turnkey — CMake option)
 
-Repo ka `CMakeLists.txt` is layer ke liye sirf source files add karta hai
-(third-party detection usme nahi hai, taaki default build bilkul
-dependency-free rahe). Enable karne ke liye apne CMake me ye jodo:
-
-```cmake
-find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h)
-find_library(ONNXRUNTIME_LIBRARY onnxruntime)
-
-if (ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIBRARY)
-    target_compile_definitions(nova PRIVATE NOVA_HAS_ONNXRUNTIME=1)
-    target_include_directories(nova PRIVATE ${ONNXRUNTIME_INCLUDE_DIR})
-    target_link_libraries(nova PRIVATE ${ONNXRUNTIME_LIBRARY})
-    message(STATUS "Nova: ONNX Runtime mila -> OnnxModel asli runtime ke saath")
-else ()
-    message(STATUS "Nova: ONNX Runtime nahi mila -> OnnxModel stub mode me")
-endif ()
-```
-
-Ya command line se:
+Ab sab kuch `CMakeLists.txt` me hai. Default OFF hai, isliye aam build me
+koi ONNX Runtime dependency nahi aati (stub wahi rehta hai).
 
 ```bash
-cmake -S . -B build \
-  -DCMAKE_CXX_FLAGS="-DNOVA_HAS_ONNXRUNTIME=1 -I/path/to/onnxruntime/include" \
-  -DCMAKE_EXE_LINKER_FLAGS="-L/path/to/onnxruntime/lib -lonnxruntime"
+# 1) official release download karo (headers + libonnxruntime.so)
+#    https://github.com/microsoft/onnxruntime/releases
+#    e.g. onnxruntime-linux-x64-1.20.1.tgz  ->  extract kar lo
+#
+# 2) configure karte waqt ON karo aur root batao:
+cmake -S . -B build -DNOVA_ENABLE_ONNXRUNTIME=ON \
+      -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-1.20.1
+cmake --build build -j
 ```
 
-> **Note:** is repo ke sandbox/CI build me ONNX Runtime nahi hota, isliye
-> asli runtime wala code path yahan compile-test nahi hua hai. Stub path
-> (`runtimeAvailable() == false`) test me cover hai. Runtime wala path
-> enable karte waqt ek baar build karke zaroor check kar lo.
+CMake kya karta hai (`NOVA_ENABLE_ONNXRUNTIME=ON`):
+
+| step | detail |
+|---|---|
+| header | `find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h)` |
+| library | `find_library(ONNXRUNTIME_LIBRARY onnxruntime)` |
+| define | `target_compile_definitions(nova PUBLIC NOVA_HAS_ONNXRUNTIME=1)` |
+| link | `target_link_libraries(nova PRIVATE ${NOVA_ORT_LIBRARY})` + include dir PRIVATE |
+| version | header ka `ORT_API_VERSION` padha jaata hai; minimum **API 16 (ORT 1.16)** |
+| nahi mila | `FATAL_ERROR` — message me install/download ka poora tarika likha hota hai |
+| OFF | `Nova: NOVA_ENABLE_ONNXRUNTIME=OFF -> OnnxModel stub mode me` |
+
+Variables jo aap set kar sakte ho (jo bhi pehle mile wahi use hota hai):
+
+| variable | matlab |
+|---|---|
+| `ONNXRUNTIME_ROOT` | extracted release ka root (`include/` aur `lib/` iske andar). Cache variable ya environment variable — dono chalta hai |
+| `ONNXRUNTIME_INCLUDE_DIR` | seedha `onnxruntime_cxx_api.h` wala folder |
+| `ONNXRUNTIME_LIBRARY` | `libonnxruntime.so` / `onnxruntime.lib` ka poora path |
+| `NOVA_ENABLE_ONNXRUNTIME` | ONNX Runtime wrapper on/off (default **OFF**) |
+| `NOVA_FETCH_ONNXRUNTIME` | ON karo to configure ke waqt hi official GitHub release archive download ho jaata hai (default OFF, network chahiye) |
+| `NOVA_ONNXRUNTIME_VERSION` | fetch karne wala version (default `1.20.1`) |
+
+Agar aapke paas ORT pehle se nahi hai to ek line me:
+
+```bash
+cmake -S . -B build -DNOVA_ENABLE_ONNXRUNTIME=ON -DNOVA_FETCH_ONNXRUNTIME=ON
+```
+
+Ye `https://github.com/microsoft/onnxruntime/releases/download/v<ver>/onnxruntime-<os>-<arch>-<ver>.tgz`
+(Windows par `.zip`) download karke `include/` + `lib/` khud use kar leta hai
+(linux-x64, linux-aarch64, osx-x86_64, osx-arm64, win-x64). **Sirf** is case me
+configure ke waqt network chahiye.
+
+> **Minimum version:** ORT **1.16** (API version 16). Jis version ke saath ye
+> verify hua hai: **1.20.1** (API version 20), Linux x64, GCC/Clang compatible
+> (yahan zig/clang se build kiya gaya). Purana ORT mila to configure
+> `FATAL_ERROR` de deta hai.
+>
+> **Kya kaam karta hai:** `load()`, `inputNames()`, `outputNames()`,
+> `run()` (float32 inputs/outputs), `unload()`, move, aur saare error paths.
+> `runtimeAvailable()` -> `true`, `runtimeVersion()` -> asli version (e.g.
+> `1.20.1`). Model ka koi input missing ho to `AiError` aata hai; galat/na
+> hone wali file par ORT ka exception pakad ke `AiError` me badal jaata hai.
+>
+> **Kya nahi:** string/int64 tensors (sirf float32), dynamic shapes ka koi
+> khaas handling nahi, aur `run()` me diya hua extra input naam chup-chaap
+> ignore ho jaata hai (jo naam model me hai wahi use hota hai).
+>
+> **Dhyan do:** `tests/Ai/AiMlTest.cpp` ka ONNX section **stub build** ke liye
+> likha hai (`runtimeAvailable() == false` check karta hai), isliye
+> `NOVA_ENABLE_ONNXRUNTIME=ON` wale build me wo section fail karega. Asli
+> runtime wala coverage `tests/Ai/AiOnnxTest.cpp` me hai — wo dono haalat me
+> chalta hai (embedded 120-byte ONNX model par load + run + unload).
 
 ---
 
@@ -565,6 +603,22 @@ Kya cover hota hai:
 | Dataset | CSV (header + bina header), JSONL, getString/getDouble, batching, seeded shuffle, train/test split, slice, iteration, JSONL round-trip |
 | Neural net | Dense forward/backward (haath se verify), sab activations, losses, 2-class linear separation (< 0.1 loss), XOR (< 0.1 loss), weights save/load |
 | ONNX | `runtimeAvailable() == false`, `runtimeVersion()`, `load()`/`run()`/`inputNames()` errors, unload, move |
+
+Aur `tests/Ai/AiOnnxTest.cpp` — `AiOnnxTest` target (naya). Ye **dono** build
+ke liye chalta hai:
+
+- default (stub): `runtimeAvailable() == false`, `runtimeVersion()` me
+  "not available", unloaded model par saare errors
+- `NOVA_ENABLE_ONNXRUNTIME=ON`: `runtimeAvailable() == true`,
+  `runtimeVersion()` asli version, embedded 120-byte ONNX model
+  (`Add(input, {1,2,3})`) par `load()` + `inputNames()` + `outputNames()` +
+  `run()` ({1,2,3} -> {2,4,6}) + missing-input error + `unload()` + move
+
+```bash
+cmake --build build --target AiOnnxTest -j8 && ./build/AiOnnxTest | tail -5
+# stub build: Total: 10 checks | PASS: 10 | FAIL: 0
+# ORT ON    : Total: 31 checks | PASS: 31 | FAIL: 0
+```
 
 Poora test binary ~3 second me khatam hota hai (XOR training sabse bhaari
 hissa hai). Koi network call nahi.

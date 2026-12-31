@@ -10,10 +10,32 @@
 
 #if defined(NOVA_HAS_ONNXRUNTIME)
 #include <onnxruntime_cxx_api.h>
+#if defined(_WIN32)
+#include <filesystem>
+#endif
 #endif
 
 namespace nova {
 namespace Ai {
+
+#if defined(NOVA_HAS_ONNXRUNTIME)
+namespace {
+
+// ORT model path ka type platform ke hisaab se badalta hai: Linux/macOS par
+// char, Windows par wchar_t (ORTCHAR_T). Isliye ek chhota converter.
+#if defined(_WIN32)
+std::wstring ortPath(const std::string& path)
+{
+    // Windows par ORT wide path leta hai; UTF-8 -> wide (filesystem hi theek
+    // conversion karta hai, isliye usse hi karne dete hain)
+    return std::filesystem::path(path).wstring();
+}
+#else
+const std::string& ortPath(const std::string& path) { return path; }
+#endif
+
+} // namespace
+#endif
 
 // ---- Impl: asli runtime ho to ORT ka session, warna khaali ----
 
@@ -84,7 +106,9 @@ void OnnxModel::load(const std::string& path)
         impl_->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "nova");
         Ort::SessionOptions options;
         options.SetIntraOpNumThreads(1);
-        impl_->session = std::make_unique<Ort::Session>(*impl_->env, path.c_str(), options);
+        // ORTCHAR_T: Linux/macOS par char*, Windows par wchar_t*
+        const auto ortModelPath = ortPath(path);
+        impl_->session = std::make_unique<Ort::Session>(*impl_->env, ortModelPath.c_str(), options);
 
         Ort::AllocatorWithDefaultOptions allocator;
         const std::size_t inputCount = impl_->session->GetInputCount();
@@ -107,7 +131,7 @@ void OnnxModel::load(const std::string& path)
 #else
     (void)path;
     throw AiError("OnnxModel::load: ONNX Runtime is build me available nahi hai "
-                  "(NOVA_HAS_ONNXRUNTIME define karke onnxruntime link karo — docs/ai-local.md dekho)");
+                  "(CMake me -DNOVA_ENABLE_ONNXRUNTIME=ON karke configure karo — docs/ai-local.md dekho)");
 #endif
 }
 
@@ -163,24 +187,30 @@ std::map<std::string, Tensor> OnnxModel::run(const std::map<std::string, Tensor>
             shapes.back().size()));
     }
 
-    std::vector<Ort::Value> outputs = impl_->session->Run(
-        Ort::RunOptions{nullptr}, impl_->inputNamePtrs.data(), inputValues.data(), inputValues.size(),
-        impl_->outputNamePtrs.data(), impl_->outputNamePtrs.size());
+    // ORT ka har exception yahan AiError me badal jaata hai (API ek hi tarah ka
+    // error deti rahe — input missing, shape galat, output float32 na ho, etc.)
+    try {
+        std::vector<Ort::Value> outputs = impl_->session->Run(
+            Ort::RunOptions{nullptr}, impl_->inputNamePtrs.data(), inputValues.data(), inputValues.size(),
+            impl_->outputNamePtrs.data(), impl_->outputNamePtrs.size());
 
-    std::map<std::string, Tensor> result;
-    for (std::size_t i = 0; i < outputs.size() && i < impl_->outputNames.size(); ++i) {
-        const auto info = outputs[i].GetTensorTypeAndShapeInfo();
-        const std::vector<int64_t> shape = info.GetShape();
-        std::vector<std::size_t> dims;
-        dims.reserve(shape.size());
-        for (int64_t d : shape) dims.push_back(static_cast<std::size_t>(d));
-        if (dims.empty()) dims.push_back(1);
-        const std::size_t count = info.GetElementCount();
-        const float* data = outputs[i].GetTensorData<float>();
-        std::vector<double> values(data, data + count);
-        result[impl_->outputNames[i]] = Tensor(dims, values);
+        std::map<std::string, Tensor> result;
+        for (std::size_t i = 0; i < outputs.size() && i < impl_->outputNames.size(); ++i) {
+            const auto info = outputs[i].GetTensorTypeAndShapeInfo();
+            const std::vector<int64_t> shape = info.GetShape();
+            std::vector<std::size_t> dims;
+            dims.reserve(shape.size());
+            for (int64_t d : shape) dims.push_back(static_cast<std::size_t>(d));
+            if (dims.empty()) dims.push_back(1);
+            const std::size_t count = info.GetElementCount();
+            const float* data = outputs[i].GetTensorData<float>();
+            std::vector<double> values(data, data + count);
+            result[impl_->outputNames[i]] = Tensor(dims, values);
+        }
+        return result;
+    } catch (const Ort::Exception& error) {
+        throw AiError(std::string("OnnxModel::run: ORT error: ") + error.what());
     }
-    return result;
 #else
     (void)inputs;
     return {};

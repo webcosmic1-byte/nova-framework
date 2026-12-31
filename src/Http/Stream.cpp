@@ -5,6 +5,7 @@
 #include <nova/Http/Stream.hpp>
 
 #include <cstdio>
+#include <utility>
 
 namespace nova {
 namespace Http {
@@ -37,9 +38,11 @@ ChunkWriter::ChunkWriter(std::string* sink) : sink_(sink != nullptr ? sink : &ow
 void ChunkWriter::write(const std::string& chunk)
 {
     if (chunk.empty()) return;              // khali chunk = stream ka end, skip
-    (*sink_) += Stream::chunk(chunk);
+    const std::string framed = Stream::chunk(chunk);
+    (*sink_) += framed;
     ++chunks_;
     bytes_ += chunk.size();
+    if (flush_) flush_(framed);             // live streaming: turant bahar bhej do
 }
 
 void ChunkWriter::writeRaw(const std::string& bytes)
@@ -48,7 +51,10 @@ void ChunkWriter::writeRaw(const std::string& bytes)
     (*sink_) += bytes;
     ++chunks_;
     bytes_ += bytes.size();
+    if (flush_) flush_(bytes);
 }
+
+void ChunkWriter::setFlush(FlushFn fn) { flush_ = std::move(fn); }
 
 std::size_t ChunkWriter::chunkCount() const { return chunks_; }
 

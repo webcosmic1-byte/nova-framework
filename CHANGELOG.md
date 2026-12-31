@@ -4,6 +4,30 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Section F — streaming, SentencePiece, MCP stdio, ONNX Runtime)
+
+- **Http/Client + Http/Server (real POST streaming)**: naya `Client::postStream()` +
+  `requestStream()` (cpp-httplib ke content receiver se; sink `false` = abort, status/
+  headers phir bhi aate hain). `Ai::HttpTransport::sendStream()` isi ka use karta hai,
+  isliye `AiClient::chatStream()` ke SSE deltas ab **turant** aate hain. Server bhi chunked
+  response live bhejta hai (`ChunkWriter::setFlush()`).
+- **Ai/BpeTokenizer (SentencePiece `.model`)**: `fromSentencePieceModel()` /
+  `fromSentencePieceBytes()` — protobuf `ModelProto` parser (piece/score/type +
+  `add_dummy_prefix`), **Viterbi unigram** encoding, byte-fallback pieces, decode
+  (`▁` -> space, control pieces skip), JSON round-trip me scores/types. `docs/ai-tokenizer.md`.
+- **Ai/McpClient (stdio transport)**: Windows par ab asli `CreateProcess` + pipes
+  implementation (PATH search, env merge, poll-based read timeout, clean
+  `TerminateProcess` cleanup); live test `tests/Ai/AiMcpStdioTest.cpp` asli child
+  process ke saath handshake / tools/list / tools/call / error / timeout test karta hai
+  (python3 na mile to skip).
+- **Ai/OnnxModel (ONNX Runtime)**: `-DNOVA_ENABLE_ONNXRUNTIME=ON` option (find_path/
+  find_library, `ONNXRUNTIME_ROOT`, min ORT 1.16 / verified 1.20.1) aur optional
+  `-DNOVA_FETCH_ONNXRUNTIME=ON` (official release archive download). `run()` ab
+  `Ort::Exception` ko `AiError` me badalta hai, Windows par wide model path.
+  Default OFF -> stub mode. `tests/Ai/AiOnnxTest.cpp` dono modes me chalta hai.
+- Naye tests: `AiStreamTest.cpp`, `AiSentencePieceTest.cpp`, `AiMcpStdioTest.cpp`,
+  `AiOnnxTest.cpp`.
+
 ### Added (Section F — AI module, `nova::Ai`)
 
 - **AI client** (`docs/ai-client.md`): `AiClient` + `AiConfig` — OpenAI-compatible

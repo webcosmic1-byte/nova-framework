@@ -767,9 +767,16 @@ NOVA_TEST_MAIN("AiMlTest")
     {
         // Is build me ONNX Runtime nahi hai (NOVA_HAS_ONNXRUNTIME default off).
         // Wrapper phir bhi compile hota hai aur saaf-saaf batata hai.
+#if defined(NOVA_HAS_ONNXRUNTIME)
+        // real ONNX Runtime ke saath build: runtime available hona chahiye
+        NOVA_CHECK_TRUE(OnnxModel::runtimeAvailable());
+        NOVA_CHECK_FALSE(OnnxModel::runtimeVersion().empty());
+        NOVA_CHECK_TRUE(OnnxModel::runtimeVersion().find("not available") == std::string::npos);
+#else
         NOVA_CHECK_FALSE(OnnxModel::runtimeAvailable());
         NOVA_CHECK_FALSE(OnnxModel::runtimeVersion().empty());
         NOVA_CHECK_TRUE(OnnxModel::runtimeVersion().find("not available") != std::string::npos);
+#endif
 
         OnnxModel model;
         NOVA_CHECK_FALSE(model.loaded());

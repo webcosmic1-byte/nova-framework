@@ -1487,6 +1487,37 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
         }
         // streaming response: handler ka chunk writer chalao, chunked framing laga do
         const bool chunked = response.isChunked();
+        const int status = response.status();
+        const bool bodyAllowed =
+            !(status == 204 || status == 304 || (status >= 100 && status < 200));
+        if (chunked && !request.isHead() && bodyAllowed) {
+            // ---- live streaming ----
+            // Pehle sirf headers bhejo, phir har chunk turant wire par. Pehle
+            // poora body ban jata tha aur ek hi baar me jaata tha — isliye SSE
+            // ke deltas client tak late pahunchte the.
+            response.removeHeader("Content-Length");     // RFC 7230 §3.3.2
+            response.setHeader("Transfer-Encoding", "chunked");
+            response.clearBody();
+            response.setHeader("Connection", "close");
+            if (!serverHeader_.empty()) response.setHeader("Server", serverHeader_);
+            response.setDateNow();                       // RFC 7231 §7.1.1.2
+            queueOutput(c, response.toRaw());
+
+            // worker thread se likhna safe hai: queueOutput outMutex ke andar
+            // conn->out me jodta hai aur loop thread use flush karta hai.
+            Http::ChunkWriter writer;
+            writer.setFlush([this, c](const std::string& bytes) { queueOutput(c, bytes); });
+            try {
+                response.chunkCallback()(writer);
+            } catch (const std::exception&) {
+                // beech me exception: jo likha gaya wo bhej do, stream terminate karo
+            } catch (...) {
+            }
+            queueOutput(c, Http::Stream::last());
+            c->closing.store(true);
+            c->inFlight.store(false);
+            return;
+        }
         std::string chunkedBody;
         if (chunked) {
             Http::ChunkWriter writer;
@@ -1500,7 +1531,6 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
         }
         const std::size_t length = chunked ? chunkedBody.size() : response.bodySize();
         if (request.isHead()) response.clearBody();
-        const int status = response.status();
         if (status == 204 || status == 304 || (status >= 100 && status < 200)) {
             // RFC 7230: 1xx/204/304 me body nahi, 204/1xx me Content-Length bhi nahi
             response.clearBody();

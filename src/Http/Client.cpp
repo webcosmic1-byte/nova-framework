@@ -13,8 +13,10 @@
 
 #include <nova/Http/Request.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -588,6 +590,161 @@ ClientResponse Client::download(const std::string& path,
     }
     if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.rawHeaders_);
     return out;
+}
+
+// ============================================================
+//  streaming POST / kisi bhi method ka streaming
+//
+//  download() sirf GET karta tha, isliye SSE wale POST poora body ek hi
+//  tukde me aata tha. Yahan httplib ke generic send() ko hand-made
+//  Request ke saath bulate hain: Request.content_receiver har chunk par
+//  turant chalta hai -> delta jaise aate hain waise hi sink me.
+// ============================================================
+
+ClientResponse Client::requestStream(const std::string& method, const std::string& path,
+                                     const std::string& body,
+                                     const std::map<std::string, std::string>& headers,
+                                     const std::function<bool(const char*, std::size_t)>& sink)
+{
+    ClientResponse out;
+    const std::string url = joinUrl(baseUrl_, path);
+    if (url.empty()) {
+        out.error_ = "empty url";
+        return out;
+    }
+    std::string origin;
+    std::string target;
+    splitUrl(url, origin, target);
+
+#if !defined(NOVA_HAS_TLS)
+    if (origin.rfind("https://", 0) == 0) {
+        out.error_ = "https support off hai (build NOVA_ENABLE_TLS=OFF ke saath hua hai)";
+        return out;
+    }
+#endif
+
+    // keep-alive: sendOnce() jaisa hi — usi origin ka purana connection reuse karo
+    std::unique_ptr<httplib::Client> owned;
+    httplib::Client* cliPtr = nullptr;
+    if (keepAlive_ && keepAliveClient_ && keepAliveOrigin_ == origin) {
+        cliPtr = static_cast<httplib::Client*>(keepAliveClient_.get());
+    } else {
+        owned.reset(new httplib::Client(origin));
+        cliPtr = owned.get();
+    }
+    httplib::Client& cli = *cliPtr;
+    if (!cli.is_valid()) {
+        out.error_ = "invalid url";
+        return out;
+    }
+    if (!proxyHost_.empty()) cli.set_proxy(proxyHost_, proxyPort_);
+    if (keepAlive_) cli.set_keep_alive(true);
+
+    // timeout/TLS/redirect non-streaming path ke barabar
+    cli.set_connection_timeout(connectTimeout_, 0);
+    cli.set_read_timeout(timeout_, 0);
+    cli.set_write_timeout(timeout_, 0);
+    cli.set_follow_location(followRedirects_ && !hasAuthorizationHeader(headers_));
+#if defined(NOVA_HAS_TLS)
+    cli.enable_server_certificate_verification(verifyTls_);
+#endif
+
+    httplib::Headers hheaders;
+    for (const auto& item : headers_) hheaders.emplace(item.first, item.second);
+    // is call ke headers client ke defaults ko override karte hain
+    for (const auto& item : headers) {
+        auto range = hheaders.equal_range(item.first);
+        hheaders.erase(range.first, range.second);
+        hheaders.emplace(item.first, item.second);
+    }
+
+    const std::string upper = [&] {
+        std::string m = method;
+        for (char& c : m) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return m;
+    }();
+
+    // Content-Type: caller ne diya ho to wahi, warna body wale verbs par JSON
+    bool hasContentType = false;
+    for (const auto& item : hheaders) {
+        if (iequalsAscii(item.first, "content-type", 12)) {
+            hasContentType = true;
+            break;
+        }
+    }
+    if (!hasContentType && !body.empty()
+        && (upper == "POST" || upper == "PUT" || upper == "PATCH")) {
+        hheaders.emplace("Content-Type", "application/json");
+    }
+
+    bool hasCookie = false;
+    for (const auto& item : hheaders) {
+        if (iequalsAscii(item.first, "cookie", 6)) {
+            hasCookie = true;
+            break;
+        }
+    }
+    if (cookieJar_ != nullptr && !hasCookie) {
+        const std::string cookie = cookieJar_->header();
+        if (!cookie.empty()) hheaders.emplace("Cookie", cookie);
+    }
+
+    // sink ho to bhi thoda body yaad rakhte hain — non-2xx par error ka text
+    // isi me aata hai (8KB kaafi hai, poora SSE stream buffer nahi karte)
+    const std::size_t kKeepBytes = 8u * 1024u;
+    std::string fallback;
+    httplib::Request req;
+    req.method = upper;
+    req.path = target;
+    req.headers = hheaders;
+    if (!body.empty()) req.body = body;
+    req.content_receiver = [&](const char* data, std::size_t length, std::uint64_t,
+                               std::uint64_t) -> bool {
+        if (!sink) {
+            fallback.append(data, length);
+            return true;
+        }
+        if (fallback.size() < kKeepBytes) {
+            fallback.append(data, std::min(length, kKeepBytes - fallback.size()));
+        }
+        return sink(data, length);      // false = transfer band (httplib Error::Canceled)
+    };
+
+    httplib::Response res;
+    httplib::Error err = httplib::Error::Success;
+    const bool sent = cli.send(req, res, err);
+
+    if (!sent && err != httplib::Error::Canceled) {
+        // Canceled sirf "sink ne rok diya" hai — usme status/headers mil gaye hote hain
+        out.error_ = transportErrorText(err);
+        return out;
+    }
+
+    if (keepAlive_ && owned) {
+        keepAliveClient_ = std::shared_ptr<httplib::Client>(owned.release());
+        keepAliveOrigin_ = origin;
+    }
+
+    out.status_ = res.status;
+    // 2xx stream me body sink kha gaya; non-2xx par error text dikhane ke liye rakhte hain
+    const bool keepBody = !sink || out.status_ < 200 || out.status_ >= 300;
+    out.body_ = keepBody ? fallback : std::string();
+    out.rawHeaders_.clear();
+    for (const auto& item : res.headers) {
+        out.rawHeaders_.emplace_back(item.first, item.second);
+        auto it = out.headers_.find(item.first);
+        if (it == out.headers_.end()) out.headers_[item.first] = item.second;
+        else it->second += ", " + item.second;
+    }
+    if (cookieJar_ != nullptr) cookieJar_->storeFromResponse(out.rawHeaders_);
+    return out;
+}
+
+ClientResponse Client::postStream(const std::string& path, const std::string& body,
+                                  const std::map<std::string, std::string>& headers,
+                                  const std::function<bool(const char*, std::size_t)>& sink)
+{
+    return requestStream("POST", path, body, headers, sink);
 }
 
 // ============================================================

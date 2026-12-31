@@ -22,8 +22,12 @@ namespace Ai {
 //    - load() / run() -> saaf-saaf AiError: "ONNX Runtime is build me nahi hai"
 //    - koi ORT header public header me nahi aata (pimpl ke peeche chhupe hain)
 //
-//  Enable karne ka tarika docs/ai-local.md me likha hai:
-//    NOVA_HAS_ONNXRUNTIME define karo aur onnxruntime link karo.
+//  Enable karne ka tarika (CMake option — turnkey):
+//      cmake -S . -B build -DNOVA_ENABLE_ONNXRUNTIME=ON \
+//            -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-1.20.1
+//  CMake khud onnxruntime_cxx_api.h + libonnxruntime dhoondhta hai, aur
+//  NOVA_HAS_ONNXRUNTIME define karke PRIVATE link karta hai.
+//  Detail: docs/ai-local.md (minimum ORT 1.16).
 //
 //  Usage (runtime ke saath):
 //      nova::Ai::OnnxModel model;

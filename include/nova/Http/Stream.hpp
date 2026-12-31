@@ -19,6 +19,7 @@
 // ============================================================
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -45,11 +46,18 @@ public:
     bool empty() const;
     const std::string& buffer() const;
 
+    // live streaming: har write ke turant baad ye callback milega (socket par
+    // bhejne ke liye). Server isi se chunk ko turant wire par daal deta hai,
+    // warna poora body handler khatam hone tak ruka rehta tha.
+    using FlushFn = std::function<void(const std::string&)>;
+    void setFlush(FlushFn fn);
+
 private:
     std::string own_;
     std::string* sink_ = nullptr;
     std::size_t chunks_ = 0;
     std::size_t bytes_ = 0;
+    FlushFn flush_;
 };
 
 // ============================================================

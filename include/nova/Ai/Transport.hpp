@@ -77,6 +77,10 @@ public:
 
     TransportResponse send(const TransportRequest& request) override;
 
+    // POST par asli streaming: jawab ke tukde aate-aate sink me jate hain
+    // (SSE deltas turant). Baaki methods ke liye purana fallback chalta hai.
+    TransportResponse sendStream(const TransportRequest& request, const ChunkSink& sink) override;
+
     bool verifyTls() const { return verifyTls_; }
     void setVerifyTls(bool on) { verifyTls_ = on; }
 

@@ -2,8 +2,8 @@
 //  src/Ai/Mcp.cpp — MCP client (JSON-RPC 2.0) + transports
 //
 //  MemoryTransport tests ke liye, StdioTransport asli child process ke
-//  liye (POSIX; Windows par abhi support nahi), aur McpHttpTransport
-//  HTTP POST wale MCP servers ke liye.
+//  liye (POSIX: posix_spawnp, Windows: CreateProcessA), aur
+//  McpHttpTransport HTTP POST wale MCP servers ke liye.
 // ============================================================
 
 #include <nova/Ai/Mcp.hpp>
@@ -26,6 +26,15 @@
 #include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
+#else
+// min/max macros windows.h se aate hain — wo std::min/max tod dete hain
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 namespace nova {
@@ -258,19 +267,283 @@ StdioTransport::~StdioTransport()
 
 #if defined(_WIN32)
 
-void StdioTransport::start()
+namespace {
+
+// GetLastError ka code readable text me
+std::string windowsErrorText(unsigned long code)
 {
-    throw AiError("StdioTransport: Windows par abhi support nahi hai — "
-                  "MemoryTransport ya McpHttpTransport use karo");
+    char* message = nullptr;
+    const unsigned long n = FormatMessageA(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+        nullptr, code, 0, reinterpret_cast<LPSTR>(&message), 0, nullptr);
+    std::string text = (n != 0 && message != nullptr) ? std::string(message, n)
+                                                      : ("error " + std::to_string(code));
+    if (message != nullptr) LocalFree(message);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
+        text.pop_back();
+    }
+    return text;
 }
 
-void StdioTransport::stop() {}
-bool StdioTransport::writeLine(const std::string&) { return false; }
-bool StdioTransport::readLine(std::string&, int) { return false; }
-
-std::string StdioTransport::send(const std::string&)
+// ek argv item ko Windows command line ke liye quote karo
+// (MSVC ke quoting rules: backslash aur quote ka jodha hisaab)
+std::string quoteWindowsArg(const std::string& arg)
 {
-    throw AiError("StdioTransport: Windows par abhi support nahi hai");
+    if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
+    std::string out = "\"";
+    std::size_t backslashes = 0;
+    for (const char c : arg) {
+        if (c == '\\') {
+            ++backslashes;
+            continue;
+        }
+        if (c == '"') {
+            out.append(backslashes * 2 + 1, '\\');
+            out.push_back('"');
+            backslashes = 0;
+            continue;
+        }
+        out.append(backslashes, '\\');
+        backslashes = 0;
+        out.push_back(c);
+    }
+    out.append(backslashes * 2, '\\');
+    out.push_back('"');
+    return out;
+}
+
+// argv -> ek command line string (CreateProcessA isi ko leta hai)
+std::string buildWindowsCommandLine(const std::vector<std::string>& argv)
+{
+    std::string line;
+    for (const std::string& item : argv) {
+        if (!line.empty()) line.push_back(' ');
+        line += quoteWindowsArg(item);
+    }
+    return line;
+}
+
+// current environment + config_.env ka override, "A=B\0C=D\0\0" roop me
+std::string buildWindowsEnvBlock(const Json& extra)
+{
+    std::string block;
+    LPCH current = GetEnvironmentStringsA();
+    if (current != nullptr) {
+        for (LPCH p = current; *p != '\0'; p += std::strlen(p) + 1) {
+            const std::string entry(p);
+            const std::size_t eq = entry.find('=');
+            const std::string key = eq == std::string::npos ? entry : entry.substr(0, eq);
+            if (extra.isObject() && extra.contains(key)) continue;   // override neeche
+            block += entry;
+            block.push_back('\0');
+        }
+        FreeEnvironmentStringsA(current);
+    }
+    if (extra.isObject()) {
+        for (const auto& item : extra.items()) {
+            if (!item.second.isString()) continue;
+            block += item.first + "=" + item.second.asString();
+            block.push_back('\0');
+        }
+    }
+    block.push_back('\0');                                          // block ka ant
+    return block;
+}
+
+} // namespace
+
+void StdioTransport::start()
+{
+    if (child_ != -1) return;                      // pehle se chal raha hai
+    if (config_.command.empty()) {
+        throw AiError("StdioTransport: command khali hai");
+    }
+
+    const std::string commandLine = buildWindowsCommandLine(config_.command);
+
+    SECURITY_ATTRIBUTES security;
+    ZeroMemory(&security, sizeof security);
+    security.nLength = sizeof security;
+    security.lpSecurityDescriptor = nullptr;
+    security.bInheritHandle = TRUE;                // child ko pipe ends chahiye
+
+    HANDLE childStdinRead = nullptr;               // child ka stdin (read end)
+    HANDLE childStdinWrite = nullptr;              // hum yahan likhte hain
+    HANDLE childStdoutRead = nullptr;              // hum yahan se padhte hain
+    HANDLE childStdoutWrite = nullptr;             // child ka stdout (write end)
+
+    if (CreatePipe(&childStdinRead, &childStdinWrite, &security, 0) == FALSE) {
+        throw AiError("StdioTransport: stdin pipe nahi bana: " +
+                      windowsErrorText(static_cast<unsigned long>(GetLastError())));
+    }
+    // parent ke paas wale ends inherit nahi hone chahiye
+    SetHandleInformation(childStdinWrite, HANDLE_FLAG_INHERIT, 0);
+
+    if (CreatePipe(&childStdoutRead, &childStdoutWrite, &security, 0) == FALSE) {
+        const unsigned long code = static_cast<unsigned long>(GetLastError());
+        CloseHandle(childStdinRead);
+        CloseHandle(childStdinWrite);
+        throw AiError("StdioTransport: stdout pipe nahi bana: " + windowsErrorText(code));
+    }
+    SetHandleInformation(childStdoutRead, HANDLE_FLAG_INHERIT, 0);
+
+    // child ki stderr parent ki stderr par (na ho to NUL par)
+    HANDLE childStderr = GetStdHandle(STD_ERROR_HANDLE);
+    HANDLE nulHandle = nullptr;
+    if (childStderr == nullptr || childStderr == INVALID_HANDLE_VALUE) {
+        nulHandle = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        childStderr = nulHandle;
+    }
+
+    STARTUPINFOA startup;
+    ZeroMemory(&startup, sizeof startup);
+    startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = childStdinRead;
+    startup.hStdOutput = childStdoutWrite;
+    startup.hStdError = childStderr;
+
+    const std::string envBlock = buildWindowsEnvBlock(config_.env);
+    std::vector<char> cmdBuffer(commandLine.begin(), commandLine.end());
+    cmdBuffer.push_back('\0');
+    std::vector<char> envBuffer(envBlock.begin(), envBlock.end());
+
+    PROCESS_INFORMATION process;
+    ZeroMemory(&process, sizeof process);
+
+    // lpApplicationName null = PATH par dhoondo (posix_spawnp jaisa hi)
+    const BOOL ok = CreateProcessA(nullptr, cmdBuffer.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW, envBuffer.data(), nullptr, &startup, &process);
+    const unsigned long code = ok != FALSE ? 0ul : static_cast<unsigned long>(GetLastError());
+
+    // child ke ends parent ke paas nahi rehte
+    CloseHandle(childStdinRead);
+    CloseHandle(childStdoutWrite);
+    if (nulHandle != nullptr) CloseHandle(nulHandle);
+
+    if (ok == FALSE) {
+        CloseHandle(childStdinWrite);
+        CloseHandle(childStdoutRead);
+        throw AiError(std::string("StdioTransport: '") + config_.command[0] +
+                      "' spawn nahi hua: " + windowsErrorText(code));
+    }
+
+    CloseHandle(process.hThread);                  // thread handle ki zaroorat nahi
+    process_ = process.hProcess;
+    stdinWrite_ = childStdinWrite;
+    stdoutRead_ = childStdoutRead;
+    child_ = static_cast<long long>(process.dwProcessId);
+    readBuffer_.clear();
+}
+
+void StdioTransport::stop()
+{
+    // pehle child ka stdin band: usko EOF milta hai aur wo khud nikal sakta hai
+    if (stdinWrite_ != nullptr) {
+        CloseHandle(static_cast<HANDLE>(stdinWrite_));
+        stdinWrite_ = nullptr;
+    }
+    if (stdoutRead_ != nullptr) {
+        CloseHandle(static_cast<HANDLE>(stdoutRead_));
+        stdoutRead_ = nullptr;
+    }
+    if (child_ != -1) {
+        HANDLE process = static_cast<HANDLE>(process_);
+        if (process != nullptr) {
+            // 500ms ka mauka, phir zabardasti band
+            if (WaitForSingleObject(process, 500) == WAIT_TIMEOUT) {
+                TerminateProcess(process, 1);
+                WaitForSingleObject(process, 2000);
+            }
+            CloseHandle(process);
+            process_ = nullptr;
+        }
+        child_ = -1;
+    }
+    readBuffer_.clear();
+}
+
+bool StdioTransport::writeLine(const std::string& line)
+{
+    HANDLE handle = static_cast<HANDLE>(stdinWrite_);
+    if (handle == nullptr) return false;
+    std::string payload = line;
+    if (payload.empty() || payload.back() != '\n') payload.push_back('\n');
+
+    std::size_t written = 0;
+    while (written < payload.size()) {
+        DWORD n = 0;
+        const DWORD want = static_cast<DWORD>(payload.size() - written);
+        if (WriteFile(handle, payload.data() + written, want, &n, nullptr) == FALSE) return false;
+        if (n == 0) return false;
+        written += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+bool StdioTransport::readLine(std::string& line, int timeoutSeconds)
+{
+    HANDLE handle = static_cast<HANDLE>(stdoutRead_);
+    if (handle == nullptr) return false;
+
+    const ULONGLONG waitMs = timeoutSeconds <= 0 ? 30000ull
+                                                 : static_cast<ULONGLONG>(timeoutSeconds) * 1000ull;
+    const ULONGLONG deadline = GetTickCount64() + waitMs;
+
+    for (;;) {
+        const std::size_t newline = readBuffer_.find('\n');
+        if (newline != std::string::npos) {
+            line = readBuffer_.substr(0, newline);
+            readBuffer_.erase(0, newline + 1);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            return true;
+        }
+
+        // anonymous pipe par poll nahi hota — PeekNamedPipe se dekho
+        DWORD available = 0;
+        if (PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr) == FALSE) {
+            // pipe toot gaya: ho sakta hai child ne aakhri line likh ke band kiya ho
+            char tail[4096];
+            DWORD got = 0;
+            if (ReadFile(handle, tail, sizeof tail, &got, nullptr) != FALSE && got > 0) {
+                readBuffer_.append(tail, static_cast<std::size_t>(got));
+                continue;
+            }
+            return false;                          // EOF / child band
+        }
+
+        if (available == 0) {
+            if (GetTickCount64() >= deadline) return false;   // timeout
+            Sleep(5);
+            continue;
+        }
+
+        char buffer[4096];
+        const DWORD want = available > sizeof buffer ? static_cast<DWORD>(sizeof buffer) : available;
+        DWORD got = 0;
+        if (ReadFile(handle, buffer, want, &got, nullptr) == FALSE || got == 0) return false;
+        readBuffer_.append(buffer, static_cast<std::size_t>(got));
+    }
+}
+
+std::string StdioTransport::send(const std::string& message)
+{
+    if (!started()) start();
+
+    const Json parsed = McpTransport::parseMessage(message);
+    const bool isNotification = !parsed.contains("id") || parsed["id"].isNull();
+
+    if (!writeLine(message)) {
+        throw AiError("StdioTransport: child ke stdin par likh nahi paye");
+    }
+    if (isNotification) return "";                 // jawab nahi aayega
+
+    std::string line;
+    if (!readLine(line, config_.timeoutSeconds)) {
+        throw AiError("StdioTransport: jawab ka timeout / child band ho gaya");
+    }
+    return line;
 }
 
 #else

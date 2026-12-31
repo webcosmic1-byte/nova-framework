@@ -562,10 +562,185 @@ else ()
     message(STATUS "Nova: NOVA_ENABLE_TLS=OFF -> HTTPS (TLS) OFF")
 endif ()
 
+# ---- Third-party: ONNX Runtime (optional inference wrapper) ----
+# nova::Ai::OnnxModel ek OPTIONAL wrapper hai (src/Ai/OnnxRuntime.cpp).
+# Default OFF: koi dependency nahi, class stub mode me compile hoti hai aur
+# runtimeAvailable() false deta hai.
+#
+# ON karne par:
+#   - onnxruntime_cxx_api.h dhoondha jaata hai (find_path)
+#   - libonnxruntime dhoondhi jaati hai (find_library)
+#   - NOVA_HAS_ONNXRUNTIME define hota hai + library PRIVATE link hoti hai
+#   - kuch nahi mila to FATAL_ERROR (saaf message: kya install karna hai)
+#
+# ORT ke headers public headers me NAHI aate — OnnxRuntime.hpp me pimpl hai,
+# saara ORT code sirf src/Ai/OnnxRuntime.cpp me hai (nlohmann/OpenSSL ki tarah).
+#
+# Dhoondhne ke hints (jo bhi pehle set ho):
+#   -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-1.20.1
+#   -DONNXRUNTIME_INCLUDE_DIR=...  -DONNXRUNTIME_LIBRARY=...
+# ya environment: ONNXRUNTIME_ROOT
+#
+# Ya -DNOVA_FETCH_ONNXRUNTIME=ON rakho -> official GitHub release archive
+# configure ke waqt download ho jaata hai (network chahiye).
+option(NOVA_ENABLE_ONNXRUNTIME "ONNX Runtime inference wrapper (needs onnxruntime installed)" OFF)
+option(NOVA_FETCH_ONNXRUNTIME "Download the official ONNX Runtime release archive (needs network; only with NOVA_ENABLE_ONNXRUNTIME)" OFF)
+set(NOVA_ONNXRUNTIME_VERSION "1.20.1" CACHE STRING "ONNX Runtime version to fetch (NOVA_FETCH_ONNXRUNTIME=ON)")
+# Sabse purana ORT jiske saath ye wrapper compile-test hua hai (API version 16 = ORT 1.16).
+# Isse purane ORT me GetInputNameAllocated/AllocatedStringPtr ka behaviour alag tha.
+set(NOVA_ONNXRUNTIME_MIN_API 16)
+
+set(NOVA_ORT_ACTIVE OFF)
+
+if (NOVA_ENABLE_ONNXRUNTIME)
+    # ---- (optional) official release archive fetch ----
+    if (NOVA_FETCH_ONNXRUNTIME)
+        # OS/arch ke hisaab se asset ka naam (onnxruntime release naming)
+        if (WIN32)
+            set(_nova_ort_asset "onnxruntime-win-x64-${NOVA_ONNXRUNTIME_VERSION}.zip")
+        elseif (APPLE)
+            if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+                set(_nova_ort_asset "onnxruntime-osx-arm64-${NOVA_ONNXRUNTIME_VERSION}.tgz")
+            else ()
+                set(_nova_ort_asset "onnxruntime-osx-x86_64-${NOVA_ONNXRUNTIME_VERSION}.tgz")
+            endif ()
+        else ()
+            if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+                set(_nova_ort_asset "onnxruntime-linux-aarch64-${NOVA_ONNXRUNTIME_VERSION}.tgz")
+            else ()
+                set(_nova_ort_asset "onnxruntime-linux-x64-${NOVA_ONNXRUNTIME_VERSION}.tgz")
+            endif ()
+        endif ()
+
+        set(_nova_ort_url
+                "https://github.com/microsoft/onnxruntime/releases/download/v${NOVA_ONNXRUNTIME_VERSION}/${_nova_ort_asset}")
+        message(STATUS "Nova: ONNX Runtime fetch -> ${_nova_ort_url}")
+
+        # SOURCE_SUBDIR nonexistent: archive me CMakeLists nahi hai, add_subdirectory na ho
+        FetchContent_Declare(
+                nova_onnxruntime
+                URL "${_nova_ort_url}"
+                DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+                SOURCE_SUBDIR "cmake/nova-unused-subdir"
+        )
+        FetchContent_MakeAvailable(nova_onnxruntime)
+
+        # archive ke andar ek top-level folder hota hai: <naam>/include, <naam>/lib
+        if (NOT ONNXRUNTIME_INCLUDE_DIR)
+            set(ONNXRUNTIME_INCLUDE_DIR "${nova_onnxruntime_SOURCE_DIR}/include")
+        endif ()
+        if (NOT ONNXRUNTIME_LIBRARY)
+            find_library(NOVA_ORT_FETCHED_LIBRARY NAMES onnxruntime
+                    PATHS "${nova_onnxruntime_SOURCE_DIR}/lib" NO_DEFAULT_PATH)
+            if (NOVA_ORT_FETCHED_LIBRARY)
+                set(ONNXRUNTIME_LIBRARY "${NOVA_ORT_FETCHED_LIBRARY}")
+            endif ()
+        endif ()
+    endif ()
+
+    # ---- hints: ONNXRUNTIME_ROOT (cache ya env), phir standard paths ----
+    # NOTE: ONNXRUNTIME_INCLUDE_DIR / ONNXRUNTIME_LIBRARY ko pehle se cache me
+    # khaali set NAHI karte — warna find_path/find_library search hi nahi karte.
+    # User -DONNXRUNTIME_INCLUDE_DIR=... / -DONNXRUNTIME_LIBRARY=... de to wo
+    # cache entry already bhara hui hai aur find_* use hi use karta hai.
+    if (NOT DEFINED ONNXRUNTIME_ROOT OR "${ONNXRUNTIME_ROOT}" STREQUAL "")
+        set(ONNXRUNTIME_ROOT "$ENV{ONNXRUNTIME_ROOT}" CACHE PATH
+                "ONNX Runtime ka extracted root (include/ aur lib/ iske andar)")
+    endif ()
+
+    set(_nova_ort_hints "")
+    if (ONNXRUNTIME_ROOT)
+        list(APPEND _nova_ort_hints
+                "${ONNXRUNTIME_ROOT}"
+                "${ONNXRUNTIME_ROOT}/include"
+                "${ONNXRUNTIME_ROOT}/include/onnxruntime"
+                "${ONNXRUNTIME_ROOT}/include/onnxruntime/core/session")
+    endif ()
+    if (DEFINED ENV{ONNXRUNTIME_ROOT} AND NOT "$ENV{ONNXRUNTIME_ROOT}" STREQUAL "")
+        list(APPEND _nova_ort_hints
+                "$ENV{ONNXRUNTIME_ROOT}"
+                "$ENV{ONNXRUNTIME_ROOT}/include"
+                "$ENV{ONNXRUNTIME_ROOT}/include/onnxruntime"
+                "$ENV{ONNXRUNTIME_ROOT}/include/onnxruntime/core/session")
+    endif ()
+    list(APPEND _nova_ort_hints
+            /usr/local/include /usr/include /opt/onnxruntime/include
+            /usr/local/include/onnxruntime /usr/include/onnxruntime)
+
+    find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
+            HINTS ${_nova_ort_hints}
+            PATH_SUFFIXES include include/onnxruntime include/onnxruntime/core/session)
+
+    set(_nova_ort_lib_hints "")
+    if (ONNXRUNTIME_ROOT)
+        list(APPEND _nova_ort_lib_hints "${ONNXRUNTIME_ROOT}/lib" "${ONNXRUNTIME_ROOT}/lib64" "${ONNXRUNTIME_ROOT}")
+    endif ()
+    if (DEFINED ENV{ONNXRUNTIME_ROOT} AND NOT "$ENV{ONNXRUNTIME_ROOT}" STREQUAL "")
+        list(APPEND _nova_ort_lib_hints
+                "$ENV{ONNXRUNTIME_ROOT}/lib" "$ENV{ONNXRUNTIME_ROOT}/lib64" "$ENV{ONNXRUNTIME_ROOT}")
+    endif ()
+    list(APPEND _nova_ort_lib_hints /usr/local/lib /usr/lib /opt/onnxruntime/lib)
+
+    find_library(ONNXRUNTIME_LIBRARY NAMES onnxruntime onnxruntime_static
+            HINTS ${_nova_ort_lib_hints})
+
+    if (ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIBRARY AND EXISTS "${ONNXRUNTIME_INCLUDE_DIR}/onnxruntime_cxx_api.h")
+        # header se API version nikalo (ORT_API_VERSION) — minimum check ke liye
+        file(STRINGS "${ONNXRUNTIME_INCLUDE_DIR}/onnxruntime_c_api.h" _nova_ort_api_line
+                REGEX "^#define ORT_API_VERSION [0-9]+" LIMIT_COUNT 1)
+        set(_nova_ort_api_version 0)
+        if (_nova_ort_api_line MATCHES "ORT_API_VERSION ([0-9]+)")
+            set(_nova_ort_api_version "${CMAKE_MATCH_1}")
+        endif ()
+        if (_nova_ort_api_version LESS NOVA_ONNXRUNTIME_MIN_API)
+            message(FATAL_ERROR
+                    "Nova: mila hua ONNX Runtime purana hai (ORT_API_VERSION=${_nova_ort_api_version}, "
+                    "chahiye >= ${NOVA_ONNXRUNTIME_MIN_API} yani ORT >= 1.16). "
+                    "Naya release yahan se lo: https://github.com/microsoft/onnxruntime/releases "
+                    "aur -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-1.20.1 do.")
+        endif ()
+
+        set(NOVA_ORT_ACTIVE ON)
+        set(NOVA_ORT_INCLUDE_DIR "${ONNXRUNTIME_INCLUDE_DIR}")
+        set(NOVA_ORT_LIBRARY "${ONNXRUNTIME_LIBRARY}")
+        message(STATUS "Nova: ONNX Runtime mila -> OnnxModel asli runtime ke saath "
+                "(include: ${NOVA_ORT_INCLUDE_DIR}, lib: ${NOVA_ORT_LIBRARY}, ORT_API_VERSION=${_nova_ort_api_version})")
+    else ()
+        message(FATAL_ERROR
+                "Nova: NOVA_ENABLE_ONNXRUNTIME=ON hai lekin ONNX Runtime nahi mila.\n"
+                "  header onnxruntime_cxx_api.h: ${ONNXRUNTIME_INCLUDE_DIR} (${ONNXRUNTIME_INCLUDE_DIR}/onnxruntime_cxx_api.h hona chahiye)\n"
+                "  library onnxruntime:         ${ONNXRUNTIME_LIBRARY}\n"
+                "Kya karo:\n"
+                "  1) official release download karo: https://github.com/microsoft/onnxruntime/releases "
+                "(e.g. onnxruntime-linux-x64-1.20.1.tgz, ORT >= 1.16 chahiye)\n"
+                "  2) extract karke point karo:  cmake ... -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-1.20.1\n"
+                "     (ya alag-alag: -DONNXRUNTIME_INCLUDE_DIR=.../include -DONNXRUNTIME_LIBRARY=.../lib/libonnxruntime.so)\n"
+                "  3) ya configure ke waqt khud download karwa lo: -DNOVA_FETCH_ONNXRUNTIME=ON\n"
+                "  Warna wrapper OFF chhod do (default): -DNOVA_ENABLE_ONNXRUNTIME=OFF")
+    endif ()
+else ()
+    message(STATUS "Nova: NOVA_ENABLE_ONNXRUNTIME=OFF -> OnnxModel stub mode me (koi ONNX Runtime dependency nahi)")
+endif ()
+
 target_include_directories(nova PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
+
+# ONNX Runtime ka include dir + library: dono PRIVATE (headers sirf
+# src/Ai/OnnxRuntime.cpp me use hote hain). PUBLIC compile definition isliye ki
+# nova ko use karne wale bhi runtimeAvailable() ka sach jaan sakein.
+if (NOVA_ORT_ACTIVE)
+    target_include_directories(nova PRIVATE $<BUILD_INTERFACE:${NOVA_ORT_INCLUDE_DIR}>)
+    target_compile_definitions(nova PUBLIC NOVA_HAS_ONNXRUNTIME=1)
+    target_link_libraries(nova PRIVATE $<BUILD_INTERFACE:${NOVA_ORT_LIBRARY}>)
+    # runtime par .so dhoondhne ke liye (build tree + install ke baad)
+    if (UNIX AND NOT APPLE)
+        get_filename_component(_nova_ort_lib_dir "${NOVA_ORT_LIBRARY}" DIRECTORY)
+        set_target_properties(nova PROPERTIES
+                INSTALL_RPATH "${_nova_ort_lib_dir};$ORIGIN")
+    endif ()
+endif ()
 
 target_compile_options(nova PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>

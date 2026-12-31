@@ -324,7 +324,7 @@ hai (agent use `{"error": ...}` bana deta hai).
 | Transport | Kab | Note |
 |---|---|---|
 | `MemoryTransport` | tests / offline | `push()` se canned jawab, `sent()` me bheje gaye messages |
-| `StdioTransport` | asli MCP server (child process) | POSIX par `posix_spawnp` + pipes; ek line = ek message; Windows par abhi support nahi (start() `AiError`) |
+| `StdioTransport` | asli MCP server (child process) | POSIX: `posix_spawnp` + pipes; Windows: `CreateProcessA` + `CreatePipe`; ek line = ek message |
 | `McpHttpTransport` | HTTP POST wala server | har message ek `POST`, `Authorization: Bearer` optional; 202/204 = koi jawab nahi |
 
 ```cpp
@@ -338,6 +338,57 @@ mcp.connect();
 `StdioTransport::Config`: `command` (argv), `env` (extra env vars),
 `timeoutSeconds`. `McpHttpTransport::Config`: `url`, `bearerToken`,
 `timeoutSeconds`, `verifyTls`.
+
+### StdioTransport — child process par JSON-RPC
+
+`StdioTransport` ek child process spawn karta hai aur uske stdin/stdout par
+line-framed JSON-RPC bhejta hai (MCP ka stdio framing: ek line = ek message).
+
+```cpp
+#include <nova/Ai/Mcp.hpp>
+
+nova::Ai::StdioTransport::Config config;
+config.command = {"npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"};
+config.env = nova::Ai::Json{{"LOG_LEVEL", "debug"}};   // optional
+config.timeoutSeconds = 30;                            // jawab ka intezaar
+
+auto transport = std::make_shared<nova::Ai::StdioTransport>(config);
+nova::Ai::McpClient mcp(transport);
+mcp.connect();                                          // start() + initialize
+for (const auto& tool : mcp.listTools()) { /* ... */ }
+```
+
+- `command` khali ho to `start()` `AiError` throw karta hai.
+- Command PATH par nahi mila to bhi saaf `AiError` aata hai (crash nahi).
+- `timeoutSeconds` se jawab ka intezaar tay hota hai; time par jawab na
+aaye ya child band ho jaye to `send()` `AiError` throw karta hai.
+- Notifications (`id` ke bina, jaise `notifications/initialized`) par jawab
+ka intezaar nahi hota — `send()` khali string lautata hai.
+- `send()` khud `start()` kar deta hai, isliye pehle se `mcp.connect()`
+call karna zaroori nahi.
+
+**Platform ke hisaab se:**
+
+| | POSIX | Windows |
+|---|---|---|
+| Spawn | `posix_spawnp` (PATH par dhoondta hai) | `CreateProcessA` (PATH par dhoondta hai) |
+| Pipes | `pipe()` + `dup2` (file actions) | `CreatePipe` + `SetHandleInformation(HANDLE_FLAG_INHERIT)` |
+| Jawab ka wait | `poll()` + `read()` | `PeekNamedPipe` + `ReadFile` (5ms polling) |
+| Env | `environ` + `Config::env` ka override | `GetEnvironmentStringsA` + `Config::env` ka override |
+| Child band | `SIGTERM`, phir `SIGKILL` | `TerminateProcess`, phir `WaitForSingleObject` |
+
+Windows par `Config::env` ke keys case-sensitive match hote hain (jaisa
+bheje gaye hain). Child ki stderr parent ki stderr par jaati hai (na ho to
+`NUL` par) — stdout kabhi mix nahi hota, warna JSON-RPC lines tootti hain.
+
+**Cleanup:** `stop()` pehle child ka stdin band karta hai (child ko EOF
+milta hai aur wo khud nikal sakta hai), phir thoda wait karke process
+zabardasti band karta hai aur handles `CloseHandle` / `close()` ho jaate
+hain. `~StdioTransport()` khud `stop()` call karta hai, isliye scope se
+bahar nikalte hi child mar jata hai — alag se kuch karna nahi padta.
+
+`started()` batata hai ki child chal raha hai kya, aur `pid()` uski pid
+(Windows par process id) deta hai.
 
 ### JSON-RPC 2.0 helpers
 
@@ -376,6 +427,22 @@ transport->pushJson(nova::Ai::JsonRpc::result("1", initResult));
 `Planner` ke liye ek lambda (`ThinkFn`) ya `MemoryTransport` jaisa canned
 jawab kaafi hai. Example test: `tests/Ai/AiAgentTest.cpp`.
 
+### Live stdio test
+
+`tests/Ai/AiMcpStdioTest.cpp` asli child process ke saath chalta hai: ek
+chhota python MCP echo server spawn hota hai (`python3` PATH par hona
+chahiye) aur uske upar real `McpClient` + `StdioTransport`:
+
+- `initialize` handshake (server ka `serverInfo`, `protocolVersion`)
+- `tools/list`, `tools/call` ka normal jawab
+- unknown tool -> JSON-RPC error -> `McpError` (aur uske baad stream phir
+bhi saaf)
+- `timeoutSeconds` se timeout, aur child band ho jaye to EOF wala `AiError`
+- aisa command jo hai hi nahi -> saaf `AiError`, crash nahi
+
+`python3` na mile to test `[skip] python3 nahi mila` print karke pass ho
+jata hai — CI me python ke bina bhi fail nahi hota.
+
 ---
 
 ## 8. Files
@@ -385,6 +452,7 @@ jawab kaafi hai. Example test: `tests/Ai/AiAgentTest.cpp`.
 | `include/nova/Ai/Agent.hpp`, `src/Ai/Agent.cpp` | `ToolRegistry`, `Memory`, `Planner`, `Agent` |
 | `include/nova/Ai/Mcp.hpp`, `src/Ai/Mcp.cpp` | `McpClient`, `JsonRpc`, transports |
 | `tests/Ai/AiAgentTest.cpp` | offline test suite |
+| `tests/Ai/AiMcpStdioTest.cpp` | live stdio test (python echo server) |
 | `examples/ai_agent.cpp` | chalta hua example (registry, memory, planner, MCP, loop) |
 
 Related: `docs/ai-client.md` (client, tool calling, streaming),

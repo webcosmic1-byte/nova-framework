@@ -162,10 +162,14 @@ buffer me reh jaati hai, event tab fire hota hai jab blank line aaye. Support:
 `StreamAssembler` deltas ko jod ke poora `ChatResponse` deta hai — text,
 tool calls (tukdon me aate hain, index se jude rehte hain) aur usage.
 
-> Note: `Transport::sendStream()` ka default poora body ek hi chunk me sink me
-> deta hai (`nova::Http::Client` ka streaming download abhi sirf GET par hai).
-> SSE parsing, delta callbacks aur `[DONE]` handling waise hi kaam karte hain —
-> bas bytes socket se ek saath aate hain.
+> Note: streaming ab asli (incremental) hai. `nova::Http::Client::postStream()`
+> (ya generic `requestStream()`) httplib ke content-receiver se body tukdon me
+> padhta hai, aur `nova::Ai::HttpTransport::sendStream()` POST requests isi par
+> bhejta hai — isliye `chatStream()` ke `onDelta` callbacks bytes aate-aate hi
+> chalte hain, jawab poora aane ka intezaar nahi karna padta. Non-POST methods
+> aur doosre transports ke liye `Transport::sendStream()` ka purana default
+> (poora body ek chunk me) hi chalta hai. Sink `false` return karke transfer
+> beech me rok sakta hai — tab bhi status/headers mil jaate hain.
 
 ---
 

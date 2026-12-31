@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <string>
@@ -18,6 +19,19 @@ namespace Ai {
 //  ids    : vocab ke integer ids (model ko yahi jaate hain)
 //  tokens : wahi cheez string form me (debug / display ke liye)
 // ============================================================
+// ============================================================
+//  PieceType — SentencePiece ke protobuf enum ke barabar
+//  (ModelProto.SentencePiece.type ka field 3)
+// ============================================================
+enum class PieceType : int {
+    Normal = 1,        // aam text piece
+    Unknown = 2,       // <unk>
+    Control = 3,       // <s>, </s> — text me nahi aate
+    UserDefined = 4,   // user ne diye hue (kabhi merge nahi hote)
+    Unused = 5,        // use nahi hota
+    Byte = 6           // byte-fallback piece "<0x41>" jaisa
+};
+
 struct Tokenized {
     std::vector<int> ids;
     std::vector<std::string> tokens;
@@ -46,8 +60,12 @@ struct Tokenized {
 //
 //  Vocab file (SentencePiece ka TEXT .vocab format):
 //      BpeTokenizer::fromVocabFile("spm.vocab");
-//  Binary .model (protobuf) parse nahi hota — wo optional hai, docs me
-//  likha hai. Jo bhi token vocab me hai wo encode/decode ho jaata hai.
+//
+//  Binary SentencePiece .model (protobuf ModelProto) bhi padh sakte hain:
+//      auto tok = nova::Ai::BpeTokenizer::fromSentencePieceModel("spm.model");
+//  Aise model me har piece ka score hota hai, isliye encode me
+//  unigram-style Viterbi segmentation hoti hai (sabse zyada score wala
+//  tootd). Details: docs/ai-tokenizer.md
 // ============================================================
 class BpeTokenizer {
 public:
@@ -88,6 +106,21 @@ public:
     static BpeTokenizer fromVocabFile(const std::string& path);
     static BpeTokenizer fromVocabText(const std::string& text);
 
+    // ---- SentencePiece ka BINARY .model (protobuf ModelProto) ----
+    // File se padho / bytes se padho. Galat ya kata hua input -> AiError.
+    static BpeTokenizer fromSentencePieceModel(const std::string& path);
+    static BpeTokenizer fromSentencePieceBytes(const std::string& bytes);
+
+    // ---- model ke baare me info ----
+    bool hasModel() const { return !scores_.empty(); }      // scores wala model load hua hai?
+    int pieceCount() const { return static_cast<int>(vocab_.size()); }
+    int bosId() const { return bosId_; }                    // CONTROL "<s>" mila to id, warna -1
+    int eosId() const { return eosId_; }                    // CONTROL "</s>" mila to id, warna -1
+    int pieceType(int id) const;                            // PieceType ka int
+    float pieceScore(int id) const;                         // score (model na ho to 0)
+    bool addDummyPrefix() const { return addDummyPrefix_; }
+    void setAddDummyPrefix(bool value) { addDummyPrefix_ = value; }
+
 private:
     std::vector<std::string> vocab_;
     std::unordered_map<std::string, int> index_;
@@ -95,8 +128,22 @@ private:
     std::map<std::pair<std::string, std::string>, int> ranks_;   // pair -> merge rank
     int unkId_ = 0;
 
+    // SentencePiece model se aaya data (khaali scores_ = plain BPE tokenizer)
+    std::vector<float> scores_;                            // per id score
+    std::vector<int> types_;                               // per id PieceType
+    std::array<int, 256> byteIds_ = [] {
+        std::array<int, 256> ids;
+        ids.fill(-1);
+        return ids;
+    }();                                                   // byte value -> piece id
+    bool addDummyPrefix_ = true;
+    int bosId_ = -1;
+    int eosId_ = -1;
+
     void addToken(const std::string& token);               // duplicate ho to skip
     std::vector<std::string> bpeWord(const std::string& word) const;
+    Tokenized encodeUnigram(const std::string& text) const;  // scores wala Viterbi
+    void refreshModelTables();                              // byteIds_/bos/eos dobara banao
 };
 
 // ---- chhote helpers (test aur internal dono use karte hain) ----

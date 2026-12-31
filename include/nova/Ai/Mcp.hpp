@@ -173,8 +173,9 @@ private:
 //  StdioTransport — child process ke stdin/stdout par JSON-RPC
 //
 //  Ek line = ek message (MCP ka stdio framing yahi hai).
-//  POSIX par posix_spawnp + pipe; Windows par abhi support nahi hai
-//  (start() AiError throw karta hai).
+//  POSIX par posix_spawnp + pipe.
+//  Windows par CreateProcessA + CreatePipe (same API, same framing).
+//  Child process stop()/destructor me band hota hai.
 // ============================================================
 class StdioTransport : public McpTransport {
 public:
@@ -189,20 +190,26 @@ public:
 
     void start() override;
     void stop() override;
-    bool started() const override { return child_ > 0; }
+    bool started() const override { return child_ != -1; }
     std::string send(const std::string& message) override;
 
     const Config& config() const { return config_; }
-    long long pid() const { return child_; }
+    long long pid() const { return child_; }   // POSIX pid / Windows process id
 
 private:
     bool writeLine(const std::string& line);
     bool readLine(std::string& line, int timeoutSeconds);
 
     Config config_;
-    long long child_ = -1;
+    long long child_ = -1;                     // -1 = child nahi chal raha
+#if defined(_WIN32)
+    void* process_ = nullptr;                  // HANDLE (CreateProcess se)
+    void* stdinWrite_ = nullptr;               // HANDLE: child ka stdin (hum likhte hain)
+    void* stdoutRead_ = nullptr;               // HANDLE: child ka stdout (hum padhte hain)
+#else
     int inFd_ = -1;      // child ka stdout (hum padhte hain)
     int outFd_ = -1;     // child ka stdin (hum likhte hain)
+#endif
     std::string readBuffer_;   // adhura padha hua line
 };
 

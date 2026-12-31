@@ -140,6 +140,21 @@ public:
     ClientResponse download(const std::string& path,
                             const std::function<bool(const char*, std::size_t)>& sink);
 
+    // ---- streaming POST: jawab ka body aate-aate sink me jaata hai ----
+    // SSE (chatStream) isi ke upar chalta hai. `headers` is call ke extra
+    // headers hain (Content-Type na do to application/json laga jata hai).
+    // sink false bole to transfer wahin band — status/headers phir bhi bhar
+    // jate hain aur error() khali rehta hai (aadha padha jawab error nahi hai).
+    ClientResponse postStream(const std::string& path, const std::string& body,
+                              const std::map<std::string, std::string>& headers,
+                              const std::function<bool(const char*, std::size_t)>& sink);
+
+    // wahi streaming kisi bhi method ke liye (GET/POST/PUT/PATCH/DELETE)
+    ClientResponse requestStream(const std::string& method, const std::string& path,
+                                 const std::string& body,
+                                 const std::map<std::string, std::string>& headers,
+                                 const std::function<bool(const char*, std::size_t)>& sink);
+
 private:
     ClientResponse send(const std::string& method, const std::string& path,
                         const std::string& body, const std::string& contentType);
