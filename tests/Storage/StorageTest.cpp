@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -99,6 +100,7 @@ std::string tempRoot(const std::string& tag)
 } // namespace
 
 NOVA_TEST_MAIN("nova::Storage")
+std::setvbuf(stdout, nullptr, _IONBF, 0);
 
 // Windows CI par ye test segfault karta tha. ctest pipe me stdout buffered hota
 // hai, isliye crash par poora output kho jaata hai (kahan crash hua pata nahi
@@ -155,12 +157,14 @@ std::setvbuf(stdout, nullptr, _IONBF, 0);
     // ---- list ----
     const std::vector<std::string> all = disk.list();
     NOVA_CHECK_EQ(all.size(), static_cast<std::size_t>(4));
-    NOVA_CHECK_STR_EQ(all[0], "bin/data.bin");               // sorted
-    NOVA_CHECK_STR_EQ(all[3], "uploads/2026/photo.txt");
+    if (all.size() == 4) {
+        NOVA_CHECK_STR_EQ(all[0], "bin/data.bin");           // sorted
+        NOVA_CHECK_STR_EQ(all[3], "uploads/2026/photo.txt");
+    }
 
     const std::vector<std::string> uploads = disk.list("uploads/");
     NOVA_CHECK_EQ(uploads.size(), static_cast<std::size_t>(1));
-    NOVA_CHECK_STR_EQ(uploads[0], "uploads/2026/photo.txt");
+    if (uploads.size() == 1) NOVA_CHECK_STR_EQ(uploads[0], "uploads/2026/photo.txt");
     NOVA_CHECK_EQ(disk.count("uploads/"), static_cast<std::size_t>(1));
     NOVA_CHECK_EQ(disk.list("kuch-nahi/").size(), static_cast<std::size_t>(0));
 
@@ -428,7 +432,6 @@ std::setvbuf(stdout, nullptr, _IONBF, 0);
                                  "UNSIGNED-PAYLOAD") != std::string::npos);
 
     const std::string presigned = s3.presignedUrl("test.txt", 86400, vectorTime);
-    // virtual-host style: URL bhi bucket.endpoint par (signature usi host ka hai)
     NOVA_CHECK_TRUE(presigned.rfind("https://examplebucket.s3.amazonaws.com/test.txt?", 0) == 0);
     NOVA_CHECK_TRUE(presigned.find("X-Amz-Signature=" + presig) != std::string::npos);
     NOVA_CHECK_TRUE(presigned.find("X-Amz-Expires=86400") != std::string::npos);
@@ -476,10 +479,12 @@ std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::map<std::string, std::string> store;      // key -> body
     std::string lastAuthorization;
     std::string lastAmzDate;
+    std::mutex stateMutex;
 
     Server server;
     server.setHost("127.0.0.1").setPort(0).setTimeout(10).setThreads(2);
     server.onRequest([&](const Http::Request& req, Http::Response& res) {
+        std::lock_guard<std::mutex> lock(stateMutex);
         lastAuthorization = req.header("Authorization");
         lastAmzDate = req.header("x-amz-date");
         const std::string path = req.path();       // /nova-files/<key>
@@ -543,13 +548,16 @@ std::setvbuf(stdout, nullptr, _IONBF, 0);
 
         // put
         NOVA_CHECK_TRUE(s3.putObject("docs/a.txt", "hello s3", "text/plain"));
-        NOVA_CHECK_TRUE(lastAuthorization.rfind("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/",
-                                                0) == 0);
-        NOVA_CHECK_TRUE(lastAuthorization.find("SignedHeaders=host;x-amz-content-sha256;"
-                                               "x-amz-date") != std::string::npos);
-        NOVA_CHECK_TRUE(lastAuthorization.find("Signature=") != std::string::npos);
-        NOVA_CHECK_EQ(lastAmzDate.size(), static_cast<std::size_t>(16));   // 20260101T000000Z
-        NOVA_CHECK_STR_EQ(store.at("docs/a.txt"), "hello s3");
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            NOVA_CHECK_TRUE(lastAuthorization.rfind(
+                                "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/", 0) == 0);
+            NOVA_CHECK_TRUE(lastAuthorization.find("SignedHeaders=host;x-amz-content-sha256;"
+                                                   "x-amz-date") != std::string::npos);
+            NOVA_CHECK_TRUE(lastAuthorization.find("Signature=") != std::string::npos);
+            NOVA_CHECK_EQ(lastAmzDate.size(), static_cast<std::size_t>(16));   // 20260101T000000Z
+            NOVA_CHECK_STR_EQ(store.at("docs/a.txt"), "hello s3");
+        }
 
         // get
         const std::optional<std::string> got = s3.getObject("docs/a.txt");

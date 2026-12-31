@@ -117,24 +117,38 @@ void feedStream(StreamParse& parse, const std::string& data, Qpack::Decoder& dec
 // band kar dete hain — picoquic apna socket usi port par kholta hai.
 namespace {
 
+#if defined(_WINDOWS)
+class WinsockRuntime {
+public:
+    WinsockRuntime() : initialized_(WSAStartup(MAKEWORD(2, 2), &data_) == 0) {}
+    ~WinsockRuntime()
+    {
+        if (initialized_) { WSACleanup(); }
+    }
+
+    bool initialized() const { return initialized_; }
+
+private:
+    WSADATA data_{};
+    bool initialized_ = false;
+};
+
+WinsockRuntime& winsockRuntime()
+{
+    static WinsockRuntime runtime;
+    return runtime;
+}
+#endif
+
 bool pickEphemeralPort(std::uint16_t& outPort)
 {
-#if defined(_WINDOWS) || defined(_WIN32)
-    // Windows par socket() se pehle WSAStartup zaroori hai — warna
-    // WSANOTINITIALISED aata hai aur listen() hamesha false deta tha
-    // (picoquic khud WSAStartup baad me karta hai, yahan hum pehle jaate hain).
-    WSADATA wsa;
-    const bool wsaOk = (::WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
-    if (!wsaOk) {
-        return false;
-    }
+#if defined(_WINDOWS)
     const SOCKET fd = ::socket(AF_INET, SOCK_DGRAM, 0);
     if (fd == INVALID_SOCKET) {
-        ::WSACleanup();
         return false;
     }
 #else
-    const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    const int fd = static_cast<int>(::socket(AF_INET, SOCK_DGRAM, 0));
     if (fd < 0) {
         return false;
     }
@@ -149,19 +163,14 @@ bool pickEphemeralPort(std::uint16_t& outPort)
     if (::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
         struct sockaddr_in bound;
         std::memset(&bound, 0, sizeof(bound));
-#if defined(_WINDOWS) || defined(_WIN32)
-        int len = sizeof(bound);
-#else
         socklen_t len = sizeof(bound);
-#endif
         if (::getsockname(fd, reinterpret_cast<struct sockaddr*>(&bound), &len) == 0) {
             outPort = ntohs(bound.sin_port);
             ok = outPort != 0;
         }
     }
-#if defined(_WINDOWS) || defined(_WIN32)
+#if defined(_WINDOWS)
     ::closesocket(fd);
-    ::WSACleanup();
 #else
     ::close(fd);
 #endif
@@ -457,6 +466,12 @@ bool QuicServer::listen(const std::string& address, std::uint16_t port,
                         Handler handler)
 {
 #if defined(NOVA_HAS_HTTP3)
+#if defined(_WINDOWS)
+    if (!winsockRuntime().initialized()) {
+        impl_->error = "Winsock initialize nahi hua";
+        return false;
+    }
+#endif
     impl_->shutdown();
     impl_->handler = std::move(handler);
     impl_->address = address;
@@ -585,6 +600,12 @@ bool QuicClient::request(const std::string& host, std::uint16_t port,
                          int timeoutMs)
 {
 #if defined(NOVA_HAS_HTTP3)
+#if defined(_WINDOWS)
+    if (!winsockRuntime().initialized()) {
+        impl_->error = "Winsock initialize nahi hua";
+        return false;
+    }
+#endif
     impl_->didConnect = false;
     impl_->done = false;
     impl_->error.clear();
