@@ -4,6 +4,36 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section F — AI module, `nova::Ai`)
+
+- **AI client** (`docs/ai-client.md`): `AiClient` + `AiConfig` — OpenAI-compatible
+  chat/completions/models, providers (OpenAI, Anthropic Messages API, Gemini
+  generateContent), SSE parser + stream assembler, tool/function calling loop,
+  retry + backoff, timeout, client-side rate limiter, token usage accounting,
+  `PromptTemplate` (`{{var}}`, filters, `#if`/`#each`), `ChatPromptBuilder` (few-shot),
+  `Conversation` (trim by messages/tokens, JSON save/load), pluggable `Transport`
+  + `HttpTransport`.
+- **Media/data API clients** (`docs/ai-media.md`): `EmbeddingsClient` (single + batch,
+  cosine), `SpeechClient` (STT multipart upload + TTS raw audio), `ImageGenClient`
+  (URL / base64 decode), `ModerationClient` (categories + scores), sab `AiConfig`
+  lete hain aur shared retry/backoff use karte hain.
+- **Local AI/ML** (`docs/ai-local.md`): `Tensor` (shape/stride, broadcasting, slice,
+  transpose, reduce), `Matrix` (matmul, softmax, argmax, inverse, solve),
+  `BpeTokenizer` (train/encode/decode, SentencePiece-style `.vocab`, save/load),
+  `VectorStore` (cosine/dot/L2, top-k, save/load), `TextChunker` + `EmbeddingStore`
+  + `Rag` (context budget), `Dataset` (CSV/JSONL, batches, shuffle, split),
+  `NeuralNet` (Dense, activations, MSE/cross-entropy, SGD), `OnnxModel` (optional,
+  `NOVA_HAS_ONNXRUNTIME` off par clean "not available").
+- **Agent framework + MCP** (`docs/ai-agent.md`): `ToolRegistry` (+ builtins),
+  `Memory` (short-term conversation + long-term keyword index), `Planner`
+  (explicit steps ya model-driven JSON plan), `Agent` loop (max steps / max tool
+  calls / timeout, per-step trace, usage), `McpClient` (JSON-RPC 2.0: initialize,
+  ping, tools/list, tools/call, resources/list+read, prompts/list+get; in-memory,
+  stdio (POSIX) aur HTTP transports; MCP tools ko agent registry me).
+- Naye tests: `tests/Ai/AiClientTest.cpp`, `AiMlTest.cpp`, `AiMediaTest.cpp`,
+  `AiAgentTest.cpp` (sab offline — fake transport ya loopback server).
+- `include/nova/Ai.hpp` umbrella header.
+
 ### Fixed (review #2 — 36 findings: security, HTTP/2, format parsers, runtime)
 
 - **Auth/Session** — session fixation: `Session::regenerate()` ab `SessionStore::rekey()`

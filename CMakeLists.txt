@@ -456,6 +456,28 @@ add_library(nova
         src/Api/Webhook.cpp
         src/Format/Markdown.cpp
         src/I18n/I18n.cpp
+        src/Ai/Tensor.cpp
+        src/Ai/Matrix.cpp
+        src/Ai/Tokenizer.cpp
+        src/Ai/VectorStore.cpp
+        src/Ai/Rag.cpp
+        src/Ai/Dataset.cpp
+        src/Ai/NeuralNet.cpp
+        src/Ai/OnnxRuntime.cpp
+        src/Ai/Types.cpp
+        src/Ai/Sse.cpp
+        src/Ai/Stream.cpp
+        src/Ai/Provider.cpp
+        src/Ai/Transport.cpp
+        src/Ai/Client.cpp
+        src/Ai/PromptTemplate.cpp
+        src/Ai/Conversation.cpp
+        src/Ai/Agent.cpp
+        src/Ai/Mcp.cpp
+        src/Ai/Embeddings.cpp
+        src/Ai/Speech.cpp
+        src/Ai/ImageGen.cpp
+        src/Ai/Moderation.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

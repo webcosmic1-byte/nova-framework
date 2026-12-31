@@ -12,6 +12,10 @@ Nova ka poora reference yahan hai. Har page ek topic par hai:
 | [grpc.md](grpc.md) | `nova::Grpc` — framing, status codes, service registry, server over HTTP/2, client |
 | [http3.md](http3.md) | `nova::Http3` — QUIC varints, HTTP/3 frames, QPACK, request/response mapping, transport interface |
 | [client.md](client.md) | `nova::Http::Client` — bahar ki API ko call karna |
+| [ai-client.md](ai-client.md) | `nova::Ai::AiClient` — OpenAI/Anthropic/Gemini, SSE streaming, tool calling, retry + usage, `PromptTemplate`, `Conversation` |
+| [ai-media.md](ai-media.md) | `nova::Ai` — `EmbeddingsClient`, `SpeechClient` (STT/TTS), `ImageGenClient`, `ModerationClient` |
+| [ai-local.md](ai-local.md) | `nova::Ai` local ML — `Tensor`, `Matrix`, `BpeTokenizer`, `VectorStore`, `Rag`, `Dataset`, `NeuralNet`, `OnnxModel` |
+| [ai-agent.md](ai-agent.md) | `nova::Ai` — `ToolRegistry`, `Memory`, `Planner`, `Agent`, `McpClient` (MCP / JSON-RPC 2.0) |
 | [view.md](view.md) | `nova::Template` (Blade-style), `nova::View`, `nova::CppTemplate` |
 | [json.md](json.md) | `nova::Json` + JsonPointer, JsonPatch, JsonFile, JsonBuilder, JsonSchema, errors |
 | [files.md](files.md) | `nova::File`, FileSystem, Directory, DirectoryIterator, DirectoryEntry, FileStatus, TempFile |

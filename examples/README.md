@@ -145,3 +145,12 @@ ws.send("hello");
 ```
 
 Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/README.md)).
+
+## AI
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `ai_chat.cpp` | `AiClient`: chat, streaming, tool calling, prompt template, conversation | `./build/example_ai_chat` |
+| `ai_media.cpp` | embeddings, speech (STT/TTS), image generation, moderation | `./build/example_ai_media` |
+| `ai_local.cpp` | Tensor, matrix ops, tokenizer, vector store, RAG, dataset, neural net | `./build/example_ai_local` |
+| `ai_agent.cpp` | agent loop, tool registry, memory, planner, MCP client | `./build/example_ai_agent` |

@@ -41,9 +41,13 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Section C: GraphQL** (`nova::GraphQL::Schema` + parser + executor + HTTP handler) — `docs/graphql.md`
 - **Section C: i18n + Markdown** (`nova::I18n` catalogs, locale switch, pluralisation, `Accept-Language` detect; `nova::Markdown::render`) — `docs/i18n.md`
 
+- **Section F: AI client** (`AiClient` + `AiConfig`: OpenAI-compatible chat/completions/models, Anthropic + Gemini providers, SSE streaming, tool calling, retry/timeout/rate limit/token usage, `PromptTemplate`, `Conversation`) — `docs/ai-client.md`
+- **Section F: media/data API clients** (`EmbeddingsClient`, `SpeechClient` STT+TTS, `ImageGenClient`, `ModerationClient`) — `docs/ai-media.md`
+- **Section F: local AI/ML** (`Tensor`, `Matrix`, `BpeTokenizer`, `VectorStore`, `EmbeddingStore`+`Rag`, `Dataset`, `NeuralNet`, optional `OnnxModel`) — `docs/ai-local.md`
+- **Section F: agent framework + MCP** (`ToolRegistry`, `Memory`, `Planner`, `Agent`, `McpClient` with memory/stdio/HTTP transports) — `docs/ai-agent.md`
+
 ## Aage
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
-- AI client (OpenAI-compatible + streaming), embeddings, tool calling
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)
 - Testing & quality (mocks, fuzz, benchmark, coverage, CI matrix, clang-tidy)
 - Docs website, getting-started tutorial, cookbook, API reference
