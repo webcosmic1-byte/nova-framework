@@ -4,6 +4,32 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Changed (.nova GitHub language stats)
+
+- `.gitattributes`: `*.nova linguist-language=Blade -linguist-detectable` — Blade sirf
+  highlighting ke liye, language bar me "Blade" nahi dikhega. GitHub ke bar me "Nova"
+  tabhi aa sakta hai jab github/linguist me language add ho (unknown language name
+  GitHub ignore karta hai) — PR ke steps `tools/linguist/README.md` me.
+
+### Added (VS Code extension + grammar for .nova templates)
+
+- **`tools/vscode-nova/`** — chhoti VS Code extension: language id `nova` (`.nova`),
+  TextMate grammar (`syntaxes/nova.tmLanguage.json`, scope `text.html.nova`) jo HTML ko
+  built-in grammar se aur `{{ }}`, `{!! !!}`, `{{-- --}}`, `@directive(...)` ko apne
+  rules se highlight karta hai; `language-configuration.json` (block comment
+  `{{-- --}}`, brackets/auto-close, if/foreach indent rules) aur 15 snippets.
+  Install steps `tools/vscode-nova/README.md` me.
+- `.vscode/settings.json` ab `*.nova` ko `nova` language map karta hai.
+
+### Added (.nova templates ka colour — GitHub + editor)
+
+- **`.gitattributes`**: `*.nova linguist-language=Blade` — GitHub ka Linguist `.nova`
+  extension nahi jaanta tha, isliye `.nova` files plain text (bina colour) dikhti thi.
+  Ab Blade ki tarah highlight hoti hain (syntax hamare template engine jaisa hi hai).
+- **`.vscode/settings.json`**: `"files.associations": {"*.nova": "blade"}` — VS Code me
+  bhi `.nova` blade maani jaati hai.
+- `docs/view.md` me iska note.
+
 ### Fixed (Windows build + SystemKitTest on Ubuntu)
 
 - **Process (Windows)**: `CreateProcessA` ka `lpEnvironment` `LPVOID` maangta hai — MSVC

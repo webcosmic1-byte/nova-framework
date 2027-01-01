@@ -1,0 +1,8 @@
+# github/linguist -> lib/linguist/languages.yml me ye entry (alphabetical order me)
+Nova:
+  type: markup
+  color: "#F7523F"
+  extensions:
+  - ".nova"
+  tm_scope: text.html.nova
+  ace_mode: php_laravel_blade

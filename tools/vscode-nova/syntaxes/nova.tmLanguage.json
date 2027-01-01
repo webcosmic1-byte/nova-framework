@@ -1,0 +1,188 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Nova Template",
+  "scopeName": "text.html.nova",
+  "fileTypes": [
+    "nova"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#raw"
+    },
+    {
+      "include": "#echo"
+    },
+    {
+      "include": "#directive-call"
+    },
+    {
+      "include": "#directive"
+    },
+    {
+      "include": "text.html.basic"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.block.nova",
+      "begin": "\\{\\{--",
+      "end": "--\\}\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.begin.nova"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.end.nova"
+        }
+      }
+    },
+    "echo": {
+      "name": "meta.embedded.line.nova",
+      "begin": "\\{\\{",
+      "end": "\\}\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.nova"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.nova"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "raw": {
+      "name": "meta.embedded.line.nova.raw",
+      "begin": "\\{!!",
+      "end": "!!\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.nova"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.nova"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "directive-call": {
+      "begin": "(@)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.directive.nova"
+        },
+        "2": {
+          "name": "keyword.control.directive.nova"
+        }
+      },
+      "end": "(?<=\\))",
+      "patterns": [
+        {
+          "include": "#paren-expression"
+        }
+      ]
+    },
+    "directive": {
+      "match": "(@)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.directive.nova"
+        },
+        "2": {
+          "name": "keyword.control.directive.nova"
+        }
+      }
+    },
+    "paren-expression": {
+      "begin": "\\(",
+      "end": "\\)",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.begin.nova"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.end.nova"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        },
+        {
+          "include": "#paren-expression"
+        }
+      ]
+    },
+    "expression": {
+      "patterns": [
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#variable"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#function"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#constant"
+        },
+        {
+          "include": "#operator"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.nova",
+      "match": "'([^'\\\\]|\\\\.)*'|\"([^\"\\\\]|\\\\.)*\""
+    },
+    "variable": {
+      "name": "variable.other.nova",
+      "match": "\\$[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*"
+    },
+    "number": {
+      "name": "constant.numeric.nova",
+      "match": "\\b\\d+(\\.\\d+)?\\b"
+    },
+    "function": {
+      "name": "support.function.nova",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    "keyword": {
+      "name": "keyword.control.nova",
+      "match": "\\b(as|and|or|not|in|is)\\b"
+    },
+    "constant": {
+      "name": "constant.language.nova",
+      "match": "\\b(true|false|null|TRUE|FALSE|NULL)\\b"
+    },
+    "operator": {
+      "name": "keyword.operator.nova",
+      "match": "===|!==|==|!=|<=|>=|&&|\\|\\||=>|[+\\-*/%<>!?:=]"
+    }
+  }
+}

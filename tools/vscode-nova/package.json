@@ -1,0 +1,49 @@
+{
+  "name": "nova-template",
+  "displayName": "Nova Template (.nova)",
+  "description": "Syntax highlighting + snippets for nova-framework ke .nova Blade-style templates",
+  "version": "0.1.0",
+  "publisher": "nova-framework",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "nova",
+    "nova-framework",
+    "template",
+    "blade",
+    "html"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nova",
+        "aliases": [
+          "Nova Template",
+          "nova"
+        ],
+        "extensions": [
+          ".nova"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nova",
+        "scopeName": "text.html.nova",
+        "path": "./syntaxes/nova.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "nova",
+        "path": "./snippets/nova.json"
+      }
+    ]
+  }
+}

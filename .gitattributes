@@ -2,3 +2,10 @@
 # CRLF aane se ViewParityTest ka expected output mismatch ho jaata tha.
 tests/View/fixtures/*.nova text eol=lf
 *.nova text eol=lf
+
+# GitHub par .nova templates ko Blade ki tarah colour milta hai
+# (Linguist ko .nova extension nahi pata, isliye by default plain text dikhta tha).
+# linguist-language=Blade sirf HIGHLIGHTING ke liye hai. `-linguist-detectable`
+# ke bina GitHub ke language bar me "Blade" bhi jud jaata; "Nova" wahan tabhi
+# dikhega jab GitHub ke Linguist me language add ho jaye (tools/linguist/ dekho).
+*.nova linguist-language=Blade -linguist-detectable

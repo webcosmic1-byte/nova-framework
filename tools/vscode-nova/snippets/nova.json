@@ -1,0 +1,123 @@
+{
+  "echo": {
+    "prefix": "{{",
+    "body": [
+      "{{ $${1:value} }}"
+    ],
+    "description": "Escaped value print"
+  },
+  "raw echo": {
+    "prefix": "{!!",
+    "body": [
+      "{!! $${1:html} !!}"
+    ],
+    "description": "Raw (unescaped) print"
+  },
+  "comment": {
+    "prefix": "{{--",
+    "body": [
+      "{{-- ${1:note} --}}"
+    ],
+    "description": "Nova template comment"
+  },
+  "if": {
+    "prefix": "@if",
+    "body": [
+      "@if(${1:condition})",
+      "\t$0",
+      "@endif"
+    ],
+    "description": "if block"
+  },
+  "if else": {
+    "prefix": "@ifelse",
+    "body": [
+      "@if(${1:condition})",
+      "\t$2",
+      "@else",
+      "\t$0",
+      "@endif"
+    ],
+    "description": "if / else block"
+  },
+  "foreach": {
+    "prefix": "@foreach",
+    "body": [
+      "@foreach(${1:$items} as ${2:$item})",
+      "\t$0",
+      "@endforeach"
+    ],
+    "description": "foreach loop"
+  },
+  "foreach kv": {
+    "prefix": "@foreachkv",
+    "body": [
+      "@foreach(${1:$items} as ${2:$key} => ${3:$value})",
+      "\t$0",
+      "@endforeach"
+    ],
+    "description": "foreach with key => value"
+  },
+  "for": {
+    "prefix": "@for",
+    "body": [
+      "@for(${1:$i} = 0; ${1:$i} < ${2:5}; ${1:$i}++)",
+      "\t$0",
+      "@endfor"
+    ],
+    "description": "for loop"
+  },
+  "while": {
+    "prefix": "@while",
+    "body": [
+      "@while(${1:condition})",
+      "\t$0",
+      "@endwhile"
+    ],
+    "description": "while loop"
+  },
+  "extends": {
+    "prefix": "@extends",
+    "body": [
+      "@extends('${1:layout}')"
+    ],
+    "description": "Extend a layout"
+  },
+  "section": {
+    "prefix": "@section",
+    "body": [
+      "@section('${1:name}')",
+      "\t$0",
+      "@endsection"
+    ],
+    "description": "Section block"
+  },
+  "yield": {
+    "prefix": "@yield",
+    "body": [
+      "@yield('${1:name}')"
+    ],
+    "description": "Yield a section"
+  },
+  "include": {
+    "prefix": "@include",
+    "body": [
+      "@include('${1:partial}')"
+    ],
+    "description": "Include another view"
+  },
+  "json": {
+    "prefix": "@json",
+    "body": [
+      "@json($${1:value})"
+    ],
+    "description": "Dump a value as JSON"
+  },
+  "set": {
+    "prefix": "@set",
+    "body": [
+      "@set($${1:name} = ${2:value})"
+    ],
+    "description": "Set a variable"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "comments": {
+    "blockComment": [
+      "{{--",
+      "--}}"
+    ]
+  },
+  "brackets": [
+    [
+      "{{",
+      "}}"
+    ],
+    [
+      "{!!",
+      "!!}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
+    ]
+  ],
+  "autoClosingPairs": [
+    {
+      "open": "{{",
+      "close": "}}"
+    },
+    {
+      "open": "{!!",
+      "close": "!!}"
+    },
+    {
+      "open": "(",
+      "close": ")"
+    },
+    {
+      "open": "[",
+      "close": "]"
+    },
+    {
+      "open": "{",
+      "close": "}"
+    },
+    {
+      "open": "'",
+      "close": "'",
+      "notIn": [
+        "string"
+      ]
+    },
+    {
+      "open": "\"",
+      "close": "\"",
+      "notIn": [
+        "string"
+      ]
+    }
+  ],
+  "surroundingPairs": [
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
+    ],
+    [
+      "'",
+      "'"
+    ],
+    [
+      "\"",
+      "\""
+    ],
+    [
+      "{{",
+      "}}"
+    ],
+    [
+      "{!!",
+      "!!}"
+    ]
+  ],
+  "indentationRules": {
+    "increaseIndentPattern": "@(if|foreach|for|while|section)\\b[^@]*(?!@end\\w+)\\s*$",
+    "decreaseIndentPattern": "^\\s*@(endif|endforeach|endfor|endwhile|endsection|else|elseif)\\b"
+  }
+}

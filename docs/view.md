@@ -218,3 +218,18 @@ output byte-identical hona chahiye. Fixtures sirf shared subset use karte hain
 sirf interpreter me hain, isliye parity fixtures me nahi.
 Fixtures ko `nova_add_views()` hi compile karta hai, to ye test CMake function
 ko bhi cover karta hai.
+
+## Editor / GitHub par colour
+
+`.nova` extension kisi editor ko by default nahi pata hoti, isliye file plain text
+dikhti hai. Do cheezein repo me hain:
+
+- **GitHub**: `.gitattributes` me `*.nova linguist-language=Blade` — GitHub isko Blade
+  ki tarah highlight karta hai (syntax hamare jaisa hi hai).
+- **VS Code**: `tools/vscode-nova/` ek chhoti extension hai (language id `nova`,
+  TextMate grammar `syntaxes/nova.tmLanguage.json`, brackets/indent config, 15 snippets).
+  Install karne ke steps uske `README.md` me hain. `.vscode/settings.json` `*.nova` ko
+  `nova` language associate karta hai.
+
+Grammar me HTML built-in `text.html.basic` se aata hai; `{{ }}`, `{!! !!}`, `{{-- --}}`
+aur `@directive(...)` apne rules se highlight hote hain.
