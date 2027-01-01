@@ -372,7 +372,7 @@ NOVA_TEST_MAIN("Bugfix3SecurityTest")
         std::vector<std::thread> writers;
         writers.reserve(static_cast<std::size_t>(kThreads));
         for (int t = 0; t < kThreads; ++t) {
-            writers.emplace_back([&logger, &started, t]() {
+            writers.emplace_back([&logger, &started, t, kPerThread]() {
                 ++started;
                 for (int i = 0; i < kPerThread; ++i) {
                     logger.info("line " + std::to_string(t) + "-" + std::to_string(i));
@@ -382,7 +382,7 @@ NOVA_TEST_MAIN("Bugfix3SecurityTest")
 
         // saath hi ek reader — lines()/last()/join()/count() lock ke andar hi
         // padhte hain (pehle unlocked the)
-        std::thread reader([&sink, &started]() {
+        std::thread reader([&sink, &started, kThreads]() {
             while (started.load() < kThreads) {
                 (void)sink->count();
             }

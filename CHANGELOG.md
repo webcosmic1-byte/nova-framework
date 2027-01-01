@@ -4,6 +4,13 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — Bugfix3SecurityTest lambda captures)
+
+- **tests/Security/Bugfix3SecurityTest.cpp**: do lambdas explicit capture list (`[&logger, &started, t]`
+  aur `[&sink, &started]`) local `const int kPerThread` / `kThreads` ko use karte the — gcc/clang
+  chhod dete hain, MSVC `error C3493: cannot be implicitly captured` deta hai. Dono ko capture
+  list me add kiya. (Baaki 4 Bugfix3 test projects Windows par compile ho chuke the.)
+
 ### Fixed (bug report 2027-01-01 — 34 findings: 2 critical, 11 high, 14 medium, 7 low)
 
 - **Http/Session (critical)** — `Session::regenerate()` ab naya id rekey se PEHLE copy
