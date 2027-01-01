@@ -4,6 +4,16 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — FileQueue publish on a directory name)
+
+- **Queue/FileQueue**: Windows par agar job file ka naam pehle se koi directory le
+  rakhi ho to `_open(_O_CREAT|_O_EXCL)` EEXIST ke bajaye **EACCES** deta hai, isliye
+  "naam taken" ka retry nahi hota tha aur `push()` `FileIoError` throw karta tha —
+  Bugfix3DatabaseTest us par abort (0xc0000409) ho jaata tha. Ab `errno == EEXIST`
+  ke saath `FileSystem::exists(path)` bhi check hota hai (naam exist karna hi taken
+  hai) -> agla sequence try hota hai. Test me stdout unbuffered bhi kiya taaki
+  crash ho to last check dikhe.
+
 ### Fixed (Windows CI — Bugfix3SecurityTest lambda captures)
 
 - **tests/Security/Bugfix3SecurityTest.cpp**: do lambdas explicit capture list (`[&logger, &started, t]`

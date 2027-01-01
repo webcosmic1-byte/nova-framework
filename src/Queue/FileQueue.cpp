@@ -66,7 +66,11 @@ Publish publishExclusive(const std::string& path, const std::string& text)
                          _S_IREAD | _S_IWRITE);
     if (fd < 0) {
         const int err = errno;
-        if (err == EEXIST) return Publish::Exists;
+        // Windows par agar wo naam pehle se koi DIRECTORY le rakhi ho to
+        // _open(_O_CREAT|_O_EXCL) EEXIST ke bajaye EACCES deta hai. Path ka
+        // exist karna hi "naam taken" hai -> agla sequence try karo, warna
+        // push() bekaar throw karta tha (Windows par Bugfix3DatabaseTest abort).
+        if (err == EEXIST || FileSystem::exists(path)) return Publish::Exists;
         throw FileIoError("FileQueue: '" + path + "' nahi ban payi (errno " +
                           std::to_string(err) + ")");
     }

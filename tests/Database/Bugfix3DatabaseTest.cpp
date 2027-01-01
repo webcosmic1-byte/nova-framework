@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -54,6 +55,11 @@ nova::Job makeJob(const std::string& id, const std::string& name = "work")
 } // namespace
 
 NOVA_TEST_MAIN("nova::Database/Queue bugfix3")
+
+// Windows par crash hone par stdout buffered me kho jaata hai -> last
+// check dikh jaye isliye unbuffered.
+std::setvbuf(stdout, nullptr, _IONBF, 0);
+
 {
     // ---- #23 Schema::literal(): MySQL me backslash escape hota hai ----
     {
