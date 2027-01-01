@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <utility>
 
 #if defined(_WIN32)
@@ -224,8 +226,21 @@ bool FileQueue::pop(Job& out, std::int64_t now)
             path + ".claimed-" + std::to_string(currentPid()) + "-" + uniqueSuffix();
         if (std::rename(path.c_str(), claimed.c_str()) != 0) continue;   // koi aur le gaya
         Job job;
-        if (!readJob(claimed, job)) {            // kharab/adhoori file: aage badho
-            FileSystem::remove(claimed);
+        bool readOk = readJob(claimed, job);
+        if (!readOk) {
+            // Windows par file abhi kuch der ke liye locked ho sakti hai
+            // (antivirus / doosra handle) — turant "kharab" maan kar job delete
+            // karne se job chup-chaap gum ho jaati thi (Bugfix3DatabaseTest
+            // Windows par 40 me se 39 hi deta tha). Thoda retry karo.
+            for (int attempt = 0; attempt < 10 && !readOk; ++attempt) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                readOk = readJob(claimed, job);
+            }
+        }
+        if (!readOk) {
+            // sach me kharab/adhoori file: delete ki jagah ".bad" naam se rakho
+            // taaki job gum na ho aur listing me bhi na aaye.
+            std::rename(claimed.c_str(), (claimed + ".bad").c_str());
             continue;
         }
         if (!job.due(now)) {                     // delayed: abhi nahi

@@ -4,6 +4,15 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — FileQueue pop read retry)
+
+- **Queue/FileQueue::pop()**: claimed job file ka read ek baar fail hone par job turant
+  delete ho jaati thi — Windows par file kuch der ke liye locked ho sakti hai
+  (antivirus / doosra handle), isliye Bugfix3DatabaseTest Windows par 40 me se 39 jobs
+  deta tha. Ab read ko 10 baar (5 ms gap) retry karte hain; phir bhi fail ho to file
+  delete ki jagah `.bad` naam se rakhi jaati hai (job chup-chaap gum nahi hoti, aur
+  listing me bhi nahi aati).
+
 ### Fixed (Windows CI — FileQueue publish on a directory name)
 
 - **Queue/FileQueue**: Windows par agar job file ka naam pehle se koi directory le
