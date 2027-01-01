@@ -666,6 +666,14 @@ t.statements();   // create/alter + index statements ka vector
 | `Schema::literal(value)` | `42`, `3.5`, `'Ram'` (quote escape), `NULL` |
 | `Schema::validateIdentifier(name, "what")` | galat naam par `DbError` |
 
+`DEFAULT` ka text literal **dialect ke hisaab se** banta hai: MySQL me `\` escape
+character hai, isliye wahan `\` -> `\\` aur NUL/`\n`/`\r` -> `\0`/`\n`/`\r` ho
+jaate hain (warna `DEFAULT 'C:\temp'` me `\t` tab ban jaata, aur `'foo\'` closing
+quote kha jaata — syntax error ya DDL injection). SQLite/PostgreSQL me backslash
+normal character hai, isliye wahan output bilkul waisa hi rehta hai jaisa pehle
+tha. `Schema::literal(value)` khud dialect-agnostic rehta hai (SQLite/PostgreSQL
+jaisa output); DDL banate waqt column apna dialect khud lagata hai.
+
 ### ALTER — SQLite kya karta hai
 
 Supported (`Schema::table`):
@@ -767,13 +775,23 @@ bana leta hai. `repositorySql()` wahi SQL deta hai.
 | `isApplied(name)` | bool |
 | `lastBatch()` / `batchCount()` | aakhri batch number / kitne batches |
 | `registered()` / `registeredCount()` | register ki hui migrations |
+| `ddlIsTransactional(dialect)` (static) | us dialect par DDL rollback hota hai ya nahi (SQLite/PG `true`, MySQL `false`) |
 | `tableName()` / `repositorySql()` / `ensureRepository()` | version table |
 
 ### Transaction aur failure
 
 - Har `up()` **aur** uska version-table record ek hi transaction me jaate hain
-  (SQLite me DDL bhi transactional hai). `up()` throw kare to `rollback()` +
+  (SQLite/PostgreSQL me DDL bhi transactional hai). `up()` throw kare to `rollback()` +
   wahi exception aage — na table bana, na version table me row.
+- **MySQL par ye guarantee nahi hai.** MySQL har DDL statement se pehle implicit
+  COMMIT kar deta hai, isliye `rollback()` pichhli DDL wapas nahi laata: table
+  bani reh jaati hai par version table me row nahi hoti, aur agla `migrate()`
+  wahi migration dobara chalata hai ("table already exists" mil sakta hai).
+  Isliye MySQL par migrations ko idempotent rakho (`CREATE TABLE IF NOT EXISTS`
+  wagairah). `Migrator::ddlIsTransactional(dialect)` se check kar sakte ho —
+  SQLite/PostgreSQL `true`, MySQL `false` — aur MySQL par fail hone par error
+  message me partial-state ki baat saaf likhi aati hai (chup-chaap "sab rollback
+  ho gaya" nahi dikhaya jaata).
 - Usi tarah `down()` throw kare to rollback + exception; migration applied hi
   rehti hai (dobara rollback try kar sakte ho).
 - `migrate()` beech me fail hua to usse pehle wali migrations applied rehti

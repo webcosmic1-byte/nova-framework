@@ -23,6 +23,17 @@ namespace nova {
 //  FIFO order milta hai — doosra instance (naya process) bhi wahi
 //  order dekhta hai. Job ki ginti disk par hai, isliye process restart
 //  ke baad queue waisi hi rehti hai.
+//
+//  Do process ek saath wahi folder use kar sakte hain:
+//      push  — nayi file exclusive create hoti hai (POSIX: temp + link(),
+//              Windows: _O_CREAT|_O_EXCL); naam takraya to agla sequence.
+//              Kisi doosre process ki job overwrite nahi hoti.
+//      pop   — pehle file ka naam badal kar claim (<naam>.claimed-<pid>-<n>,
+//              rename atomic hai), phir padhta hai. Do worker ek hi job
+//              nahi utha sakte; claimed file *.json nahi hai isliye ginti
+//              me nahi aati.
+//      fail  — likhna/rename fail ho to nova::FileIoError aata hai, chup-chaap
+//              job gum nahi hoti.
 // ============================================================
 class FileQueue : public QueueDriver {
 public:

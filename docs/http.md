@@ -266,6 +266,9 @@ form.filesFor("photo");                                  // ek field ki saari fi
 - Part headers: `Content-Disposition` ka `name`/`filename`, `Content-Type` (default
   `application/octet-stream`).
 - **Binary safe** — file data me `\0`, `\r\n\r\n` kuch bhi ho, waisa hi milta hai.
+  Part headers ka end dono me se jo terminator **pehle** aaye (`\r\n\r\n` ya `\n\n`)
+  wahi mana jata hai — LF-terminated headers wale part me content ka `\r\n\r\n`
+  header ka end nahi banega.
 - `parse(body, contentType, form, &error)` — body pehle se string me ho to.
 
 ## 4. Chunked / streaming response + SSE
@@ -467,6 +470,28 @@ server.startAsync();
 
 Default max frame size 16384 bytes hai; bada response kai DATA frames me toot kar
 jata hai, aur bada header block HEADERS + CONTINUATION me.
+
+Server side ke limits (aur unka behaviour):
+
+| Limit | Value | Limit tootne par |
+|---|---|---|
+| Header block (HEADERS + CONTINUATION) | `kMaxHeaderBlockSize` = 64 KB | GOAWAY `ENHANCE_YOUR_CALM` |
+| Ek stream ka request body | `kMaxRequestBodySize` = 8 MiB (HTTP/1 ka `NOVA_MAX_BODY` default jaisa hi) | us stream par RST_STREAM `ENHANCE_YOUR_CALM`, connection zinda |
+| Khule streams | `kMaxConcurrentStreams` = 100 | naya stream RST_STREAM `REFUSED_STREAM` |
+| Header field ka text | khaali naam / CR / LF / NUL / naam me `:` | us stream par RST_STREAM `PROTOCOL_ERROR` |
+
+Do baatein khaas dhyan rakhne wali hain:
+
+- **Idle stream par DATA** (jis stream ka HEADERS hi nahi aaya, ya jo band ho chuka)
+  RFC 7540 §5.1 ke hisaab se connection error hai — GOAWAY `PROTOCOL_ERROR`. Server
+  aise DATA ke liye koi stream state nahi banata aur WINDOW_UPDATE bhi nahi bhejta.
+- **Decoded header field** ko `Request::addHeader()` tak bhejne se pehle validate
+  kiya jata hai. HPACK decoder khaali naam ya CR/LF wali value khushi se decode kar
+  leta hai, par `Request::addHeader()` unhi par `HttpError` throw karta hai — aur
+  `feed()` event-loop thread se chalta hai, isliye waha escape hua exception poore
+  process ko gira deta tha. Ab aisa stream `PROTOCOL_ERROR` se band hota hai, aur
+  `Server::processInput()` ne h2 `feed()` ko try/catch me bhi rakha hai (defence in
+  depth — koi bhi exception event-loop thread se bahar nahi jati).
 
 Har stream ka `:method`, `:path`, `:scheme`, `:authority` pseudo-header normal
 `nova::Http::Request` ban jata hai (`req.method()`, `req.path()`, `req.header(...)`,

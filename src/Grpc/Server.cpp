@@ -64,6 +64,11 @@ bool sendAllRaw(raw_socket fd, const std::string& bytes)
     return true;
 }
 
+// ek header block (HEADERS + CONTINUATION) ka cap — Http2 server jaisa hi 64 KB
+constexpr std::size_t kMaxHeaderBlockSize = 64u * 1024u;
+// request body cap: ek gRPC message (kDefaultMaxMessageSize = 4 MiB) + 5 byte framing header
+constexpr std::size_t kMaxRequestBodySize = kDefaultMaxMessageSize + kMessageHeaderSize;
+
 } // namespace
 
 // ============================================================
@@ -187,18 +192,44 @@ void ServerConnection::onHeaders(const Http::Http2::Frame& f)
         fail(Http::Http2::ErrProtocolError, "bad HEADERS payload");
         return;
     }
+
+    auto existing = streams_.find(f.streamId);
+    const bool isNew = (existing == streams_.end());
+    if (isNew && streams_.size() >= Http::Http2::kMaxConcurrentStreams) {
+        // MAX_CONCURRENT_STREAMS se zyada streams -> refuse. Header block decode
+        // karna phir bhi zaroori hai (HPACK table sync), isliye state rakh kar
+        // END_HEADERS par decode + RST_STREAM karte hain.
+        StreamState& refused = streams_[f.streamId];
+        refused.refused = true;
+        refused.headerBlock += block;
+        if (refused.headerBlock.size() > kMaxHeaderBlockSize) {
+            fail(Http::Http2::ErrEnhanceYourCalm, "header block too large");
+            return;
+        }
+        if ((f.flags & Http::Http2::FlagEndStream) != 0) refused.endStream = true;
+        if ((f.flags & Http::Http2::FlagEndHeaders) == 0) {
+            pendingContinuationStream_ = f.streamId;
+            return;
+        }
+        finishHeaderBlock(f.streamId);
+        return;
+    }
     if (f.streamId > lastStreamId_) lastStreamId_ = f.streamId;
 
     StreamState& st = streams_[f.streamId];
     st.gotHeaders = true;
     st.headerBlock += block;
+    if (st.headerBlock.size() > kMaxHeaderBlockSize) {
+        fail(Http::Http2::ErrEnhanceYourCalm, "header block too large");
+        return;
+    }
     if ((f.flags & Http::Http2::FlagEndStream) != 0) st.endStream = true;
 
     if ((f.flags & Http::Http2::FlagEndHeaders) == 0) {
         pendingContinuationStream_ = f.streamId;
         return;
     }
-    dispatch(f.streamId);
+    finishHeaderBlock(f.streamId);
 }
 
 void ServerConnection::onContinuation(const Http::Http2::Frame& f)
@@ -209,10 +240,56 @@ void ServerConnection::onContinuation(const Http::Http2::Frame& f)
     }
     StreamState& st = streams_[f.streamId];
     st.headerBlock += f.payload;
+    if (st.headerBlock.size() > kMaxHeaderBlockSize) {
+        fail(Http::Http2::ErrEnhanceYourCalm, "header block too large");
+        return;
+    }
     if ((f.flags & Http::Http2::FlagEndHeaders) != 0) {
         pendingContinuationStream_ = 0;
-        dispatch(f.streamId);
+        finishHeaderBlock(f.streamId);
     }
+}
+
+// HPACK ki dynamic table poore connection me shared hai — block ka decode
+// hamesha ARRIVAL order me hona chahiye. Pehle decode dispatch() me hota tha
+// (jab stream ki body poori ho jati thi), to do interleaved streams ya trailers
+// table ko out of order kar dete the -> galat headers ya COMPRESSION_ERROR.
+// Ab block poora aate hi decode hota hai, dispatch() sirf response bhejta hai.
+void ServerConnection::finishHeaderBlock(std::uint32_t streamId)
+{
+    auto it = streams_.find(streamId);
+    if (it == streams_.end()) return;
+    StreamState& st = it->second;
+    if (st.refused) {
+        std::vector<Http::Hpack::HeaderField> ignored;
+        if (!decoder_.decode(st.headerBlock, ignored)) {
+            fail(Http::Http2::ErrCompressionError, "bad header block");
+            return;
+        }
+        emit_(Http::Http2::makeRstStream(streamId, Http::Http2::ErrRefusedStream).serialize());
+        streams_.erase(it);
+        return;
+    }
+    if (!st.decoded) {
+        std::vector<Http::Hpack::HeaderField> fields;
+        if (!decoder_.decode(st.headerBlock, fields)) {
+            fail(Http::Http2::ErrCompressionError, "bad header block");
+            return;
+        }
+        st.headerBlock.clear();
+        st.fields = std::move(fields);
+        st.decoded = true;
+        st.gotHeaders = true;
+    } else {
+        // trailers — decode karo (table sync) par ignore karo
+        std::vector<Http::Hpack::HeaderField> ignored;
+        if (!decoder_.decode(st.headerBlock, ignored)) {
+            fail(Http::Http2::ErrCompressionError, "bad header block");
+            return;
+        }
+        st.headerBlock.clear();
+    }
+    dispatch(streamId);
 }
 
 void ServerConnection::onData(const Http::Http2::Frame& f)
@@ -221,9 +298,29 @@ void ServerConnection::onData(const Http::Http2::Frame& f)
         fail(Http::Http2::ErrProtocolError, "DATA on stream 0");
         return;
     }
+    // client ke DATA par bhi even stream id illegal hai
+    if ((f.streamId & 1u) == 0) {
+        fail(Http::Http2::ErrProtocolError, "client stream id even");
+        return;
+    }
     std::string data;
     if (!Http::Http2::parseDataPayload(f, data)) {
         fail(Http::Http2::ErrProtocolError, "bad DATA payload");
+        return;
+    }
+    // RFC 7540 §5.1: jis stream ka HEADERS hi nahi aaya (idle) ya band ho chuka
+    // hai, us par DATA = connection PROTOCOL_ERROR. Pehle `streams_[f.streamId]`
+    // har odd id ke liye naya state bana deta tha -> unbounded memory.
+    auto it = streams_.find(f.streamId);
+    if (it == streams_.end() || !it->second.gotHeaders) {
+        fail(Http::Http2::ErrProtocolError, "DATA on idle stream");
+        return;
+    }
+    StreamState& st = it->second;
+    // body ka cap — bina iske ek stream me manmarzi se GBs bheje ja sakte the
+    if (st.body.size() + data.size() > kMaxRequestBodySize) {
+        emit_(Http::Http2::makeRstStream(f.streamId, Http::Http2::ErrEnhanceYourCalm).serialize());
+        streams_.erase(it);
         return;
     }
     // flow control: jitna aaya utna window wapas de do
@@ -232,7 +329,6 @@ void ServerConnection::onData(const Http::Http2::Frame& f)
         emit_(Http::Http2::makeWindowUpdate(f.streamId,
                                             static_cast<std::uint32_t>(data.size())).serialize());
     }
-    StreamState& st = streams_[f.streamId];
     st.body += data;
     if ((f.flags & Http::Http2::FlagEndStream) != 0) st.endStream = true;
     if (st.endStream && st.gotHeaders) dispatch(f.streamId);
@@ -242,21 +338,16 @@ void ServerConnection::dispatch(std::uint32_t streamId)
 {
     const auto it = streams_.find(streamId);
     if (it == streams_.end()) return;
-    if (it->second.responded || !it->second.gotHeaders) return;
+    if (it->second.responded || !it->second.gotHeaders || !it->second.decoded) return;
     if (!it->second.endStream) return;            // body abhi aa rahi hai
 
     it->second.responded = true;
     ++requestCount_;
 
-    const std::string headerBlock = it->second.headerBlock;
+    // header block pehle hi (arrival order me) decode ho chuka hai
+    const std::vector<Http::Hpack::HeaderField> fields = it->second.fields;
     const std::string body = it->second.body;
     streams_.erase(it);
-
-    std::vector<Http::Hpack::HeaderField> fields;
-    if (!decoder_.decode(headerBlock, fields)) {
-        fail(Http::Http2::ErrCompressionError, "bad header block");
-        return;
-    }
 
     std::string path = "/";
     std::string method = "POST";
@@ -283,6 +374,9 @@ void ServerConnection::dispatch(std::uint32_t streamId)
         } else if (framed == FrameStatus::Incomplete) {
             status = Status(Code::Internal, body.empty() ? "missing request message"
                                                          : "truncated request message");
+        } else if (framed == FrameStatus::InvalidFlag) {
+            // compressed flag 0/1 ke alawa kuch bhi = protocol error
+            status = Status(Code::Internal, "invalid compressed flag in request frame");
         } else {
             const Handler* handler = registry_.find(path);
             if (handler == nullptr) {

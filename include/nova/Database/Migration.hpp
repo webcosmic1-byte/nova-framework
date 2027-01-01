@@ -38,9 +38,20 @@
 //      batch     INTEGER NOT NULL,
 //      ran_at    TEXT NOT NULL          -- SQLite datetime('now'), UTC
 //
-//  Har up() / down() apne transaction me chalta hai (SQLite DDL bhi
-//  transactional hai): beech me throw hua to sab wapas, aur migration
-//  "applied" record nahi hoti. Record bhi usi transaction me jaata hai.
+//  Har up() / down() apne transaction me chalta hai, PAR ye guarantee sirf
+//  SQLite aur PostgreSQL par sach hai (dono me DDL transactional hai):
+//  beech me throw hua to sab wapas, aur migration "applied" record nahi hoti.
+//  Record bhi usi transaction me jaata hai.
+//
+//  MySQL par ye guarantee NAHI hai — MySQL har DDL statement se pehle
+//  implicit COMMIT kar deta hai, isliye rollback() pichhli DDL wapas nahi
+//  laata. Wahan up() beech me fail hone par aadha kaam disk par pada reh
+//  sakta hai (table ban gayi, version table me row nahi) aur agla migrate()
+//  wahi migration dobara chalayega ("table already exists" mil sakta hai).
+//  Isliye MySQL par migration ko idempotent rakho (CREATE TABLE IF NOT EXISTS
+//  wagairah) — Migrator::ddlIsTransactional(dialect) se check kar sakte ho,
+//  aur MySQL par fail hone par error message me partial-state ki baat likhi
+//  aati hai.
 // ============================================================
 
 #include <functional>
@@ -113,6 +124,11 @@ public:
     // Bina connection SQL banao (tests / debug)
     static std::string repositorySql(const Dialect& dialect, const std::string& tableName);
     static std::string recordSql(const Dialect& dialect, const std::string& tableName);
+
+    // Is dialect par DDL rollback hota hai ya nahi: SQLite/PostgreSQL -> true,
+    // MySQL -> false (har DDL se pehle implicit COMMIT). "Ek migration = ek
+    // transaction" ka promise sirf true hone par hi milta hai.
+    static bool ddlIsTransactional(const Dialect& dialect);
 
     // ---- chalana ----
     int migrate();     // pending sab (naya batch) -> kitne chale

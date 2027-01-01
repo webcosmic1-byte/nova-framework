@@ -19,6 +19,21 @@ int hexValue(char ch)
     return -1;
 }
 
+// dsn me password chhupao: scheme://user:pass@host/db -> scheme://user:***@host/db
+// (userinfo ke ':' se '@' tak ka hissa mask hota hai). Error message me
+// plaintext password kabhi nahi jaana chahiye (logs me leak ho jaata hai).
+std::string maskDsn(const std::string& dsn)
+{
+    const std::size_t schemeSep = dsn.find("://");
+    const std::size_t from = schemeSep == std::string::npos ? 0 : schemeSep + 3;
+    const std::size_t at = dsn.rfind('@');
+    if (at == std::string::npos || at < from) return dsn;      // userinfo hi nahi
+    const std::size_t colon = dsn.find(':', from);
+    if (colon == std::string::npos || colon >= at) return dsn; // password hi nahi
+    if (colon + 1 >= at) return dsn;                           // khaali password
+    return dsn.substr(0, colon + 1) + "***" + dsn.substr(at);
+}
+
 } // namespace
 
 std::string dsnDecode(const std::string& text)
@@ -45,12 +60,12 @@ Dsn parseDsn(const std::string& dsn, const std::string& expectedScheme, int defa
     const std::string hint = " (expected " + expectedScheme +
                              "://user:password@host:port/dbname)";
     const std::size_t sep = dsn.find("://");
-    if (sep == std::string::npos) throw DbError("invalid DSN '" + dsn + "'" + hint);
+    if (sep == std::string::npos) throw DbError("invalid DSN '" + maskDsn(dsn) + "'" + hint);
 
     Dsn out;
     out.scheme = dsn.substr(0, sep);
     if (out.scheme != expectedScheme)
-        throw DbError("DSN scheme '" + out.scheme + "' is not '" + expectedScheme + "'" + hint);
+        throw DbError("DSN scheme '" + maskDsn(out.scheme) + "' is not '" + expectedScheme + "'" + hint);
     out.port = defaultPort;
 
     std::string rest = dsn.substr(sep + 3);

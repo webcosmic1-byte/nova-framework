@@ -175,6 +175,12 @@ fragment UserBits on User { id name }
   aur bina condition wala `... { ... }`.
 * **Directives**: `@include(if: ...)` / `@skip(if: ...)` (literal ya variable ke saath).
 * Comments (`# ...`), commas aur extra whitespace ignore hote hain.
+* **Nesting cap 64** — parser me selection set / value (list, object) / type ki
+  recursion depth 64 par ruk jati hai aur `nova::GraphQL::Error` throw hota hai
+  (`"GraphQL syntax error: nesting bahut gehra hai (max 64) ..."`). Query
+  attacker-controlled body hota hai, isliye `{{{{...` / `[[[[...` parser ka stack
+  overflow nahi kara sakta. (Executor ka apna `depth > 32` check parse ke *baad* chalta
+  hai, wo alag hai.)
 * Syntax error par `nova::GraphQL::Error` throw hota hai
   (`"GraphQL syntax error: ... (at position N)"`). Throw na chahiye to:
 

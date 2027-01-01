@@ -217,7 +217,11 @@ public:
                     continue;
                 }
 
-                stack.push_back(placed);
+                // nesting cap — "<div>" x 100k jaise untrusted HTML se 100k gehra
+                // tree ban jata tha aur innerText()/collectMatches() recursion
+                // stack overflow kar deti thi (Xml.cpp bhi depth 256 par rokta hai).
+                // cap ke aage ke elements flatten ho jate hain (text waisa hi milta hai).
+                if (stack.size() < kMaxNesting) stack.push_back(placed);
                 continue;
             }
 
@@ -231,6 +235,9 @@ public:
     }
 
 private:
+    // tree ki max depth — isse gehra nesting flat siblings ban jati hai
+    static const std::size_t kMaxNesting = 256;
+
     std::string_view text_;
     std::size_t pos_ = 0;
 

@@ -1786,6 +1786,9 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 }
                 std::string body;
                 renderBody(node.bodies[0], ctx, body, tpl, depth);
+                // pehle se pada section data tha (@section('name', $value))? flag erase
+                // karne se pehle yaad rakho — @show ko yahi chahiye
+                const bool sectionWasInline = state.inlineSections.count(name) != 0;
                 state.inlineSections.erase(name);      // block body = HTML, escape nahi
                 if (node.mode == 1) {
                     state.sections[name] += body;                  // @append
@@ -1798,7 +1801,9 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                         replaceAll(merged, kParentMarker, body);
                         replaceAll(merged, kParentMarker, "");
                         state.sections[name] = merged;
-                        out += merged;
+                        // @yield ki tarah: @section('name', $value) data hai -> escape
+                        // (pehle @show raw HTML chhaap deta tha -> XSS)
+                        out += (sectionWasInline && tpl.escapeEnabled()) ? escapeHtml(merged) : merged;
                     } else {
                         state.sections[name] = body;
                         out += body;

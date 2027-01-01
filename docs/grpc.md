@@ -55,6 +55,10 @@ nova::Grpc::FrameStatus st = nova::Grpc::decodeMessage(wire, payload, consumed);
 | `Incomplete` | aur bytes chahiye (buffer chhota, ya declared length se kam data) |
 | `Compressed` | flag 1 — supported nahi |
 | `TooLarge` | declared length `maxSize` (default 4 MiB) se bada |
+| `InvalidFlag` | flag 2-255 — gRPC wire spec me sirf 0 aur 1 valid hain, ye protocol error hai |
+
+`isCompressedFrame()` bhi sirf flag `1` par `true` deta hai (pehle har non-zero
+byte ko "compressed" maan liya jata tha).
 
 Ek hi stream me kai messages (streaming) ke liye:
 
@@ -212,9 +216,29 @@ server ->  SETTINGS / SETTINGS ACK
 * handler ne error status lauta -> wahi status + `grpc-message`, koi DATA nahi
 * handler ne exception phenka -> `grpc-status: 13` (INTERNAL)
 * request body khaali / adhoora frame -> `INTERNAL`
-* compressed request frame -> `INTERNAL` ("compressed messages are not supported")
+* compressed request frame (flag 1) -> `INTERNAL` ("compressed messages are not supported")
+* kharab flag (2-255) -> `INTERNAL` ("invalid compressed flag in request frame")
 * request 4 MiB se bada -> `RESOURCE_EXHAUSTED`
 * `:method` POST nahi -> `UNIMPLEMENTED`
+
+Connection-level limits (HTTP/2 layer ke):
+
+| Limit | Value | Limit tootne par |
+|---|---|---|
+| Header block (HEADERS + CONTINUATION) | 64 KB | GOAWAY `ENHANCE_YOUR_CALM` |
+| Ek stream ka request body | `kDefaultMaxMessageSize` (4 MiB) + 5 byte framing header | us stream par RST_STREAM `ENHANCE_YOUR_CALM` |
+| Khule streams | `Http2::kMaxConcurrentStreams` = 100 | naya stream RST_STREAM `REFUSED_STREAM` |
+
+* **Idle stream par DATA** (HEADERS ke bina) RFC 7540 §5.1 ke hisaab se connection
+  error hai — GOAWAY `PROTOCOL_ERROR`. Pehle har odd stream id ke liye state ban
+  jata tha (unbounded memory).
+* **HPACK header blocks arrival order me decode hote hain** — dynamic table
+  connection-wide hai, isliye jis stream ka HEADERS pehle aaya usi ka block pehle
+  decode hota hai (END_HEADERS aate hi). Pehle decode `dispatch()` me hota tha
+  (jab stream ki body poori ho jati thi), to do interleaved streams ya trailers
+  table ko out of order kar dete the -> galat headers ya `COMPRESSION_ERROR`.
+  Client ke trailers decode hote hain (table sync ke liye) par ignore kiye jate
+  hain.
 
 `ServerConnection` transport se azaad hai (bilkul `Http2::ServerSession`
 jaisa), isliye tests me socket ke bina bhi chal jaata hai:

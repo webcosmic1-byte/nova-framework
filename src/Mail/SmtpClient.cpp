@@ -84,6 +84,46 @@ std::string errorText(int code)
     return "socket error " + std::to_string(code);
 }
 
+// Envelope address: sirf plain "local@domain" chahiye.
+// "Alice <alice@example.com>" ho to angle brackets ke andar wala hissa lo.
+// CR/LF/control char ya doosra '<' / '>' ho to reject — warna
+// "a@b.com\r\nRCPT TO:<attacker@evil.com>" extra recipient jod deta tha.
+bool envelopeAddress(const std::string& input, std::string& out)
+{
+    out.clear();
+    if (input.empty()) return false;
+    for (char c : input) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 0x20 || u == 0x7f) return false;      // CR / LF / control chars
+    }
+
+    std::string addr = input;
+    const std::size_t lt = input.find('<');
+    if (lt != std::string::npos) {
+        const std::size_t gt = input.find('>', lt + 1);
+        if (gt == std::string::npos) return false;
+        if (input.find('<', lt + 1) != std::string::npos) return false;
+        if (input.find('>', gt + 1) != std::string::npos) return false;
+        addr = input.substr(lt + 1, gt - lt - 1);
+    } else if (input.find('>') != std::string::npos) {
+        return false;
+    }
+
+    const std::size_t first = addr.find_first_not_of(" \t");
+    if (first == std::string::npos) return false;
+    const std::size_t last = addr.find_last_not_of(" \t");
+    addr = addr.substr(first, last - first + 1);
+    if (addr.empty()) return false;
+    if (addr.find(' ') != std::string::npos || addr.find('\t') != std::string::npos) return false;
+
+    const std::size_t at = addr.find('@');
+    if (at == std::string::npos || at == 0 || at + 1 >= addr.size()) return false;
+    if (addr.find('@', at + 1) != std::string::npos) return false;   // sirf ek '@'
+
+    out = addr;
+    return true;
+}
+
 } // namespace
 
 SmtpClient::SmtpClient(const SmtpConfig& config) : config_(config) {}
@@ -312,7 +352,11 @@ void SmtpClient::authenticate()
 
 void SmtpClient::mailFrom(const std::string& address)
 {
-    if (!writeLine("MAIL FROM:<" + address + ">")) {
+    std::string target;
+    if (!envelopeAddress(address, target)) {
+        throw MailError("smtp: galat MAIL FROM address: " + address, 0, "");
+    }
+    if (!writeLine("MAIL FROM:<" + target + ">")) {
         throw MailError("smtp: MAIL FROM bhej nahi paye", 0, "");
     }
     expect(2, "MAIL FROM");
@@ -320,7 +364,11 @@ void SmtpClient::mailFrom(const std::string& address)
 
 void SmtpClient::rcptTo(const std::string& address)
 {
-    if (!writeLine("RCPT TO:<" + address + ">")) {
+    std::string target;
+    if (!envelopeAddress(address, target)) {
+        throw MailError("smtp: galat RCPT TO address: " + address, 0, "");
+    }
+    if (!writeLine("RCPT TO:<" + target + ">")) {
         throw MailError("smtp: RCPT TO bhej nahi paye", 0, "");
     }
     expect(2, "RCPT TO");

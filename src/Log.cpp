@@ -388,22 +388,45 @@ void FileSink::rotate()
 
 void MemorySink::write(const LogRecord&, const std::string& formatted)
 {
+    // Logger::log() sinks ko lock ke bahar call karta hai -> sink ko khud lock lagana
+    // padta hai, warna do thread ek hi vector me push_back karte the.
+    std::lock_guard<std::mutex> lock(mutex_);
     lines_.push_back(stripAnsi(formatted));     // plain text, readable back
+}
+
+std::vector<std::string> MemorySink::lines() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return lines_;                              // copy — caller ke paas apna snapshot
+}
+
+std::size_t MemorySink::count() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return lines_.size();
 }
 
 std::string MemorySink::last() const
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     return lines_.empty() ? std::string() : lines_.back();
 }
 
 std::string MemorySink::join(const std::string& sep) const
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     std::string out;
     for (std::size_t i = 0; i < lines_.size(); ++i) {
         if (i > 0) out += sep;
         out += lines_[i];
     }
     return out;
+}
+
+void MemorySink::clear()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    lines_.clear();
 }
 
 // ============================================================

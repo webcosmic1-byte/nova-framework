@@ -22,13 +22,6 @@ bool endsWith(const std::string& text, const std::string& suffix)
             && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-bool isLocalhostOrigin(const std::string& origin)
-{
-    const std::string low = lowerText(origin);
-    return low.rfind("http://localhost", 0) == 0 || low.rfind("http://127.0.0.1", 0) == 0
-            || low.rfind("https://localhost", 0) == 0;
-}
-
 bool allDigits(const std::string& text)
 {
     if (text.empty()) return false;
@@ -76,6 +69,21 @@ bool hostFromOrigin(const std::string& origin, std::string& host)
     if (h.empty()) return false;
     host = h;
     return true;
+}
+
+// allowLocalhost: host ko poora-poora match karo, prefix nahi.
+// Pehle "http://localhost" par prefix match hota tha -> "http://localhost.evil.com"
+// bhi pass ho jata tha aur credentials ke saath echo ho jata tha.
+bool isLocalhostOrigin(const std::string& origin)
+{
+    std::string host;
+    if (!hostFromOrigin(origin, host)) return false;
+    const std::string low = lowerText(origin);
+    const std::size_t schemeEnd = low.find("://");
+    if (schemeEnd == std::string::npos) return false;
+    const std::string scheme = low.substr(0, schemeEnd);
+    if (scheme != "http" && scheme != "https") return false;   // sirf http/https localhost
+    return host == "localhost" || host == "127.0.0.1";
 }
 
 } // namespace

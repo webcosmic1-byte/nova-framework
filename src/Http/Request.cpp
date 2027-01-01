@@ -381,7 +381,10 @@ Request Request::parse(const std::string& raw)
                 firstCl = h.second;
             }
         }
-        // body clamp ke liye valid Content-Length nikalo (digits only, overflow-safe)
+        // body clamp ke liye valid Content-Length nikalo (digits only, overflow-safe).
+        // Galat value (jaise "abc" ya "5, 5") par chup-chaap ignore nahi karte —
+        // warna hasCl false reh jata tha aur poora baaki buffer body ban jata tha.
+        // Server ka parseHeadInfo() bhi aise par 400 deta hai, to yahan bhi throw.
         if (sawCl) {
             bool okDigits = !firstCl.empty();
             std::size_t parsed = 0;
@@ -390,10 +393,11 @@ Request Request::parse(const std::string& raw)
                 if (parsed > (static_cast<std::size_t>(-1) - 9) / 10) { okDigits = false; break; }
                 parsed = parsed * 10 + static_cast<std::size_t>(c - '0');
             }
-            if (okDigits) {
-                hasCl = true;
-                declaredLength = parsed;
+            if (!okDigits) {
+                throw HttpError("Http::Request: bad Content-Length \"" + firstCl + "\"");
             }
+            hasCl = true;
+            declaredLength = parsed;
         }
     }
 

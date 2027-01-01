@@ -41,6 +41,57 @@ std::string quoteParam(const std::string& value)
     return "\"" + out + "\"";
 }
 
+std::string trimSpaces(const std::string& text)
+{
+    const std::size_t first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) return std::string();
+    const std::size_t last = text.find_last_not_of(" \t");
+    return text.substr(first, last - first + 1);
+}
+
+// Address check: SMTP command injection (CRLF) aur "<>" tod-fod dono rokta hai.
+// "user@example.com" aur "Alice <alice@example.com>" — dono form valid hain,
+// kyunki angle brackets ke andar wala hissa hi asli address hota hai.
+bool validAddress(const std::string& address)
+{
+    if (address.empty()) return false;
+    for (char c : address) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 0x20 || u == 0x7f) return false;      // CR / LF / control chars
+    }
+
+    std::string addr = address;
+    const std::size_t lt = address.find('<');
+    if (lt != std::string::npos) {
+        const std::size_t gt = address.find('>', lt + 1);
+        if (gt == std::string::npos) return false;
+        if (address.find('<', lt + 1) != std::string::npos) return false;
+        if (address.find('>', gt + 1) != std::string::npos) return false;
+        addr = trimSpaces(address.substr(lt + 1, gt - lt - 1));
+    } else if (address.find('>') != std::string::npos) {
+        return false;
+    }
+
+    if (addr.empty()) return false;
+    if (addr.find(' ') != std::string::npos || addr.find('\t') != std::string::npos) return false;
+    const std::size_t at = addr.find('@');
+    if (at == std::string::npos || at == 0 || at + 1 >= addr.size()) return false;
+    if (addr.find('@', at + 1) != std::string::npos) return false;   // sirf ek '@'
+    return true;
+}
+
+// header field-name: printable US-ASCII, ':' / space / control chars nahi
+// (warna addHeader("X-Tag\r\nBcc: attacker@evil.com", "v") asli Bcc: header bana deta tha)
+bool validHeaderName(const std::string& name)
+{
+    if (name.empty()) return false;
+    for (char c : name) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u <= 0x20 || u >= 0x7f || c == ':') return false;
+    }
+    return true;
+}
+
 std::string randomBoundary(const char* suffix)
 {
     // chhota boundary (23 char) — Content-Type header fold na ho
@@ -229,11 +280,42 @@ std::string rfc5322Date(std::time_t when)
 
 // ---- Message fluent setters ----
 
-Message& Message::setFrom(const std::string& address) { from = address; return *this; }
-Message& Message::addTo(const std::string& address) { to.push_back(address); return *this; }
-Message& Message::addCc(const std::string& address) { cc.push_back(address); return *this; }
-Message& Message::addBcc(const std::string& address) { bcc.push_back(address); return *this; }
-Message& Message::setReplyTo(const std::string& address) { replyTo = address; return *this; }
+Message& Message::setFrom(const std::string& address)
+{
+    // galat address par MailError — CRLF wala address SMTP command inject kar sakta tha
+    if (!validAddress(address)) throw MailError("mail: galat 'from' address: " + address);
+    from = address;
+    return *this;
+}
+
+Message& Message::addTo(const std::string& address)
+{
+    if (!validAddress(address)) throw MailError("mail: galat 'to' address: " + address);
+    to.push_back(address);
+    return *this;
+}
+
+Message& Message::addCc(const std::string& address)
+{
+    if (!validAddress(address)) throw MailError("mail: galat 'cc' address: " + address);
+    cc.push_back(address);
+    return *this;
+}
+
+Message& Message::addBcc(const std::string& address)
+{
+    if (!validAddress(address)) throw MailError("mail: galat 'bcc' address: " + address);
+    bcc.push_back(address);
+    return *this;
+}
+
+Message& Message::setReplyTo(const std::string& address)
+{
+    if (!validAddress(address)) throw MailError("mail: galat 'reply-to' address: " + address);
+    replyTo = address;
+    return *this;
+}
+
 Message& Message::setSubject(const std::string& value) { subject = value; return *this; }
 Message& Message::setText(const std::string& body) { text = body; return *this; }
 Message& Message::setHtml(const std::string& body) { html = body; return *this; }
@@ -252,6 +334,8 @@ Message& Message::attach(const std::string& filename, const std::string& content
 
 Message& Message::addHeader(const std::string& name, const std::string& value)
 {
+    // naam me CR/LF/':' / control char ho to header injection -> seedha reject
+    if (!validHeaderName(name)) throw MailError("mail: galat header name: " + name);
     extraHeaders.emplace_back(name, value);
     return *this;
 }
@@ -368,6 +452,8 @@ std::string Message::headers() const
     out << foldHeader("X-Mailer", "nova-framework");
 
     for (const auto& entry : extraHeaders) {
+        // extraHeaders public hai — direct push_back se aaya kharab naam bhi yahan drop
+        if (!validHeaderName(entry.first)) continue;
         out << foldHeader(entry.first, entry.second);
     }
     return out.str();

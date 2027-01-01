@@ -56,7 +56,7 @@ try {
 | `anthropicVersion` | `2023-06-01` | Anthropic ka `anthropic-version` header |
 | `temperature` | `-1` | `< 0` = bhejo hi nahi (provider ka default) |
 | `maxTokens` | `0` | `0` = bhejo hi nahi (Anthropic par 1024 chala jaata hai) |
-| `extraBody` | `{}` | har request ke body me jod diye jaate hain |
+| `extraBody` | `{}` | har request ke body me jod diye jaate hain — `chat()`, `chatStream()` aur `complete()` teeno par |
 | `timeoutSeconds` | `60` | ek HTTP call ka timeout |
 | `maxRetries` | `2` | 429 / 5xx / network error par kitni baar aur |
 | `retryBaseDelayMs` | `200` | exponential backoff ka base (200, 400, 800...) |
@@ -161,6 +161,12 @@ buffer me reh jaati hai, event tab fire hota hai jab blank line aaye. Support:
 
 `StreamAssembler` deltas ko jod ke poora `ChatResponse` deta hai — text,
 tool calls (tukdon me aate hain, index se jude rehte hain) aur usage.
+
+> `config.extraBody` (`setExtraBody()` se set kiya hua `seed`,
+> `reasoning_effort`, `response_format` waghairah) `chatStream()` aur
+> `complete()` me bhi jaata hai — pehle sirf `chat()` me merge hota tha aur
+> streaming path par chup-chaap drop ho jata tha. Request ka apna
+> `ChatRequest::extraBody` config ke upar bhaari padta hai.
 
 > Note: streaming ab asli (incremental) hai. `nova::Http::Client::postStream()`
 > (ya generic `requestStream()`) httplib ke content-receiver se body tukdon me

@@ -166,6 +166,7 @@ public:
     void setHotReload(bool enabled) { hotReload_ = enabled; }
     bool hotReload() const { return hotReload_; }
     int reloadChanged();     // badli hui files dobara load karta hai, count return
+                             // (hot reload off ho to kuch nahi karta, 0 deta hai)
 
     // ---- manage ----
     void unload(const std::string& name);

@@ -124,6 +124,8 @@ Tensor at = Matrix::transpose(a);      // 2-D
 Tensor p  = Matrix::softmax(logits);   // last axis, numerically stable
 std::size_t i = Matrix::argmax(x);     // flat
 std::vector<std::size_t> ai = Matrix::argmax(x, 1);   // axis par
+// argmax(x, axis) ka result squeezed shape ka flat index hai, original axis
+// order me: shape {2,3,4}, axis=0 -> size 12, index j*4+k (transposed nahi)
 double d  = Matrix::dot(a, b);
 double n  = Matrix::norm(a);           // L2
 Tensor inv = Matrix::inverse(a);       // Gauss-Jordan, singular -> AiError

@@ -17,6 +17,10 @@ namespace {
 
 using Opt = Markdown::Options;
 
+// recursion cap — ">>>>..." ya "*_*_*_..." jaisi lambi line stack overflow kara deti thi
+// (Xml / Json / MessagePack / Bson ki tarah Markdown me bhi depth limit chahiye)
+const int kMaxDepth = 64;
+
 bool isSpaceCh(char c)
 {
     return c == ' ' || c == '\t';
@@ -213,10 +217,10 @@ std::size_t findClosing(const std::string& s, std::size_t from, const std::strin
     return std::string::npos;
 }
 
-std::string inlineRender(const std::string& s, const Opt& opt);
+std::string inlineRender(const std::string& s, const Opt& opt, int depth);
 
-bool parseLink(const std::string& s, std::size_t start, bool image, const Opt& opt, std::string& html,
-               std::size_t& next)
+bool parseLink(const std::string& s, std::size_t start, bool image, const Opt& opt, int nest,
+               std::string& html, std::size_t& next)
 {
     const std::size_t n = s.size();
     if (start >= n || s[start] != '[') return false;
@@ -270,20 +274,24 @@ bool parseLink(const std::string& s, std::size_t start, bool image, const Opt& o
     } else {
         html = "<a href=\"" + Html::escape(url) + "\"";
         if (!title.empty()) html += " title=\"" + Html::escape(title) + "\"";
-        html += ">" + inlineRender(label, opt) + "</a>";
+        html += ">" + inlineRender(label, opt, nest + 1) + "</a>";
     }
     next = pclose + 1;
     return true;
 }
 
-std::string inlineRender(const std::string& s, const Opt& opt)
+std::string inlineRender(const std::string& s, const Opt& opt, int depth)
 {
+    // bahut gehra nested emphasis -> aage recurse mat karo, plain text (escaped) hi do
+    if (depth > kMaxDepth) return Html::escape(s);
+
     std::string out;
     out.reserve(s.size() + 16);
     std::string text;
-    auto flush = [&out, &text]() {
+    auto flush = [&out, &text, &opt]() {
         if (!text.empty()) {
-            out += Html::escape(text);
+            // escapeHtml = false par raw HTML jaane do (pehle dono branch ek jaise the)
+            out += opt.escapeHtml ? Html::escape(text) : text;
             text.clear();
         }
     };
@@ -338,7 +346,7 @@ std::string inlineRender(const std::string& s, const Opt& opt)
         if (c == '!' && i + 1 < n && s[i + 1] == '[') {
             std::string html;
             std::size_t next = 0;
-            if (parseLink(s, i + 1, true, opt, html, next)) {
+            if (parseLink(s, i + 1, true, opt, depth, html, next)) {
                 flush();
                 out += html;
                 i = next;
@@ -351,7 +359,7 @@ std::string inlineRender(const std::string& s, const Opt& opt)
         if (c == '[') {
             std::string html;
             std::size_t next = 0;
-            if (parseLink(s, i, false, opt, html, next)) {
+            if (parseLink(s, i, false, opt, depth, html, next)) {
                 flush();
                 out += html;
                 i = next;
@@ -384,9 +392,10 @@ std::string inlineRender(const std::string& s, const Opt& opt)
                 }
             }
             if (opt.escapeHtml) {
-                text.push_back('<');
+                text.push_back('<');          // flush par escape ho jayega
             } else {
-                text.push_back('<');
+                flush();
+                out.push_back('<');           // raw HTML allowed hai
             }
             ++i;
             continue;
@@ -417,7 +426,7 @@ std::string inlineRender(const std::string& s, const Opt& opt)
                 if (close == std::string::npos) continue;
                 const std::string inner = s.substr(i + d, close - (i + d));
                 flush();
-                const std::string innerHtml = inlineRender(inner, opt);
+                const std::string innerHtml = inlineRender(inner, opt, depth + 1);
                 if (c == '~') out += "<del>" + innerHtml + "</del>";
                 else if (d == 1) out += "<em>" + innerHtml + "</em>";
                 else if (d == 2) out += "<strong>" + innerHtml + "</strong>";
@@ -441,9 +450,9 @@ std::string inlineRender(const std::string& s, const Opt& opt)
 
 // ---------------- blocks ----------------
 
-std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt);
+std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt, int depth);
 
-std::string renderParagraph(const std::vector<std::string>& para, const Opt& opt)
+std::string renderParagraph(const std::vector<std::string>& para, const Opt& opt, int depth)
 {
     std::string html;
     for (std::size_t k = 0; k < para.size(); ++k) {
@@ -455,13 +464,13 @@ std::string renderParagraph(const std::vector<std::string>& para, const Opt& opt
             hard = true;
             body.pop_back();
         }
-        html += inlineRender(trimBoth(body), opt);
+        html += inlineRender(trimBoth(body), opt, depth + 1);
         if (k + 1 < para.size()) html += (hard || opt.hardBreaks) ? "<br>\n" : "\n";
     }
     return "<p>" + html + "</p>\n";
 }
 
-std::string renderList(const std::vector<std::string>& lines, std::size_t& i, const Opt& opt)
+std::string renderList(const std::vector<std::string>& lines, std::size_t& i, const Opt& opt, int depth)
 {
     struct Item {
         std::string text;
@@ -521,9 +530,9 @@ std::string renderList(const std::vector<std::string>& lines, std::size_t& i, co
     }
     for (const Item& item : items) {
         out += "<li>";
-        out += inlineRender(trimBoth(item.text), opt);
+        out += inlineRender(trimBoth(item.text), opt, depth + 1);
         if (!item.sub.empty()) {
-            out += "\n" + renderBlocks(item.sub, opt);
+            out += "\n" + renderBlocks(item.sub, opt, depth + 1);
         }
         out += "</li>\n";
     }
@@ -531,7 +540,7 @@ std::string renderList(const std::vector<std::string>& lines, std::size_t& i, co
     return out;
 }
 
-std::string renderTable(const std::vector<std::string>& lines, std::size_t& i, const Opt& opt)
+std::string renderTable(const std::vector<std::string>& lines, std::size_t& i, const Opt& opt, int depth)
 {
     const std::vector<std::string> header = splitRow(lines[i]);
     const std::vector<std::string> delim = splitRow(lines[i + 1]);
@@ -560,14 +569,14 @@ std::string renderTable(const std::vector<std::string>& lines, std::size_t& i, c
 
     std::string out = "<table>\n<thead>\n<tr>";
     for (std::size_t k = 0; k < cols; ++k) {
-        out += cellOpen(k, true) + inlineRender(trimBoth(header[k]), opt) + "</th>";
+        out += cellOpen(k, true) + inlineRender(trimBoth(header[k]), opt, depth + 1) + "</th>";
     }
     out += "</tr>\n</thead>\n<tbody>\n";
     for (const std::vector<std::string>& row : rows) {
         out += "<tr>";
         for (std::size_t k = 0; k < cols; ++k) {
             const std::string cell = k < row.size() ? row[k] : std::string();
-            out += cellOpen(k, false) + inlineRender(trimBoth(cell), opt) + "</td>";
+            out += cellOpen(k, false) + inlineRender(trimBoth(cell), opt, depth + 1) + "</td>";
         }
         out += "</tr>\n";
     }
@@ -594,8 +603,18 @@ bool startsBlock(const std::vector<std::string>& lines, std::size_t i, const Opt
     return false;
 }
 
-std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt)
+std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt, int depth)
 {
+    if (depth > kMaxDepth) {
+        // itna gehra nesting? aage parse mat karo — seedha escaped text de do
+        std::string flat;
+        for (std::size_t k = 0; k < lines.size(); ++k) {
+            if (k > 0) flat += "\n";
+            flat += Html::escape(lines[k]);
+        }
+        return flat;
+    }
+
     std::string out;
     std::size_t i = 0;
     while (i < lines.size()) {
@@ -628,7 +647,7 @@ std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt)
         const int hl = headingLevel(line, content);
         if (hl > 0) {
             const std::string tag = std::to_string(hl);
-            out += "<h" + tag + ">" + inlineRender(content, opt) + "</h" + tag + ">\n";
+            out += "<h" + tag + ">" + inlineRender(content, opt, depth + 1) + "</h" + tag + ">\n";
             ++i;
             continue;
         }
@@ -654,13 +673,13 @@ std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt)
                     break;
                 }
             }
-            out += "<blockquote>\n" + renderBlocks(inner, opt) + "</blockquote>\n";
+            out += "<blockquote>\n" + renderBlocks(inner, opt, depth + 1) + "</blockquote>\n";
             continue;
         }
 
         if (opt.tables && i + 1 < lines.size() && line.find('|') != std::string::npos &&
             isTableDelimiterRow(lines[i + 1])) {
-            out += renderTable(lines, i, opt);
+            out += renderTable(lines, i, opt, depth);
             continue;
         }
 
@@ -669,7 +688,7 @@ std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt)
         std::size_t ind = 0;
         long num = 0;
         if (isListItem(line, o, c, ind, num)) {
-            out += renderList(lines, i, opt);
+            out += renderList(lines, i, opt, depth);
             continue;
         }
 
@@ -679,7 +698,7 @@ std::string renderBlocks(const std::vector<std::string>& lines, const Opt& opt)
             para.push_back(lines[i]);
             ++i;
         }
-        if (!para.empty()) out += renderParagraph(para, opt);
+        if (!para.empty()) out += renderParagraph(para, opt, depth);
     }
     return out;
 }
@@ -707,7 +726,7 @@ std::vector<std::string> splitLines(const std::string& text)
 
 std::string Markdown::render(const std::string& markdown, const Options& options)
 {
-    return renderBlocks(splitLines(markdown), options);
+    return renderBlocks(splitLines(markdown), options, 0);
 }
 
 std::string Markdown::render(const std::string& markdown)
@@ -722,7 +741,7 @@ std::string Markdown::renderToHtml(const std::string& markdown)
 
 std::string Markdown::renderInline(const std::string& text)
 {
-    return inlineRender(text, Options{});
+    return inlineRender(text, Options{}, 0);
 }
 
 } // namespace nova

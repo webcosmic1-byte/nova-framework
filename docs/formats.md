@@ -57,6 +57,10 @@ nova::Ini::parseFile("config.ini");
 
 `;` aur `#` comment; section se pehle wali keys `""` section me; quotes hata diye jaate hain.
 
+`dump()` keys/values ki tarah **section naam** ko bhi escape karta hai: normal naam
+(`[server]`) byte-identical rehta hai, par newline / `]` / `#` / `;` / quote wale naam
+quote ho jate hain (`["a]b"]`) — isliye `parse(dump())` wapas wahi section deta hai.
+
 ## Toml
 
 ```cpp
@@ -111,6 +115,13 @@ single-quoted / double-quoted scalars, block scalars (`|` aur `>`), flow
 sequences `[a, b]`, flow maps `{a: 1}`, comments `#`, null/true/false/numbers,
 `---` (pehla document).
 
+Do baatein dhyan me rakho:
+
+* **Folded (`>`) me khaali line newline rehti hai** — `"a\n\nb"` folded style me
+  `"a\n\nb"` hi rehta hai, space se join nahi hota (sirf non-blank lines fold hoti hain).
+* **Number strict hai** — poora scalar number hona chahiye. `x: 1e` / `x: 1e+` string
+  rehta hai (pehle `1.0` ban jata tha), `x: 1e3` float hi hai.
+
 ## Xml
 
 ```cpp
@@ -152,6 +163,28 @@ nova::HtmlParser::query(doc, "a, h1");            // comma list
 Selector: tag, `#id`, `.class`, `[attr]`, `[attr=value]`, `*`, descendant `a b`,
 child `a > b`, comma list. Parsing lenient hai: void tags (`br`, `img`, ...),
 implicit close (`<p>`, `<li>`, `<td>`), comments, `<script>`/`<style>` raw text.
+
+Tree ki depth **256** par cap hai — `<div>` x 100k jaisa untrusted HTML gehra tree nahi
+banata (cap ke aage ke elements flat siblings ban jate hain, text waisa hi milta hai),
+isliye `innerText()` / `query()` ka recursion stack overflow nahi hota. Xml ka bhi wahi
+limit hai.
+
+## Markdown
+
+```cpp
+#include <nova/Format/Markdown.hpp>
+
+nova::Markdown::Options opt;
+opt.escapeHtml = false;          // raw HTML allowed (default true = escape)
+std::string html = nova::Markdown::render(md, opt);
+```
+
+* `escapeHtml = true` (default): markdown me likha `<script>` text ban ke dikhta hai.
+  `escapeHtml = false`: raw HTML jaisa hai waisa nikalta hai (inline code, link URL/alt
+  aur fenced code phir bhi escape hote hain).
+* Recursion depth **64** par cap hai — `>>>>>>...` ya `*_*_*_...` jaisi lambi line
+  stack overflow nahi karti; cap ke baad ka content escaped plain text ban jata hai.
+  (Xml / Json / MessagePack / Bson me bhi wahi depth guard hai.)
 
 ## Uri
 

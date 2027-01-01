@@ -30,6 +30,38 @@ std::string joinIdentifiers(const Dialect& dialect, const std::vector<std::strin
     return out;
 }
 
+// MySQL string literal ke andar '\' escape character hai: DEFAULT 'C:\temp'
+// me '\t' tab ban jaata hai aur 'foo\' closing quote kha jaata hai (syntax
+// error ya DDL injection). SQLite/PostgreSQL me backslash normal character
+// hai, isliye wahan purana output byte-identical rehta hai.
+std::string mysqlEscapeText(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (char c : text) {
+        switch (c) {
+        case '\\': out += "\\\\"; break;
+        case '\0': out += "\\0"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        // quote ko `''` se (backslash se nahi) — NO_BACKSLASH_ESCAPES me bhi safe
+        case '\'': out += "''"; break;
+        default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+// DEFAULT ke liye literal — dialect ke hisaab se. SQLite/Postgres me wahi
+// Schema::literal() jo pehle tha (output bilkul same), MySQL me extra escape.
+std::string defaultLiteral(const Dialect& dialect, const Value& value)
+{
+    if (!dialect.isMySql() || value.type() != Value::Type::Text) {
+        return Schema::literal(value);
+    }
+    return "'" + mysqlEscapeText(value.toText()) + "'";
+}
+
 std::string joinNames(const std::vector<std::string>& names, const char* sep)
 {
     std::string out;
@@ -248,7 +280,8 @@ std::string Column::definitionImpl(bool withUnique) const
         if (dialect_.isPostgres() && boolColumn && default_.type() == Value::Type::Int) {
             out += default_.toInt() != 0 ? " DEFAULT TRUE" : " DEFAULT FALSE";
         } else {
-            out += " DEFAULT " + Schema::literal(default_);
+            // dialect ke hisaab se: MySQL me backslash escape hota hai
+            out += " DEFAULT " + defaultLiteral(dialect_, default_);
         }
     }
     if (!refTable_.empty()) {

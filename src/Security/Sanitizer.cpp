@@ -439,10 +439,13 @@ std::string HtmlSanitizer::sanitize(const std::string& html) const
         if (dropTags_.count(name) > 0) {
             if (stripDisallowedContent_ && !isVoidTag(name)) {
                 const std::string needle = "</" + name;
+                // lowercase(html) ek hi baar banao — pehle har iteration me poori string
+                // dobara ban rahi thi (quadratic).
+                const std::string lowHtml = lowercase(html);
                 std::size_t search = afterTag;
                 std::size_t found = std::string::npos;
                 while (true) {
-                    const std::size_t pos = lowercase(html).find(needle, search);
+                    const std::size_t pos = lowHtml.find(needle, search);
                     if (pos == std::string::npos) {
                         break;
                     }
@@ -525,9 +528,12 @@ std::string HtmlSanitizer::sanitize(const std::string& html) const
                 if (!hasValue || !urlAllowed(value)) {
                     continue;             // javascript: / vbscript: / data: out
                 }
-                // "data:image/..." img ke liye bhi default me nahi (allowUrlScheme se kholo)
+                // "data:image/..." img ke liye bhi default me nahi (allowUrlScheme("data") se kholo)
                 // tab/newline wala "da\tta:" bhi pakdo — browser isko strip kar deta hai
-                if (lowercase(stripUrlNoise(value)).compare(0, 5, "data:") == 0) {
+                // (scheme explicitly allow kiya ho to ye extra rejection skip karo —
+                //  warna allowUrlScheme("data") ka koi asar hi nahi hota tha)
+                if (schemes_.find("data") == schemes_.end()
+                    && lowercase(stripUrlNoise(value)).compare(0, 5, "data:") == 0) {
                     continue;
                 }
             }

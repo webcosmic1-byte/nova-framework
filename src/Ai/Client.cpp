@@ -44,6 +44,17 @@ int retryAfterMs(const TransportResponse& response)
     }
 }
 
+// client-level extraBody ko request ke extraBody me merge karo.
+// Request ki apni value jeetti hai; config ke fields sab paths par jaate hain
+// (chat, chatStream, complete) — pehle sirf chat() me merge hota tha.
+Json mergeExtraBody(const Json& configExtra, const Json& requestExtra)
+{
+    if (!configExtra.isObject()) return requestExtra;
+    Json merged = configExtra;
+    if (requestExtra.isObject()) merged.update(requestExtra);
+    return merged;
+}
+
 } // namespace
 
 // ============================================================
@@ -332,11 +343,7 @@ ChatResponse AiClient::chat(const ChatRequest& request)
     // config-level default tab jab request me diya hi na ho
     if (req.temperature < 0.0 && config_.temperature >= 0.0) req.temperature = config_.temperature;
     if (req.maxTokens <= 0 && config_.maxTokens > 0) req.maxTokens = config_.maxTokens;
-    if (config_.extraBody.isObject()) {
-        Json merged = config_.extraBody;
-        if (req.extraBody.isObject()) merged.update(req.extraBody);
-        req.extraBody = merged;
-    }
+    req.extraBody = mergeExtraBody(config_.extraBody, req.extraBody);
 
     const Json body = ProviderMapper::buildChatBody(config_.provider, req, model);
     const TransportRequest http =
@@ -373,8 +380,10 @@ ChatResponse AiClient::complete(const std::string& prompt, const std::string& mo
 {
     const std::string useModel = model.empty() ? config_.model : model;
 
-    const Json body = ProviderMapper::buildCompletionBody(
+    Json body = ProviderMapper::buildCompletionBody(
         config_.provider, useModel, prompt, config_.maxTokens, config_.temperature);
+    // legacy /completions par bhi client-level extraBody lage (chat/chatStream jaisa)
+    if (config_.extraBody.isObject()) body.update(config_.extraBody);
     const TransportRequest http =
         buildRequest(ProviderMapper::completionsPath(config_.provider), body, false);
 
@@ -422,6 +431,9 @@ ChatResponse AiClient::chatStream(const ChatRequest& request, const DeltaHandler
 
     if (req.temperature < 0.0 && config_.temperature >= 0.0) req.temperature = config_.temperature;
     if (req.maxTokens <= 0 && config_.maxTokens > 0) req.maxTokens = config_.maxTokens;
+    // streaming path par bhi config_.extraBody jaana chahiye (seed, reasoning_effort,
+    // response_format waghairah) — pehle yahan silently drop ho jata tha.
+    req.extraBody = mergeExtraBody(config_.extraBody, req.extraBody);
     req.stream = true;
 
     const Json body = ProviderMapper::buildChatBody(config_.provider, req, model);

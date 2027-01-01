@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include <nova/Http/Cookie.hpp>
+
 namespace nova {
 namespace Http3 {
 namespace Message {
@@ -121,6 +123,22 @@ std::vector<Qpack::Field> responseToFields(const nova::Http::Response& response)
         }
         fields.emplace_back(name, kv.second);
     }
+    // Response::setCookie() cookies ko alag cookies_ vector me rakhta hai (headers()
+    // me nahi), isliye HTTP/2 ki tarah yahan bhi ek-ek "set-cookie" field banti hai.
+    // Pehle HTTP/3 par Set-Cookie bilkul hi nahi jati thi.
+    for (const std::string& cookie : response.cookieHeaders()) {
+        std::string value = cookie;
+        if (value.size() >= 11 && lowerName(value.substr(0, 11)) == "set-cookie:") {
+            value.erase(0, 11);
+        }
+        while (!value.empty() && value[0] == ' ') {
+            value.erase(0, 1);
+        }
+        if (value.empty()) {
+            continue;
+        }
+        fields.emplace_back("set-cookie", value);
+    }
     return fields;
 }
 
@@ -129,6 +147,7 @@ bool fieldsToResponse(const std::vector<Qpack::Field>& fields, nova::Http::Respo
     int status = 0;
     bool hasStatus = false;
     std::vector<Qpack::Field> regular;
+    std::vector<std::string> setCookies;
 
     for (const Qpack::Field& field : fields) {
         if (isPseudo(field.name)) {
@@ -142,6 +161,12 @@ bool fieldsToResponse(const std::vector<Qpack::Field>& fields, nova::Http::Respo
             }
             continue;
         }
+        // set-cookie ko headers me mat daalo — addHeader() duplicate naam ko
+        // ", " se jod deta hai, to do cookies ek hi unparseable line ban jati thin.
+        if (lowerName(field.name) == "set-cookie") {
+            setCookies.push_back(field.value);
+            continue;
+        }
         regular.push_back(field);
     }
 
@@ -153,6 +178,13 @@ bool fieldsToResponse(const std::vector<Qpack::Field>& fields, nova::Http::Respo
     response.setProtocol("HTTP/3");
     for (const Qpack::Field& field : regular) {
         response.addHeader(field.name, field.value);
+    }
+    for (const std::string& cookie : setCookies) {
+        const nova::Cookie parsed = nova::Cookie::parse(cookie);
+        if (parsed.name().empty()) {
+            continue;          // khaali naam wali cookie bekaar hai
+        }
+        response.setCookie(parsed);
     }
     out = response;
     return true;

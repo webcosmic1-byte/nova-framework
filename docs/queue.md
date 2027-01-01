@@ -191,8 +191,22 @@ Folder structure:
 
 * `<seq>` 10 digit zero-padded counter hai — file ke naam se hi FIFO order
   milta hai, isliye doosra instance bhi wahi order dekhta hai.
-* File atomic likhi jaati hai (temp file + rename), isliye adhoori file
+* File atomic likhi jaati hai (temp file + exclusive create), isliye adhoori file
   nahi banti; kharab file padhne par chhod di jaati hai, crash nahi hota.
+* **Do process / do worker ek saath wahi folder use kar sakte hain:**
+  * nayi job file **exclusive create** hoti hai (POSIX par temp + `link()`,
+    Windows par `_O_CREAT|_O_EXCL`). Naam pehle se ho (EEXIST) to agla
+    sequence number liya jaata hai — kisi doosre process ki job overwrite
+    nahi hoti.
+  * `pop()` pehle file ka naam badal kar **claim** karta hai
+    (`<seq>_<id>.json.claimed-<pid>-<n>` — `rename()` atomic hai), phir
+    padhta hai. Isliye do worker ek hi job nahi chala sakte; jo pehle
+    rename karta hai wahi jeetta hai. Claimed file `.json` par khatam nahi
+    hoti, isliye wo listing/ginti me nahi aati.
+  * job abhi due nahi hai to claim ki hui file wapas usi naam par (ya naye
+    sequence par) rakh di jaati hai.
+  * likhna/rename fail ho to `FileIoError` aata hai — chup-chaap job gum nahi
+    hoti (pehle temp delete ho jaata tha aur `push()` success bolta tha).
 * `delay`, `attempts`, `lastError` — sab disk par rehta hai, process restart
   ke baad bhi waisa hi.
 

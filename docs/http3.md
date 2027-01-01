@@ -182,6 +182,10 @@ dec.decode(block, fields);                  // true = theek
   literal name — yaani jo bhi sabse chhota ho.
 - Decoder blocked streams handle nahi karta: agar `RIC > totalInserts` hai to
   `decode()` `false` deta hai (peer ko pehle encoder stream bhejna hoga).
+- Encoder stream ke `Insert With Name Reference` me `T=0` (dynamic) ka index
+  **relative** hota hai (RFC 9204 §4.3.2, relative `0` = sabse naya insert).
+  Decoder use pehle `insertCount() - index - 1` me convert karta hai, phir
+  absolute index se lookup karta hai (Duplicate instruction bhi wahi karta hai).
 - Dynamic section decode hone par decoder stream ke liye ek Section
   Acknowledgment taiyar ho jata hai — `dec.takeDecoderStream()` se lo.
   (Stream id filhal `0` hardcoded hai, kyunki ek connection par ek hi
@@ -210,6 +214,16 @@ nova::Http3::Message::fieldsToRequest(fields, back);   // wapas Request
 - `Host` header ki jagah `:authority` jata hai.
 - Response: `Message::responseToFields(res)` -> `:status 200` + headers.
   Body alag `DATA` frame me jata hai (mapping body ko chhoota nahi).
+- **Set-Cookie**: `Response::setCookie()` cookies ko alag `cookies_` vector me
+  rakhta hai (`headers()` me nahi), isliye `responseToFields()` har cookie ke
+  liye ek alag `set-cookie` field banata hai (bilkul HTTP/2 path jaisa), aur
+  `fieldsToResponse()` unhe `setCookie()` se wapas cookie banata hai —
+  `addHeader()` se nahi, warna do cookies ek hi comma-joined line ban jati thin:
+
+      set-cookie: a=1; Path=/        <- sahi
+      set-cookie: b=2; Path=/
+
+      set-cookie: a=1; Path=/, b=2; Path=/   <- pehle aisa ban jata tha (galat)
 
 ### Alt-Svc
 

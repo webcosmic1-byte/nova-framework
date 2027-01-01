@@ -185,6 +185,9 @@ AssetHandle<std::vector<std::uint8_t>> AssetManager::loadBinary(const std::strin
 
 int AssetManager::reloadChanged()
 {
+    // hot reload off hai to flag ko izzat do — kuch bhi reload nahi karte
+    if (!hotReload_) { return 0; }
+
     int changed = 0;
     for (auto& perType : cache_) {
         for (auto& entry : perType.second) {

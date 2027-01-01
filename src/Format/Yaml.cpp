@@ -30,6 +30,30 @@ bool isNullWord(const std::string& s)
     return s.empty() || s == "~" || s == "null" || s == "Null" || s == "NULL";
 }
 
+// number tabhi maano jab poora string number ho — pehle std::stod bina consumed
+// length dekhe chalta tha, isliye "1e" jaisa adhura input bhi 1.0 ban jata tha
+// (Toml.cpp bhi yahi `used == clean.size()` check karta hai)
+bool parseNumberStrict(const std::string& raw, bool isFloat, Json& out)
+{
+    if (raw.empty()) return false;
+    try {
+        std::size_t used = 0;
+        if (isFloat) {
+            const double value = std::stod(raw, &used);
+            if (used != raw.size()) return false;
+            out = Json(value);
+            return true;
+        }
+        const long long value = std::stoll(raw, &used);
+        if (used != raw.size()) return false;
+        out = Json(value);
+        return true;
+    } catch (...) {
+        // bahut bada number -> string hi rehne do
+        return false;
+    }
+}
+
 // quoted string ke andar ka ':' na ho — simple check
 std::size_t findMappingColon(const std::string& line)
 {
@@ -248,12 +272,8 @@ private:
             numeric = false;
         }
         if (numeric) {
-            try {
-                if (hasDot || hasExp) return Json(std::stod(raw));
-                return Json(static_cast<long long>(std::stoll(raw)));
-            } catch (...) {
-                // bahut bada number -> string hi rehne do
-            }
+            Json number;
+            if (parseNumberStrict(raw, hasDot || hasExp, number)) return number;
         }
         return Json(raw);
     }
@@ -295,11 +315,8 @@ Json parseScalarText(const std::string& rawIn)
             numeric = false;
         }
         if (numeric) {
-            try {
-                if (hasDot || hasExp) return Json(std::stod(raw));
-                return Json(static_cast<long long>(std::stoll(raw)));
-            } catch (...) {
-            }
+            Json number;
+            if (parseNumberStrict(raw, hasDot || hasExp, number)) return number;
         }
     }
     return Json(raw);
@@ -578,7 +595,12 @@ private:
 
         std::string out;
         for (std::size_t k = 0; k < parts.size(); ++k) {
-            if (k > 0) out += folded ? " " : "\n";
+            if (k > 0) {
+                // folded (>) me khaali line space se join nahi hoti — wo newline hai
+                // (pehle "a\n\nb" -> "a  b" ban jata tha)
+                const bool blankEdge = parts[k].empty() || parts[k - 1].empty();
+                out += (folded && !blankEdge) ? " " : "\n";
+            }
             out += parts[k];
         }
         if (strip) return Json(out);              // |- : koi aakhir newline nahi

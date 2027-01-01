@@ -144,15 +144,18 @@ public:
 class MemorySink : public LogSink {
 private:
     std::vector<std::string> lines_;
+    mutable std::mutex mutex_;    // do thread ek hi sink par log karein to bhi safe
 
 public:
     void write(const LogRecord& record, const std::string& formatted) override;
 
-    const std::vector<std::string>& lines() const { return lines_; }
-    std::size_t count() const { return lines_.size(); }
+    // snapshot: lock ke andar copy milti hai (pehle reference bahar leak hota tha
+    // aur doosra thread usi vector ko badal deta tha -> data race)
+    std::vector<std::string> lines() const;
+    std::size_t count() const;
     std::string last() const;
     std::string join(const std::string& sep = "\n") const;
-    void clear() { lines_.clear(); }
+    void clear();
 };
 
 // ============================================================

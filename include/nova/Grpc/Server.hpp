@@ -65,9 +65,13 @@ private:
     struct StreamState {
         std::string headerBlock;
         std::string body;
+        // header block jis order me aaya usi order me decode hote hi yahan rakha jata hai
+        std::vector<Http::Hpack::HeaderField> fields;
         bool gotHeaders = false;
+        bool decoded = false;      // HPACK block decode ho chuka (arrival order me)
         bool endStream = false;
         bool responded = false;
+        bool refused = false;      // MAX_CONCURRENT_STREAMS se zyada -> RST_STREAM
     };
 
     const Registry& registry_;
@@ -94,6 +98,8 @@ private:
     void onPing(const Http::Http2::Frame& f);
 
     void dispatch(std::uint32_t streamId);
+    // header block poora aaya (END_HEADERS) — turant, arrival order me decode karo
+    void finishHeaderBlock(std::uint32_t streamId);
     void sendStatus(std::uint32_t streamId, const Status& status, const std::string& payload);
     void send(std::uint32_t streamId, std::uint8_t type, std::uint8_t flags, const std::string& payload);
     void fail(std::uint32_t errorCode, const std::string& debug);

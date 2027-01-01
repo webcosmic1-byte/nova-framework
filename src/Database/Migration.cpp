@@ -9,9 +9,39 @@
 #include <nova/Database/ResultSet.hpp>
 #include <nova/Database/Schema.hpp>
 
+#include <exception>
 #include <utility>
 
 namespace nova {
+
+namespace {
+
+// rollback ke baad original error aage bhejo. SQLite/PostgreSQL par wahi
+// exception (DDL wapas ho gaya, behaviour pehle jaisa). MySQL par rollback
+// kuch wapas nahi laata (har DDL se pehle implicit COMMIT), isliye wahan
+// saaf message dete hain ki partial state ho sakta hai — chup-chaap ye
+// dikhana ki sab rollback ho gaya, galat hoga (finding #24).
+[[noreturn]] void rethrowAfterRollback(const std::string& name, const Dialect& dialect,
+                                       std::exception_ptr error)
+{
+    if (Migrator::ddlIsTransactional(dialect)) {
+        std::rethrow_exception(error);
+    }
+    std::string original = "unknown error";
+    try {
+        std::rethrow_exception(error);
+    } catch (const std::exception& e) {
+        original = e.what();
+    } catch (...) {
+        // non-std::exception — generic message hi theek hai
+    }
+    throw DbError("migration '" + name + "' fail hua: " + original +
+                  " — MySQL par DDL rollback nahi hota, isliye aadha kaam ho chuka ho sakta hai "
+                  "(table bani ho par version table me row nahi). Migration ko idempotent rakho "
+                  "(CREATE TABLE IF NOT EXISTS) aur state haath se theek karo.");
+}
+
+} // namespace
 
 
 // ------------------------------------------------------------
@@ -93,6 +123,12 @@ std::string Migrator::repositorySql(const Dialect& dialect, const std::string& t
            + dialect.quoteIdentifier("batch") + " " + dialect.typeName(Dialect::ColumnType::Integer)
            + " NOT NULL, "
            + dialect.quoteIdentifier("ran_at") + " TEXT NOT NULL)";
+}
+
+bool Migrator::ddlIsTransactional(const Dialect& dialect)
+{
+    // MySQL har DDL se pehle implicit COMMIT karta hai -> rollback bekaar
+    return !dialect.isMySql();
 }
 
 std::string Migrator::recordSql(const Dialect& dialect, const std::string& tableName)
@@ -197,16 +233,19 @@ int Migrator::migrate()
         if (done) {
             continue;
         }
-        // Ek migration = ek transaction (SQLite DDL bhi transactional hai).
-        // Throw hua to rollback + rethrow; version table me kuch nahi jaata.
+        // Ek migration = ek transaction (SQLite/PostgreSQL me DDL bhi
+        // transactional hai). Throw hua to rollback + rethrow; version table
+        // me kuch nahi jaata. MySQL par rollback DDL wapas nahi laata —
+        // wahan rethrowAfterRollback() saaf message deta hai (finding #24).
         conn_.begin();
         try {
             migration->up(conn_);
             record(migration->name(), batch);
             conn_.commit();
         } catch (...) {
+            const std::exception_ptr error = std::current_exception();
             conn_.rollback();
-            throw;
+            rethrowAfterRollback(migration->name(), conn_.dialect(), error);
         }
         ++ran;
     }
@@ -249,8 +288,9 @@ int Migrator::rollback()
             forget(found->name());
             conn_.commit();
         } catch (...) {
+            const std::exception_ptr error = std::current_exception();
             conn_.rollback();
-            throw;
+            rethrowAfterRollback(found->name(), conn_.dialect(), error);
         }
         ++rolled;
     }

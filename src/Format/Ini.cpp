@@ -90,6 +90,24 @@ std::size_t findKeyEquals(std::string_view line)
     return std::string_view::npos;
 }
 
+// string ko hamesha quote karke escape karo (\" \\ \n \r \t)
+std::string quotedForm(const std::string& text)
+{
+    std::string q = "\"";
+    for (char ch : text) {
+        switch (ch) {
+        case '\\': q += "\\\\"; break;
+        case '"': q += "\\\""; break;
+        case '\n': q += "\\n"; break;
+        case '\r': q += "\\r"; break;
+        case '\t': q += "\\t"; break;
+        default: q += ch; break;
+        }
+    }
+    q += '"';
+    return q;
+}
+
 // key ya value ko quote/escape karke likho (dump -> parse round-trip safe rahe)
 std::string quoteIni(const std::string& text, bool isKey)
 {
@@ -109,20 +127,67 @@ std::string quoteIni(const std::string& text, bool isKey)
         needQuote = true;
     }
     if (!needQuote) return text;
+    return quotedForm(text);
+}
 
-    std::string q = "\"";
+// section ka naam: normal naam byte-identical rehta hai, par newline / ']' / '[' / '#' / ';'
+// / quote wale naam quote ho jate hain — warna dump() aisa line likhta tha jo parse()
+// reject karta tha ya kisi aur section me padh jata tha
+std::string quoteSection(const std::string& text)
+{
+    bool needQuote = text.empty();
     for (char ch : text) {
-        switch (ch) {
-        case '\\': q += "\\\\"; break;
-        case '"': q += "\\\""; break;
-        case '\n': q += "\\n"; break;
-        case '\r': q += "\\r"; break;
-        case '\t': q += "\\t"; break;
-        default: q += ch; break;
+        if (ch == ']' || ch == '[' || ch == '#' || ch == ';' || ch == '\n' || ch == '\r' ||
+            ch == '"' || ch == '\\') {
+            needQuote = true;
+            break;
         }
     }
-    q += '"';
-    return q;
+    if (!needQuote && (text.front() == ' ' || text.front() == '\t' || text.back() == ' ' ||
+                       text.back() == '\t')) {
+        needQuote = true;
+    }
+    if (!needQuote) return text;
+    return quotedForm(text);
+}
+
+std::string unquote(const std::string& value);
+
+// section header line ("[naam]" + optional comment) ko todo. false = section line nahi hai.
+bool parseSectionHeader(const std::string& line, std::string& name)
+{
+    if (line.empty() || line.front() != '[') return false;
+    std::size_t q = 0;
+    if (line.size() > 1 && (line[1] == '"' || line[1] == '\'')) {
+        // quoted section naam (dump() aise hi likhta hai jab naam me ']' / newline ho)
+        const char quote = line[1];
+        q = 2;
+        while (q < line.size()) {
+            if (quote == '"' && line[q] == '\\' && q + 1 < line.size()) {
+                q += 2;
+                continue;
+            }
+            if (line[q] == quote) break;
+            ++q;
+        }
+        if (q >= line.size()) throw FormatError("Ini::parse: section ka ']' missing: " + line);
+        ++q;   // closing quote ke baad
+        if (q >= line.size() || line[q] != ']')
+            throw FormatError("Ini::parse: section ka ']' missing: " + line);
+        name = unquote(line.substr(1, q - 1));
+        ++q;
+    } else {
+        const std::size_t close = line.rfind(']');
+        if (close == std::string::npos) throw FormatError("Ini::parse: section ka ']' missing: " + line);
+        name = trim(line.substr(1, close - 1));
+        q = close + 1;
+    }
+    // ']' ke baad sirf spaces ya comment allowed hai
+    const std::string rest = trim(line.substr(q));
+    if (!rest.empty() && rest[0] != '#' && rest[0] != ';') {
+        throw FormatError("Ini::parse: section ke baad extra text: " + line);
+    }
+    return true;
 }
 
 std::string unquote(const std::string& value)
@@ -171,20 +236,25 @@ Ini Ini::parse(std::string_view text)
     while (pos <= text.size()) {
         std::size_t end = text.find('\n', pos);
         if (end == std::string_view::npos) end = text.size();
+        // section line ko pehle hi nipat lo — quoted section naam ke andar '#'/'=' ho sakta
+        // hai aur stripComment use comment samajh ke kaat deta tha
+        const std::string rawTrimmed = trim(std::string(text.substr(pos, end - pos)));
+        if (!rawTrimmed.empty() && rawTrimmed.front() == '[') {
+            std::string sectionName;
+            parseSectionHeader(rawTrimmed, sectionName);
+            if (sectionName.empty()) throw FormatError("Ini::parse: khaali section naam");
+            currentSection = sectionName;
+            if (ini.find(currentSection) == nullptr) ini.sections_.push_back(Section{currentSection, {}});
+            pos = end + 1;
+            if (end == text.size()) break;
+            continue;
+        }
+
         const std::string rawLine = stripComment(text.substr(pos, end - pos));
         const std::string line = trim(rawLine);
         pos = end + 1;
 
         if (line.empty()) {
-            if (end == text.size()) break;
-            continue;
-        }
-
-        if (line.front() == '[') {
-            if (line.back() != ']') throw FormatError("Ini::parse: section ka ']' missing: " + line);
-            currentSection = trim(line.substr(1, line.size() - 2));
-            if (currentSection.empty()) throw FormatError("Ini::parse: khaali section naam");
-            if (ini.find(currentSection) == nullptr) ini.sections_.push_back(Section{currentSection, {}});
             if (end == text.size()) break;
             continue;
         }
@@ -323,7 +393,7 @@ std::string Ini::dump() const
 
     for (const auto& section : sections_) {
         if (section.name.empty()) continue;
-        out += '[' + section.name + "]\n";
+        out += '[' + quoteSection(section.name) + "]\n";
         for (const auto& entry : section.entries) {
             // key aur value dono quote/escape hote hain (key me # ; = newline ho to
             // pehle dump() aisa line likhta tha jo parse() wapas nahi padh paata tha)

@@ -605,7 +605,16 @@ bool Decoder::feedEncoderStream(const std::string& data, std::size_t& consumed)
                 table_.insert(named.name, value);
             } else {
                 std::string name;
-                if (!table_.lookupName(index, name)) {
+                // T=0: index dynamic table me RELATIVE hai (RFC 9204 §4.3.2) —
+                // relative 0 = sabse naya insert. table_.lookupName() ABSOLUTE
+                // index leta hai, isliye pehle convert karo (Duplicate instruction
+                // bhi yahi karta hai).
+                const std::uint64_t insertCount = table_.insertCount();
+                if (index >= insertCount) {
+                    pending_.clear();
+                    return false;
+                }
+                if (!table_.lookupName(insertCount - index - 1, name)) {
                     pending_.clear();
                     return false;
                 }

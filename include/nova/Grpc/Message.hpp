@@ -21,6 +21,8 @@ namespace Grpc {
 //  flag = 1 -> compressed (nova ise support NAHI karta — decode par
 //              FrameStatus::Compressed milta hai, aur server INTERNAL
 //              status bhejta hai). Documented limitation hai.
+//  flag = 2..255 -> wire spec me invalid (protocol error) — decode par
+//              FrameStatus::InvalidFlag milta hai.
 //
 //  Ek HTTP/2 stream me ek se zyada message aa sakte hain (streaming);
 //  isliye decodeMessages() poore buffer ko tod kar vector deta hai.
@@ -40,7 +42,8 @@ enum class FrameStatus {
     Ok,          // poora message mil gaya
     Incomplete,  // aur bytes chahiye (buffer chhota hai)
     Compressed,  // flag 1 — compression supported nahi
-    TooLarge     // declared length maxSize se bada
+    TooLarge,    // declared length maxSize se bada
+    InvalidFlag  // flag 2-255 — gRPC wire spec me sirf 0 aur 1 valid hain
 };
 
 // payload ko frame karo (flag 0 + 4 byte big-endian length + payload)

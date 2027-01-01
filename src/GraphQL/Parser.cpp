@@ -76,6 +76,27 @@ private:
     std::size_t i = 0;
     Token cur;
 
+    // nesting cap — GraphQL query attacker-controlled request body hota hai, aur
+    // "{{{{..." / "[[[[" parser ko stack overflow kara deta tha (executor ka
+    // depth > 32 check parse ke BAAD chalta hai, isliye parser me hi rokna padta hai)
+    static const int kMaxDepth = 64;
+    int depth_ = 0;
+
+    void enterDepth()
+    {
+        if (++depth_ > kMaxDepth) fail("nesting bahut gehra hai (max 64)");
+    }
+    void leaveDepth() { --depth_; }
+
+    // har recursive level par ek guard — exception par bhi depth wapas ho jati hai
+    struct DepthGuard {
+        ParserImpl& parser;
+        explicit DepthGuard(ParserImpl& owner) : parser(owner) { parser.enterDepth(); }
+        ~DepthGuard() { parser.leaveDepth(); }
+        DepthGuard(const DepthGuard&) = delete;
+        DepthGuard& operator=(const DepthGuard&) = delete;
+    };
+
     [[noreturn]] void fail(const std::string& message) const
     {
         throw Error("GraphQL syntax error: " + message + " (at position " +
@@ -319,6 +340,7 @@ private:
 
     TypeRef parseType()
     {
+        DepthGuard guard(*this);
         TypeRef t;
         if (isPunct("[")) {
             advance();
@@ -350,6 +372,7 @@ private:
 
     std::vector<Selection> parseSelectionSet()
     {
+        DepthGuard guard(*this);
         std::vector<Selection> out;
         expectPunct("{");
         if (isPunct("}")) fail("empty selection set");
@@ -431,6 +454,7 @@ private:
 
     Value parseValue()
     {
+        DepthGuard guard(*this);
         Value v;
         if (isPunct("$")) {
             advance();

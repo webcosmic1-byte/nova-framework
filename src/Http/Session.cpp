@@ -109,10 +109,14 @@ std::string Session::regenerate()
     // Session fixation fix: pehle sirf id_ badalta tha aur store me purani key par
     // wahi object pada rehta tha — purane cookie se bhi logged-in session mil jata tha.
     // Ab store ko bolo ki purani key hata kar nayi par re-key kare.
-    if (owner_ != nullptr && oldId != id_) {
-        owner_->rekey(oldId, *this);      // andar copy banti hai, isliye `this` safe rehta hai
+    // naya id pehle local me le lo — rekey() purani key wala map node erase kar
+    // deta hai, yaani `*this` uske baad freed memory hai. Pehle `return id_`
+    // freed node se padhta tha (use-after-free).
+    const std::string newId = id_;
+    if (owner_ != nullptr && oldId != newId) {
+        owner_->rekey(oldId, *this);      // iske baad `this` ko chhuo mat
     }
-    return id_;
+    return newId;
 }
 
 // ---- data ----

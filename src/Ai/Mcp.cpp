@@ -557,8 +557,15 @@ void StdioTransport::start()
 
     int inPipe[2] = {-1, -1};                  // parent -> child (child ka stdin)
     int outPipe[2] = {-1, -1};                 // child -> parent (child ka stdout)
-    if (pipe(inPipe) != 0 || pipe(outPipe) != 0) {
+    if (pipe(inPipe) != 0) {
         throw AiError(std::string("StdioTransport: pipe nahi bana: ") + std::strerror(errno));
+    }
+    if (pipe(outPipe) != 0) {
+        // doosra pipe fail (EMFILE/ENFILE) — pehle bane ends leak na hon
+        const std::string reason = std::strerror(errno);
+        ::close(inPipe[0]);
+        ::close(inPipe[1]);
+        throw AiError("StdioTransport: pipe nahi bana: " + reason);
     }
 
     posix_spawn_file_actions_t actions;

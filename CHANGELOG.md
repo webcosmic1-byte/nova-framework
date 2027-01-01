@@ -4,6 +4,55 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (bug report 2027-01-01 — 34 findings: 2 critical, 11 high, 14 medium, 7 low)
+
+- **Http/Session (critical)** — `Session::regenerate()` ab naya id rekey se PEHLE copy
+  karta hai; pehle `rekey()` map node erase kar deta tha aur `return id_` freed memory
+  se padhta tha (login par har baar).
+- **Http/Http2 (critical)** — decoded HPACK fields validate hote hain (khali naam, CR/LF/
+  NUL, naam me ':') -> us stream par RST_STREAM(PROTOCOL_ERROR); aur `Server::processInput`
+  me h2 `feed()` try/catch me hai, isliye ek crafted HEADERS frame poore server ko nahi gira sakta.
+- **Http/Http2** — idle/unknown stream par DATA ab connection PROTOCOL_ERROR hai (pehle
+  `streams_[id]` naya state bana leta tha, MAX_CONCURRENT_STREAMS bypass + unbounded body);
+  request body cap 8 MiB. gRPC server me bhi wahi checks.
+- **Grpc/Server** — HPACK header blocks ab END_HEADERS par, arrival order me decode hote
+  hain (dynamic table sync); dispatch sirf response bhejta hai.
+- **Http3/Message** — HTTP/3 responses me `Set-Cookie` ab jaata hai; aate waqt `set-cookie`
+  fields `setCookie()` se parse hote hain (comma-join nahi).
+- **Http3/Qpack** — Insert-With-Name-Reference (T=0) ka relative index absolute me convert.
+- **Grpc/Message** — flag byte 1 = compressed, 2..255 = naya `FrameStatus::InvalidFlag`.
+- **Security/Cors** — `allowLocalhost()` ab origin ka host parse karke exact match karta hai
+  (`http://localhost.evil.com` ab pass nahi hota).
+- **Mail/SmtpClient + Message** — envelope addresses validate (CR/LF/`<`/`>`/ek `@`),
+  `setFrom/addTo/addCc/addBcc/setReplyTo` invalid address par `MailError`; header NAME me
+  CR/LF/`:`/space allowed nahi (header-name injection band).
+- **Log/MemorySink** — mutex add; `lines()` ab snapshot by value deta hai (data race band).
+- **Http/Multipart** — part headers ka end `\r\n\r\n` vs `\n\n` me se jo pehle aaye.
+- **Security/Sanitizer** — `allowUrlScheme("data")` ab sach me kaam karta hai; disallowed
+  content stripper ka lowercase loop se bahar (quadratic scan band).
+- **Http/Request** — invalid `Content-Length` par `HttpError` (parseHeadInfo jaisa).
+- **Format/Markdown** — recursion depth cap (64) blockquote/list/emphasis me;
+  `Options::escapeHtml = false` ab raw HTML deta hai.
+- **GraphQL/Parser** — parser recursion depth cap (64).
+- **View/Template** — `@show` ab inline section ko escape karta hai (XSS).
+- **Format/Yaml** — folded block scalar me blank lines newline banti hain; number parse
+  strict (consumed length check, "1e" string rehta hai).
+- **Format/HtmlParser** — nesting cap 256 (deep tree se stack overflow band).
+- **Format/Ini** — section names quote/escape hote hain (round-trip).
+- **View/CppTemplate** — prologue me `sourceName` ke CR/LF replace.
+- **Database/Schema** — MySQL DEFAULT literal me `\`, NUL, `\n`, `\r` escape.
+- **Database/Migration** — MySQL DDL transactional nahi hai: SQLite/Postgres par rollback
+  pehle jaisa, MySQL par saaf `DbError` (partial state) + docs.
+- **Queue/FileQueue** — cross-process safe publish (exclusive create + retry) aur pop me
+  atomic rename claim; `writeAtomic` fail par `FileIoError` (job chup-chaap nahi khota).
+- **Database/Dsn** — error messages me password mask.
+- **Ai/Matrix** — `argmax(x, axis)` rank >= 3 par sahi (squeezed flat index) order.
+- **Ai/Client** — `extraBody` ab `chat`, `chatStream` aur `complete` teeno me merge hota hai.
+- **Ai/Mcp** — `StdioTransport::start()` me pipe fail par fd leak fix.
+- **Game/Assets** — `setHotReload(false)` ab `reloadChanged()` ko band karta hai.
+- Naye tests: `Bugfix3HttpTest`, `Bugfix3SecurityTest`, `Bugfix3FormatTest`,
+  `Bugfix3DatabaseTest`, `Bugfix3CoreTest`.
+
 ### Fixed (Windows CI — AiAgentTest MSVC parse error)
 
 - **tests/Ai/AiAgentTest.cpp**: `NOVA_CHECK_THROWS(McpClient(std::shared_ptr<McpTransport>()))`

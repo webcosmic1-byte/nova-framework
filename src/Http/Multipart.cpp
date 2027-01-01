@@ -137,11 +137,16 @@ bool MultipartForm::parse(const std::string& body, const std::string& contentTyp
         else if (pos < body.size() && body[pos] == '\n') pos += 1;
         else break;
 
-        // part ke headers ka end: "\r\n\r\n" (ya "\n\n")
+        // part ke headers ka end: "\r\n\r\n" ya "\n\n" — JO PEHLE aaye wahi lo.
+        // (pehle \r\n\r\n ko kahin bhi pehle prefer karte the -> LF-terminated headers
+        //  wale part me binary content ka \r\n\r\n header end ban jata tha aur
+        //  payload kat jata tha)
         std::size_t headerEnd = body.find("\r\n\r\n", pos);
         std::size_t separatorLen = 4;
-        if (headerEnd == std::string::npos) {
-            headerEnd = body.find("\n\n", pos);
+        const std::size_t headerEndLf = body.find("\n\n", pos);
+        if (headerEndLf != std::string::npos
+            && (headerEnd == std::string::npos || headerEndLf < headerEnd)) {
+            headerEnd = headerEndLf;
             separatorLen = 2;
         }
         if (headerEnd == std::string::npos) {

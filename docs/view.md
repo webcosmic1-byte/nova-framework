@@ -30,6 +30,15 @@ Syntax:
 | `@set($x = 10)` | variable set |
 | `@include('partial')` | views/partial.nova ko isi data ke saath |
 | `@json($obj)` | Json dump (escaped) |
+| `@section('name', $value)` | inline section — **data** hai, `@yield` / `@show` par escape hota hai |
+| `@section('name') ... @endsection / @show / @append / @overwrite` | block section — body HTML hai, escape nahi hota |
+| `@yield('name', 'default')` | section print karo (inline section escape hota hai) |
+| `@extends('layout')` | child ke sections layout me jaate hain |
+
+Escape niyam: `@section('title', $userInput)` se bana section **data** maana jata hai,
+isliye layout me `@yield('title')` aur `@section('title') ... @show` **dono** use
+HTML-escape karke chhaapte hain (`setEscape(false)` karne par raw). Block
+`@section('x') <b>html</b> @show` ka body HTML hai — wo escape nahi hota.
 
 Expressions: `$name`, `$user.name`, `$items[0]`, `$loop.index`, `$loop.first`,
 `$loop.last`, operators `== != < <= > >= && || ! + - * / % ( )`,

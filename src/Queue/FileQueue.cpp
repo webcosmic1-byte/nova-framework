@@ -1,11 +1,23 @@
 #include <nova/Queue/FileQueue.hpp>
 
+#include <nova/File/FileError.hpp>
 #include <nova/File/FileSystem.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
+#include <string>
 #include <utility>
+
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <process.h>
+#include <sys/stat.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace nova {
 
@@ -18,15 +30,78 @@ std::string uniqueSuffix()
     return std::to_string(static_cast<unsigned long long>(counter.fetch_add(1)));
 }
 
-// Atomic replace: temp me poora likho, phir rename. Windows par target pehle se
-// ho to rename fail hota hai, isliye remove + rename fallback.
-void writeAtomic(const std::string& path, const std::string& text)
+// is process ka pid — claimed file ke naam me, taaki doosra process wahi naam
+// na le
+long long currentPid()
 {
+#if defined(_WIN32)
+    return static_cast<long long>(_getpid());
+#else
+    return static_cast<long long>(::getpid());
+#endif
+}
+
+// "<seq>_<id>.json" — 10 digit zero-padded counter (FIFO order isi se)
+std::string paddedSequence(long long seq)
+{
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%010lld", seq);
+    return std::string(buffer);
+}
+
+// text ko path par publish karo, PAR path pehle se ho to kuch nahi chhedo:
+// exclusive create (POSIX: temp + link(), Windows: CREATE_NEW jaisa
+// _O_CREAT|_O_EXCL) — isliye do process ek hi naam par likh kar ek doosre ki
+// job overwrite nahi kar sakte (finding #25).
+// Fail hua to FileIoError — pehle yahan chup-chaap temp delete ho jaata tha
+// aur job gum ho jaati thi (finding #30).
+enum class Publish { Ok, Exists };
+
+Publish publishExclusive(const std::string& path, const std::string& text)
+{
+#if defined(_WIN32)
+    // Windows: naam pehle exclusive create se reserve karo, phir usi handle
+    // par likho (rename destination ke existing hone par fail hota hai).
+    const int fd = _open(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+                         _S_IREAD | _S_IWRITE);
+    if (fd < 0) {
+        const int err = errno;
+        if (err == EEXIST) return Publish::Exists;
+        throw FileIoError("FileQueue: '" + path + "' nahi ban payi (errno " +
+                          std::to_string(err) + ")");
+    }
+    const char* data = text.data();
+    std::size_t left = text.size();
+    bool ok = true;
+    while (left > 0) {
+        const unsigned int chunk = static_cast<unsigned int>(left > 65536 ? 65536 : left);
+        const int written = _write(fd, data, chunk);
+        if (written <= 0) {
+            ok = false;
+            break;
+        }
+        data += written;
+        left -= static_cast<std::size_t>(written);
+    }
+    _close(fd);
+    if (!ok) {
+        std::remove(path.c_str());
+        throw FileIoError("FileQueue: '" + path + "' me poora likha nahi ja saka");
+    }
+    return Publish::Ok;
+#else
     const std::string tmp = path + ".tmp." + uniqueSuffix();
-    FileSystem::writeAll(tmp, text);
-    if (std::rename(tmp.c_str(), path.c_str()) == 0) return;
-    std::remove(path.c_str());
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) FileSystem::remove(tmp);
+    FileSystem::writeAll(tmp, text);          // fail hua to FileIoError khud aata hai
+    if (::link(tmp.c_str(), path.c_str()) == 0) {
+        ::unlink(tmp.c_str());
+        return Publish::Ok;
+    }
+    const int err = errno;
+    ::unlink(tmp.c_str());
+    if (err == EEXIST) return Publish::Exists;
+    throw FileIoError("FileQueue: '" + path + "' nahi ban payi (errno " +
+                      std::to_string(err) + ")");
+#endif
 }
 
 // path ka sirf file ka naam (sort isi par hota hai)
@@ -89,9 +164,7 @@ std::string FileQueue::nextPrefix(const std::string& dir) const
             // naam alag hai, chhod do
         }
     }
-    char buffer[32];
-    std::snprintf(buffer, sizeof buffer, "%010lld", maxSeq + 1);
-    return std::string(buffer);
+    return paddedSequence(maxSeq + 1);
 }
 
 bool FileQueue::readJob(const std::string& path, Job& out) const
@@ -107,8 +180,24 @@ bool FileQueue::readJob(const std::string& path, Job& out) const
 
 void FileQueue::writeJob(const std::string& dir, const Job& job)
 {
-    const std::string name = nextPrefix(dir) + "_" + safeName(job.id) + ".json";
-    writeAtomic(dir + "/" + name, job.toJson().dump(2));
+    const std::string text = job.toJson().dump(2);
+    const std::string id = safeName(job.id);
+
+    // Sequence directory scan se aata hai, isliye do process ek saath push
+    // karein to wahi number nikal sakta hai. File exclusive create hoti hai:
+    // naam takraya (EEXIST) to agla number lo — koi job overwrite nahi hoti
+    // (finding #25). Fail hone par FileIoError, chup-chaap gum nahi (finding #30).
+    long long seq = 0;
+    try {
+        seq = std::stoll(nextPrefix(dir));
+    } catch (...) {
+        seq = 1;
+    }
+    for (int attempt = 0; attempt < 100000; ++attempt, ++seq) {
+        const std::string name = paddedSequence(seq) + "_" + id + ".json";
+        if (publishExclusive(dir + "/" + name, text) == Publish::Ok) return;
+    }
+    throw FileIoError("FileQueue: '" + dir + "' me job ke liye khaali sequence nahi mila");
 }
 
 void FileQueue::push(const Job& job)
@@ -120,12 +209,33 @@ void FileQueue::push(const Job& job)
 bool FileQueue::pop(Job& out, std::int64_t now)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    for (const std::string& path : filesIn(jobsDir())) {
+    const std::string dir = jobsDir();
+    for (const std::string& path : filesIn(dir)) {
+        // Claim: file ka naam badal do. rename atomic hai, isliye do worker
+        // (ya do process) ek hi job nahi utha sakte — jo pehle rename karta
+        // hai wahi jeetta hai, doosre ka rename fail hota hai (finding #25).
+        // Claimed naam ".json" par khatam nahi hota, isliye listing me nahi
+        // aata aur on-disk layout wahi rehta hai.
+        const std::string claimed =
+            path + ".claimed-" + std::to_string(currentPid()) + "-" + uniqueSuffix();
+        if (std::rename(path.c_str(), claimed.c_str()) != 0) continue;   // koi aur le gaya
         Job job;
-        if (!readJob(path, job)) continue;      // kharab file: aage badho
-        if (!job.due(now)) continue;            // delayed: abhi nahi
+        if (!readJob(claimed, job)) {            // kharab/adhoori file: aage badho
+            FileSystem::remove(claimed);
+            continue;
+        }
+        if (!job.due(now)) {                     // delayed: abhi nahi
+            // wapas usi naam par rakho (khaali hai to), warna naya sequence
+            if (publishExclusive(path, job.toJson().dump(2)) != Publish::Ok) {
+                FileSystem::remove(claimed);
+                writeJob(dir, job);
+                continue;
+            }
+            FileSystem::remove(claimed);
+            continue;
+        }
         out = job;
-        FileSystem::remove(path);
+        FileSystem::remove(claimed);
         return true;
     }
     return false;

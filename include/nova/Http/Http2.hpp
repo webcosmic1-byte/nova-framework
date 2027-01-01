@@ -48,6 +48,9 @@ constexpr std::size_t kPrefaceSize = 24;
 constexpr std::size_t kMaxConcurrentStreams = 100;
 // ek header block (HEADERS + CONTINUATION) ka cap — buffer blow-up se bachne ke liye
 constexpr std::size_t kMaxHeaderBlockSize = 64u * 1024u;
+// ek stream ka request body cap — HTTP/1 server ka NOVA_MAX_BODY default (8 MiB)
+// jaisa hi. Isse zyada DATA aane par stream RST_STREAM(ENHANCE_YOUR_CALM) se band.
+constexpr std::size_t kMaxRequestBodySize = 8u * 1024u * 1024u;
 
 // "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 const std::string& preface();

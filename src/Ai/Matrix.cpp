@@ -146,20 +146,47 @@ std::vector<std::size_t> argmax(const Tensor& x, std::size_t axis)
     const std::size_t len = x.dim(axis);
     if (len == 0) throw AiError("Matrix::argmax: khaali axis");
 
-    Tensor moved = x.transpose(axis, x.rank() - 1);
-    const std::size_t rows = moved.size() / len;
-    std::vector<std::size_t> result(rows, 0);
-    for (std::size_t r = 0; r < rows; ++r) {
+    // Pehle axis ko last par transpose karke rows par reduce karte the, par result
+    // ko wapas squeezed order me index nahi karte the — rank >= 3 aur axis != rank-1
+    // par result transposed order me aata tha. Ab seedha squeezed flat index par
+    // (jo original axis order me hai) reduce karte hain.
+    const std::size_t rank = x.rank();
+
+    // axis chhod kar baaki dims, original order me (squeezed shape)
+    std::vector<std::size_t> origAxis;
+    std::size_t outCount = 1;
+    for (std::size_t d = 0; d < rank; ++d) {
+        if (d == axis) continue;
+        origAxis.push_back(d);
+        outCount *= x.dim(d);
+    }
+
+    // row-major strides
+    std::vector<std::size_t> stride(rank, 1);
+    for (std::size_t d = rank - 1; d > 0; --d) stride[d - 1] = stride[d] * x.dim(d);
+
+    std::vector<std::size_t> result(outCount, 0);
+    for (std::size_t o = 0; o < outCount; ++o) {
+        // squeezed flat index ko coords me kholo, phir original tensor ka base offset
+        std::size_t rem = o;
+        std::size_t base = 0;
+        for (std::size_t k = origAxis.size(); k-- > 0;) {
+            const std::size_t d = origAxis[k];
+            const std::size_t coord = rem % x.dim(d);
+            rem /= x.dim(d);
+            base += coord * stride[d];
+        }
+
         std::size_t best = 0;
-        double bestValue = moved.data()[r * len];
+        double bestValue = x.data()[base];
         for (std::size_t i = 1; i < len; ++i) {
-            const double v = moved.data()[r * len + i];
+            const double v = x.data()[base + i * stride[axis]];
             if (v > bestValue) {
                 bestValue = v;
                 best = i;
             }
         }
-        result[r] = best;
+        result[o] = best;
     }
     return result;
 }

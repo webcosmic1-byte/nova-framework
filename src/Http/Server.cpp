@@ -1364,7 +1364,17 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
         if (c->h2Session && !c->in.empty()) {
             std::string bytes;
             bytes.swap(c->in);
-            c->h2Session->feed(bytes);
+            // feed() isi event-loop thread se chalta hai (acceptLoop -> onReadable ->
+            // processInput), aur thread ka entry point hai — yahan se nikli koi bhi
+            // exception std::terminate karti hai. Isliye yahin dabao aur connection
+            // band kar do, poora server zinda rahe.
+            try {
+                c->h2Session->feed(bytes);
+            } catch (const std::exception&) {
+                c->closing.store(true);
+            } catch (...) {
+                c->closing.store(true);
+            }
             if (c->h2Session->failed() || c->h2Session->goawaySent()) c->closing.store(true);
         }
         return;

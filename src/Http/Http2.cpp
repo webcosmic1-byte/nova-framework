@@ -76,6 +76,28 @@ bool isHopByHop(const std::string& name)
            name == "upgrade" || name == "proxy-connection" || name == "content-length";
 }
 
+// CR / LF / NUL wale text se header injection hota hai
+bool badFieldText(const std::string& text)
+{
+    return text.find('\r') != std::string::npos || text.find('\n') != std::string::npos ||
+           text.find('\0') != std::string::npos;
+}
+
+// HPACK se decode hue field ko Request::addHeader() tak bhejne se pehle yahi
+// check hota hai. Hpack::Decoder khaali name aur CR/LF wali value khushi se
+// decode kar deta hai, par Request::addHeader() unhi par HttpError throw karta
+// hai — aur feed() event-loop thread se chalta hai, to waha escape hua
+// exception = std::terminate (ek HEADERS frame poora server uda deta tha).
+bool badRequestField(const Hpack::HeaderField& h)
+{
+    if (h.name.empty()) return true;
+    if (badFieldText(h.name) || badFieldText(h.value)) return true;
+    // ':' sirf pseudo header ke shuru me allowed hai (":path"), naam me kabhi nahi
+    const std::size_t colon = h.name.find(':');
+    if (colon != std::string::npos && colon != 0) return true;
+    return false;
+}
+
 } // namespace
 
 const std::string& preface()
@@ -633,6 +655,16 @@ void ServerSession::finishHeaderBlock(std::uint32_t streamId)
             return;
         }
         st.headerBlock.clear();
+        // Decode ho gaya (HPACK table sync me rahega) — ab field ka text check
+        // karo. Kharab field wale stream ko PROTOCOL_ERROR se band karo, poore
+        // connection ko nahi.
+        for (const Hpack::HeaderField& h : fields) {
+            if (badRequestField(h)) {
+                sendError(streamId, ErrProtocolError, "bad header field");
+                streams_.erase(it);
+                return;
+            }
+        }
         st.fields = std::move(fields);
         st.decoded = true;
         st.gotHeaders = true;
@@ -673,12 +705,28 @@ void ServerSession::onData(const Frame& f)
         fail(ErrProtocolError, "bad DATA payload");
         return;
     }
+    // RFC 7540 §5.1: jis stream ka HEADERS hi nahi aaya (idle) ya jo band ho
+    // chuka hai, us par DATA = connection PROTOCOL_ERROR. Pehle yahan
+    // `streams_[f.streamId]` har odd id ke liye naya state bana deta tha, to
+    // junk streams activeStreamCount() me ginne lagte the aur 100 frames ke
+    // baad har asli request REFUSED_STREAM ho jati thi.
+    auto it = streams_.find(f.streamId);
+    if (it == streams_.end() || !it->second.gotHeaders) {
+        fail(ErrProtocolError, "DATA on idle stream");
+        return;
+    }
+    StreamState& st = it->second;
+    // body ka cap — bina iske ek stream me manmarzi se GBs bheje ja sakte the
+    if (st.body.size() + data.size() > kMaxRequestBodySize) {
+        sendError(f.streamId, ErrEnhanceYourCalm, "request body too large");
+        streams_.erase(it);
+        return;
+    }
     // flow control: jitna aaya utna window wapas de do (connection + stream)
     if (!data.empty()) {
         emit_(makeWindowUpdate(0, static_cast<std::uint32_t>(data.size())).serialize());
         emit_(makeWindowUpdate(f.streamId, static_cast<std::uint32_t>(data.size())).serialize());
     }
-    StreamState& st = streams_[f.streamId];
     st.body += data;
     if ((f.flags & FlagEndStream) != 0) st.endStream = true;
     if (st.endStream && st.gotHeaders) dispatch(f.streamId);
@@ -714,21 +762,32 @@ void ServerSession::dispatch(std::uint32_t streamId)
     Http::Request request = Http::Request::create(method, path);
     request.setProtocol("HTTP/2");
     request.setSecure(scheme == "https");
-    if (!authority.empty()) request.setHeader("Host", authority);
-    for (const Hpack::HeaderField& h : fields) {
-        if (!h.name.empty() && h.name[0] == ':') continue;
-        if (lowerAscii(h.name) == "host" && !authority.empty()) continue;
-        request.addHeader(h.name, h.value);
+    // upar validate ho chuka hai, phir bhi try/catch — yahan se nikla exception
+    // event-loop thread ko maar deta.
+    bool badFields = false;
+    try {
+        if (!authority.empty()) request.setHeader("Host", authority);
+        for (const Hpack::HeaderField& h : fields) {
+            if (!h.name.empty() && h.name[0] == ':') continue;
+            if (lowerAscii(h.name) == "host" && !authority.empty()) continue;
+            request.addHeader(h.name, h.value);
+        }
+        request.setBody(st.body);
+    } catch (const std::exception&) {
+        badFields = true;
     }
-    request.setBody(st.body);
 
     Http::Response response;
-    try {
-        if (handle_) handle_(request, response);
-    } catch (const std::exception&) {
-        response = Http::Response::serverError("Internal Server Error");
-    } catch (...) {
-        response = Http::Response::serverError("Internal Server Error");
+    if (badFields) {
+        response = Http::Response::badRequest("Bad Request");
+    } else {
+        try {
+            if (handle_) handle_(request, response);
+        } catch (const std::exception&) {
+            response = Http::Response::serverError("Internal Server Error");
+        } catch (...) {
+            response = Http::Response::serverError("Internal Server Error");
+        }
     }
     // HEAD/204/304 ke liye body ka size clearBody() se PEHLE lena hai —
     // content-length wahi original size hai.
