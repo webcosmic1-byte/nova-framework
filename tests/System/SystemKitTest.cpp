@@ -523,9 +523,9 @@ void testProcess()
 
     NOVA_CHECK_TRUE(currentPid() > 0);
     NOVA_CHECK_TRUE(!cwd().empty());
-    NOVA_CHECK_TRUE(chdir(cwd()));
-    NOVA_CHECK_FALSE(chdir("/nova/no/such/dir"));
-    NOVA_CHECK_FALSE(chdir(""));
+    NOVA_CHECK_TRUE(nova::Process::chdir(cwd()));
+    NOVA_CHECK_FALSE(nova::Process::chdir("/nova/no/such/dir"));
+    NOVA_CHECK_FALSE(nova::Process::chdir(""));
 
     // ---- env helpers ----
     NOVA_CHECK_STR_EQ(env("NOVA_PROCESS_TEST_VAR", "none"), "none");

@@ -114,7 +114,8 @@ NOVA_TEST_MAIN("nova::Image / Pdf / Xlsx (media kit)")
 
     // galat data -> ImageError
     NOVA_CHECK_THROWS(Image::load(std::string("ye image nahi hai")));
-    NOVA_CHECK_THROWS(Image::load(std::string()));
+    const std::string emptyImageBytes;   // MSVC me temporary wala form ambiguous ho sakta hai
+    NOVA_CHECK_THROWS(Image::load(emptyImageBytes));
 
     // bounds ke bahar
     NOVA_CHECK_THROWS(img.getPixel(4, 0));

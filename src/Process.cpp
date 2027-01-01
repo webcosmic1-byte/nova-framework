@@ -516,10 +516,12 @@ Result run(const std::string& command, const std::vector<std::string>& args, con
     }
 
     std::string envBlock;
-    const char* envPtr = nullptr;
+    // CreateProcessA ka lpEnvironment LPVOID leta hai (MSVC const char* nahi maanta,
+    // error C2664) — isliye void* rakh kar &envBlock[0] dete hain.
+    void* envPtr = nullptr;
     if (!options.env.empty() || !options.inheritEnv) {
         envBlock = buildEnvBlockWin(options);
-        envPtr = envBlock.data();
+        envPtr = &envBlock[0];
     }
 
     std::vector<char> mutableLine(commandLine.begin(), commandLine.end());
@@ -1021,10 +1023,12 @@ Child spawn(const std::string& command, const std::vector<std::string>& args, co
     startup.cb = static_cast<DWORD>(sizeof startup);
 
     std::string envBlock;
-    const char* envPtr = nullptr;
+    // CreateProcessA ka lpEnvironment LPVOID leta hai (MSVC const char* nahi maanta,
+    // error C2664) — isliye void* rakh kar &envBlock[0] dete hain.
+    void* envPtr = nullptr;
     if (!options.env.empty() || !options.inheritEnv) {
         envBlock = buildEnvBlockWin(options);
-        envPtr = envBlock.data();
+        envPtr = &envBlock[0];
     }
 
     std::vector<char> mutableLine(commandLine.begin(), commandLine.end());

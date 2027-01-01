@@ -4,6 +4,17 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows build + SystemKitTest on Ubuntu)
+
+- **Process (Windows)**: `CreateProcessA` ka `lpEnvironment` `LPVOID` maangta hai — MSVC
+  `const char*` par `C2664` deta tha. Ab `void* envPtr = &envBlock[0]` (dono call sites:
+  `run()` aur `spawn()`).
+- **SystemKitTest**: `chdir("...")` unqualified call POSIX par `::chdir` (int) se bind ho
+  jaata tha — `NOVA_CHECK_FALSE(chdir("/nova/no/such/dir"))` -1 ko true maan kar fail hua.
+  Ab `nova::Process::chdir(...)` qualified hai.
+- **MediaKitTest**: `NOVA_CHECK_THROWS(Image::load(std::string()))` ko named variable
+  wali form me badla (MSVC me ambiguous declaration ban sakta tha).
+
 ### Added (Section K — extras: utilities, data structures, system tools, media, integrations, app infra)
 
 - **Money / NumberFormat** (`docs/money.md`): int64 paise `Money` (parse/format Indian grouping,
