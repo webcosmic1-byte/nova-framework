@@ -4,6 +4,42 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section K — extras: utilities, data structures, system tools, media, integrations, app infra)
+
+- **Money / NumberFormat** (`docs/money.md`): int64 paise `Money` (parse/format Indian grouping,
+  `toWords()`, GST helpers, rounding), `NumberFormat` (indian/western/compact/ordinal).
+- **India** (`docs/india.md`): PIN, GSTIN (mod-36 checksum), PAN, IFSC, Aadhaar (Verhoeff),
+  mobile, vehicle, UPI validators + state helpers.
+- **Cron** (`docs/cron.md`): 5-field parser (`matches`, `next`, names, `@daily`...) + business days.
+- **Geo** (`docs/geo.md`): haversine/bearing/midpoint/bounding box, geohash encode/decode +
+  neighbours, point-in-polygon, `nearby()`.
+- **Captcha** (`docs/captcha.md`): arithmetic/word challenge + HMAC-signed store-free token.
+- **Structures** (`docs/structures.md`): `Trie`, `LruCache`, `BloomFilter`, `Graph`, `UnionFind`,
+  `PriorityQueue`, `Deque`, `MinMaxQueue`.
+- **Fuzzy** (`docs/fuzzy.md`): Levenshtein (early exit), Damerau (OSA), Jaro/Jaro-Winkler,
+  `similarity`, `bestMatches`.
+- **Unicode** (`docs/unicode.md`): UTF-8 iteration/validation, case fold, grapheme helpers,
+  width, `stripDiacritics`.
+- **Translit** (`docs/translit.md`): Devanagari, Bengali, Gurmukhi, Gujarati, Tamil, Telugu,
+  Kannada, Malayalam -> Latin (aur reverse), `slugify`.
+- **Terminal / Progress / SystemInfo / Process / Signals / Telemetry / Tracing**
+  (`docs/terminal.md`, `progress.md`, `systeminfo.md`, `process.md`, `signals.md`,
+  `telemetry.md`, `tracing.md`): ANSI colour + `Table`/`Box`/`Spinner`, progress bar +
+  parallel `TaskRunner`, CPU/RAM/disk/OS info, `Process::run`/`spawn`/`which`, signal
+  handlers + shutdown hooks, counters/gauges/histograms + Prometheus text, spans + request ids.
+- **Image / Pdf / Xlsx** (`docs/image.md`, `pdf.md`, `xlsx.md`): own PNG/BMP/PPM codecs
+  (+ JPEG write), resize/crop/thumbnail/rotate/blur/paste/blend; PDF writer (10 Type1 fonts,
+  xref, wrapped text) + basic text reader; XLSX `Workbook`/`Sheet`/`Cell` read/write.
+- **Otp / Sms / Push / Payment / MailTemplate** (`docs/otp.md`, `sms.md`, `push.md`,
+  `payment.md`, `mailtemplate.md`): HMAC OTP tokens + throttle, Twilio-like + generic SMS,
+  FCM v1 + webhook push, Razorpay + Stripe (orders/payment intents + webhook signature
+  verify), mail templates + `MailJob` queue integration.
+- **Container / Plugin / DevServer / Admin** (`docs/container.md`, `plugin.md`,
+  `devserver.md`, `admin.md`): DI container (scopes, auto-wiring, cycle detection),
+  dynamic-library plugin registry, hot-reload dev server (SSE), CRUD admin panel generator.
+- Naye tests: `IndiaKitTest`, `CaptchaTest`, `StructuresKitTest`, `TextKitTest`,
+  `SystemKitTest`, `MediaKitTest`, `IntegrationsKitTest`, `AppKitTest`.
+
 ### Fixed (Windows CI — FileQueue pop read retry)
 
 - **Queue/FileQueue::pop()**: claimed job file ka read ek baar fail hone par job turant

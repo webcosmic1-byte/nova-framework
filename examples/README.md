@@ -154,3 +154,14 @@ Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/REA
 | `ai_media.cpp` | embeddings, speech (STT/TTS), image generation, moderation | `./build/example_ai_media` |
 | `ai_local.cpp` | Tensor, matrix ops, tokenizer, vector store, RAG, dataset, neural net | `./build/example_ai_local` |
 | `ai_agent.cpp` | agent loop, tool registry, memory, planner, MCP client | `./build/example_ai_agent` |
+
+## Section K — extras
+
+| File | Kya dikhata hai | Run |
+|---|---|---|
+| `india_kit.cpp` | Money (paise, Indian grouping, words), India validators, Cron, Geo, Captcha | `./build/example_india_kit` |
+| `text_kit.cpp` | Trie, LRU, Bloom, Graph, Fuzzy, Unicode, transliteration | `./build/example_text_kit` |
+| `system_kit.cpp` | Terminal table/box, progress + task runner, SystemInfo, Process, Telemetry, Tracing | `./build/example_system_kit` |
+| `media_kit.cpp` | Image (PNG/BMP/PPM/JPEG), PDF, XLSX | `./build/example_media_kit` |
+| `integrations_kit.cpp` | OTP, SMS, Push, Payment signatures, MailTemplate + queue | `./build/example_integrations_kit` |
+| `app_kit.cpp` | DI container, plugin registry, DevServer hot reload, Admin panel | `./build/example_app_kit` |

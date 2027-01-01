@@ -79,3 +79,31 @@ Sabse pehle [README](../README.md) padho: build, install aur "use in your own pr
 Examples: [`../examples/`](../examples) — har module ke chhote chalne wale programs
 (`math_example`, `json_example`, `file_example`, `view_example`, ... — poori list
 [examples/README.md](../examples/README.md) me hai).
+| [money.md](money.md) | `nova::Money` + `NumberFormat` — paise money type, Indian grouping, words, GST |
+| [india.md](india.md) | `nova::India` — PIN, GSTIN, PAN, IFSC, Aadhaar, mobile, vehicle, UPI validators |
+| [cron.md](cron.md) | `nova::Cron` — cron expression parser + next run, business days |
+| [geo.md](geo.md) | `nova::Geo` — haversine, geohash, bounding box, point-in-polygon |
+| [captcha.md](captcha.md) | `nova::Captcha` — arithmetic/word challenge + signed token |
+| [structures.md](structures.md) | `nova::Structures` — Trie, LRU, Bloom, Graph, UnionFind, PriorityQueue |
+| [fuzzy.md](fuzzy.md) | `nova::Fuzzy` — Levenshtein, Jaro-Winkler, best matches |
+| [unicode.md](unicode.md) | `nova::Unicode` — UTF-8 helpers, case fold, graphemes, width |
+| [translit.md](translit.md) | `nova::Translit` — Indian scripts -> Latin, slugify |
+| [terminal.md](terminal.md) | `nova::Terminal` — ANSI colour, Table, Box, Spinner |
+| [progress.md](progress.md) | `nova::Progress` — progress bar + parallel task runner |
+| [systeminfo.md](systeminfo.md) | `nova::SystemInfo` — OS, CPU, RAM, disk info |
+| [process.md](process.md) | `nova::Process` — run/spawn processes, pipes, which |
+| [signals.md](signals.md) | `nova::Signals` — signal handlers + shutdown hooks |
+| [telemetry.md](telemetry.md) | `nova::Telemetry` — counters, gauges, histograms, Prometheus |
+| [tracing.md](tracing.md) | `nova::Tracing` — request ids, spans, timing |
+| [image.md](image.md) | `nova::Image` — PNG/BMP/PPM codecs, resize/crop/blur, JPEG write |
+| [pdf.md](pdf.md) | `nova::Pdf` — PDF writer + basic text reader |
+| [xlsx.md](xlsx.md) | `nova::Xlsx` — XLSX workbook read/write |
+| [otp.md](otp.md) | `nova::Otp` — OTP tokens, expiry, attempts, resend throttle |
+| [sms.md](sms.md) | `nova::Sms` — SMS client (Twilio-like + generic HTTP) |
+| [push.md](push.md) | `nova::Push` — push notifications (FCM v1, webhook) |
+| [payment.md](payment.md) | `nova::Payment` — Razorpay + Stripe + signature verification |
+| [mailtemplate.md](mailtemplate.md) | `nova::MailTemplate` — email templates + queue job |
+| [container.md](container.md) | `nova::Container` — dependency injection container |
+| [plugin.md](plugin.md) | `nova::Plugin` — dynamic library plugin registry |
+| [devserver.md](devserver.md) | `nova::DevServer` — hot reload dev server (SSE) |
+| [admin.md](admin.md) | `nova::Admin` — CRUD admin panel generator |

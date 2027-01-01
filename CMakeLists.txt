@@ -478,6 +478,49 @@ add_library(nova
         src/Ai/Speech.cpp
         src/Ai/ImageGen.cpp
         src/Ai/Moderation.cpp
+        src/Money/Money.cpp
+        src/Money/NumberFormat.cpp
+        src/India/Validators.cpp
+        src/Cron/Cron.cpp
+        src/Geo/Geo.cpp
+        src/Captcha/Captcha.cpp
+        src/Structures/Trie.cpp
+        src/Structures/LruCache.cpp
+        src/Structures/BloomFilter.cpp
+        src/Structures/Graph.cpp
+        src/Structures/UnionFind.cpp
+        src/Structures/PriorityQueue.cpp
+        src/Structures/Deque.cpp
+        src/Structures/MinMaxQueue.cpp
+        src/Fuzzy.cpp
+        src/Unicode.cpp
+        src/Translit.cpp
+        src/Terminal.cpp
+        src/Progress.cpp
+        src/SystemInfo.cpp
+        src/Process.cpp
+        src/Signals.cpp
+        src/Telemetry.cpp
+        src/Tracing.cpp
+        src/Image/Image.cpp
+        src/Image/Png.cpp
+        src/Image/BmpPpm.cpp
+        src/Image/Jpeg.cpp
+        src/Pdf/Pdf.cpp
+        src/Pdf/PdfReader.cpp
+        src/Xlsx/Xlsx.cpp
+        src/Xlsx/XlsxIo.cpp
+        src/Otp/Otp.cpp
+        src/Sms/SmsClient.cpp
+        src/Push/Push.cpp
+        src/Payment/Payment.cpp
+        src/Payment/Razorpay.cpp
+        src/Payment/Stripe.cpp
+        src/MailTemplate/MailTemplate.cpp
+        src/App/Container.cpp
+        src/App/Plugin.cpp
+        src/App/DevServer.cpp
+        src/App/Admin.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

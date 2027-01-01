@@ -46,9 +46,15 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Section F: local AI/ML** (`Tensor`, `Matrix`, `BpeTokenizer`, `VectorStore`, `EmbeddingStore`+`Rag`, `Dataset`, `NeuralNet`, optional `OnnxModel`) — `docs/ai-local.md`
 - **Section F: agent framework + MCP** (`ToolRegistry`, `Memory`, `Planner`, `Agent`, `McpClient` with memory/stdio/HTTP transports) — `docs/ai-agent.md`
 
+- **Section K: Indian/utility layer** (`Money` paise + `NumberFormat`, `India` validators, `Cron` + business days, `Geo`, `Captcha`) — `docs/money.md`, `docs/india.md`, `docs/cron.md`, `docs/geo.md`, `docs/captcha.md`
+- **Section K: data structures + text** (`Trie`, `LruCache`, `BloomFilter`, `Graph`, `UnionFind`, `PriorityQueue`, `Fuzzy`, `Unicode`, `Translit` 8 scripts) — `docs/structures.md`, `docs/fuzzy.md`, `docs/unicode.md`, `docs/translit.md`
+- **Section K: system + terminal** (`Terminal` table/box/colour, `Progress` + `TaskRunner`, `SystemInfo`, `Process`, `Signals`, `Telemetry`, `Tracing`) — `docs/terminal.md`, `docs/progress.md`, `docs/systeminfo.md`, `docs/process.md`, `docs/signals.md`, `docs/telemetry.md`, `docs/tracing.md`
+- **Section K: media + documents** (`Image` PNG/BMP/PPM + JPEG write, `Pdf` writer + reader, `Xlsx` read/write) — `docs/image.md`, `docs/pdf.md`, `docs/xlsx.md`
+- **Section K: integrations** (`Otp`, `Sms`, `Push`, `Payment` Razorpay/Stripe, `MailTemplate`) — `docs/otp.md`, `docs/sms.md`, `docs/push.md`, `docs/payment.md`, `docs/mailtemplate.md`
+- **Section K: app infra** (`Container` DI, `Plugin` registry, `DevServer` hot reload, `Admin` CRUD generator) — `docs/container.md`, `docs/plugin.md`, `docs/devserver.md`, `docs/admin.md`
+
 ## Aage
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)
 - Testing & quality (mocks, fuzz, benchmark, coverage, CI matrix, clang-tidy)
 - Docs website, getting-started tutorial, cookbook, API reference
-- Extra ideas (Section K): OTP/SMS, image processing, PDF, xlsx, money/INR, tracing, docker...

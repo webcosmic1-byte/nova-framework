@@ -161,6 +161,34 @@ int main() {
 | `<nova/Mail.hpp>` | `nova::Mail::Message`, `MailBuilder`, `SmtpClient`, `Transport`, `nova::Notification` | MIME message + templates + attachments, SMTP client, notifications (mail + custom channels) |
 | `<nova/Storage.hpp>` | `nova::Storage::Disk`, `SignedUrl`, `S3Driver`, `ImageInfo`, `storeUpload` | local disk driver, HMAC signed URLs, S3-compatible (SigV4), image info + upload helper |
 | `<nova/Ai.hpp>` | `nova::Ai::AiClient`, `EmbeddingsClient`, `SpeechClient`, `ImageGenClient`, `ModerationClient`, `Tensor`, `Matrix`, `BpeTokenizer`, `VectorStore`, `Rag`, `Dataset`, `NeuralNet`, `ToolRegistry`, `Agent`, `McpClient` | AI client (OpenAI/Anthropic/Gemini, streaming, tools), embeddings/speech/image/moderation, local ML (tensor, tokenizer, vector store, RAG, neural net), agent framework + MCP client |
+| `<nova/Money.hpp>` | `nova::Money`, `nova::NumberFormat` | paise money type (Indian grouping, words, GST), number formatting (lakh/crore) |
+| `<nova/India.hpp>` | `nova::India` | PIN, GSTIN, PAN, IFSC, Aadhaar, mobile, vehicle, UPI validators |
+| `<nova/Cron.hpp>` | `nova::Cron` | cron expression parser + next run, business days |
+| `<nova/Geo.hpp>` | `nova::Geo` | haversine distance, geohash, bounding box, point-in-polygon |
+| `<nova/Captcha.hpp>` | `nova::Captcha` | arithmetic/word captcha + signed token verify |
+| `<nova/Structures.hpp>` | `nova::Structures` | Trie, LRU, Bloom filter, Graph, UnionFind, PriorityQueue, Deque |
+| `<nova/Fuzzy.hpp>` | `nova::Fuzzy` | Levenshtein, Jaro-Winkler, similarity, best matches |
+| `<nova/Unicode.hpp>` | `nova::Unicode` | UTF-8 helpers, case fold, grapheme, display width |
+| `<nova/Translit.hpp>` | `nova::Translit` | 8 Indian scripts -> Latin + reverse, slugify |
+| `<nova/Terminal.hpp>` | `nova::Terminal` | ANSI colour, Table, Box, Spinner |
+| `<nova/Progress.hpp>` | `nova::Progress` | progress bar + parallel task runner |
+| `<nova/SystemInfo.hpp>` | `nova::SystemInfo` | OS, CPU, RAM, disk, uptime info |
+| `<nova/Process.hpp>` | `nova::Process` | run/spawn child processes, pipes, `which` |
+| `<nova/Signals.hpp>` | `nova::Signals` | SIGINT/SIGTERM handlers + shutdown hooks |
+| `<nova/Telemetry.hpp>` | `nova::Telemetry` | counters, gauges, histograms, Prometheus text |
+| `<nova/Tracing.hpp>` | `nova::Tracing` | request id, spans, timing |
+| `<nova/Image.hpp>` | `nova::Image` | PNG/BMP/PPM codecs, resize/crop/thumbnail/blur, JPEG write |
+| `<nova/Pdf.hpp>` | `nova::Pdf` | PDF writer + basic text reader |
+| `<nova/Xlsx.hpp>` | `nova::Xlsx` | XLSX workbook read/write |
+| `<nova/Otp.hpp>` | `nova::Otp` | OTP tokens (HMAC), expiry, attempts, resend throttle |
+| `<nova/Sms.hpp>` | `nova::Sms` | SMS client (Twilio-like + generic HTTP) |
+| `<nova/Push.hpp>` | `nova::Push` | push notifications (FCM v1, webhook) |
+| `<nova/Payment.hpp>` | `nova::Payment` | Razorpay + Stripe orders/payment intents + signature verify |
+| `<nova/MailTemplate.hpp>` | `nova::MailTemplate` | email templates + queue job |
+| `<nova/Container.hpp>` | `nova::Container` | dependency injection container |
+| `<nova/Plugin.hpp>` | `nova::Plugin` | dynamic library plugin registry |
+| `<nova/DevServer.hpp>` | `nova::DevServer` | hot reload dev server (file watch + SSE) |
+| `<nova/Admin.hpp>` | `nova::Admin` | CRUD admin panel generator from a resource description |
 | `<nova/I18n.hpp>` | `nova::I18n`, `nova::Markdown` | translations (catalogs, locale switch, pluralisation), Markdown -> HTML renderer |
 | `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
 | `<nova/Format.hpp>` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | data formats: CSV/INI/TOML/YAML parsers, XML + XPath, HTML + CSS selector, URI + query string, MIME lookup, gzip/zip/tar, protobuf wire, basic SQL parser, text diff/patch/merge |
