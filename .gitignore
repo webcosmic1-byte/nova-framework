@@ -54,7 +54,9 @@ coverage/
 *.tmp
 
 # ---- Editor and IDE ----
-.vscode/
+.vscode/*
+# repo ki shared VS Code settings commit hoti hain (*.nova -> nova language)
+!.vscode/settings.json
 .idea/
 .vs/
 *.code-workspace
