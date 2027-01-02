@@ -75,10 +75,20 @@ public:
     Server& setServerHeader(const std::string& name);  // "Server:" header (default "nova")
 
     // ---- concurrency (hazaron connections) ----
-    Server& setThreads(std::size_t count);             // worker threads (0 = auto: CPU cores)
+    Server& setThreads(std::size_t count);             // worker threads (0 = auto: CPU cores, kam se kam 4)
     Server& setMaxConnections(std::size_t count);      // ek saath kitne connections (default 4096)
     std::size_t threadCount() const;
     std::size_t maxConnections() const;
+
+    // ---- HTTP/1.1 keep-alive (persistent connections) ----
+    // default ON: HTTP/1.1 request bina `Connection: close` ke aaye to connection
+    // khula rehta hai (HTTP/1.0 me sirf tab jab client `Connection: keep-alive` bheje).
+    Server& setKeepAlive(bool enabled);                // false = har response ke baad band
+    Server& setKeepAliveMaxRequests(std::size_t count); // ek connection par max requests (0 = unlimited, default 100)
+    Server& setKeepAliveTimeout(int seconds);          // idle keep-alive timeout (0 = setTimeout() wala)
+    bool keepAlive() const;
+    std::size_t keepAliveMaxRequests() const;
+    int keepAliveTimeout() const;
     std::size_t activeConnections() const;             // abhi kitne khule hain
 
     // ---- HTTPS (TLS) ----
@@ -123,6 +133,7 @@ private:
     void onReadable(const std::shared_ptr<Conn>& c);
     void onWritable(const std::shared_ptr<Conn>& c);
     void processInput(const std::shared_ptr<Conn>& c);
+    void maybeProcessPendingInput(const std::shared_ptr<Conn>& c);
     void handleRequest(const std::shared_ptr<Conn>& c, const std::string& raw);
     void handleUpgrade(const std::shared_ptr<Conn>& c, const Http::Request& request,
                        const WebSocketHandler& handler);
@@ -144,6 +155,9 @@ private:
     std::size_t maxBodySize_ = 8u * 1024u * 1024u;
     std::size_t threads_ = 0;                          // 0 = auto
     std::size_t maxConnections_ = 4096;
+    bool keepAlive_ = true;                            // HTTP/1.1 persistent connections
+    std::size_t keepAliveMaxRequests_ = 100;           // 0 = unlimited
+    int keepAliveTimeout_ = 5;                         // seconds (0 = timeout_ hi lagu)
     Router* router_ = nullptr;
     Handler handler_;
     std::string serverHeader_ = "nova";

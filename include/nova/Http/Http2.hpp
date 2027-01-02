@@ -204,6 +204,14 @@ private:
         bool endStream = false;
         bool responded = false;
         bool refused = false;      // MAX_CONCURRENT_STREAMS se zyada -> RST_STREAM
+        // ---- outbound flow control (RFC 7540 §6.9) ----
+        // response ka jo hissa peer ke window me abhi fit nahi hua wo yahan
+        // queue rehta hai; WINDOW_UPDATE aane par flushStream() ise bhejta hai
+        std::string pendingBody;
+        std::size_t pendingOffset = 0;
+        // is stream ka send window — peer ke SETTINGS_INITIAL_WINDOW_SIZE se
+        // shuru, stream WINDOW_UPDATE se badhta hai, DATA bhejne par ghatta hai
+        std::int64_t sendWindow = kDefaultWindowSize;
     };
 
     Emit emit_;
@@ -214,6 +222,11 @@ private:
     std::string in_;
     std::map<std::uint32_t, StreamState> streams_;
     std::map<std::uint16_t, std::uint32_t> peerSettings_;
+
+    // ---- outbound flow control (connection level) ----
+    std::int64_t connSendWindow_ = kDefaultWindowSize;   // stream 0 ka send window
+    std::int64_t peerInitialWindow_ = kDefaultWindowSize; // peer ka INITIAL_WINDOW_SIZE
+    std::uint32_t peerMaxFrameSize_ = kDefaultMaxFrameSize; // peer ka MAX_FRAME_SIZE
 
     std::uint32_t pendingContinuationStream_ = 0;   // CONTINUATION ka wait
     std::uint32_t lastStreamId_ = 0;
@@ -234,6 +247,10 @@ private:
     void onContinuation(const Frame& f);
 
     void dispatch(std::uint32_t streamId);
+    // ek stream ka queued body jitna window allow kare utna bhejo
+    void flushStream(std::uint32_t streamId);
+    // sab pending streams ke liye flush (connection WINDOW_UPDATE / SETTINGS ke baad)
+    void flushAll();
     // header block poora aaya (END_HEADERS) — turant, arrival order me decode karo
     void finishHeaderBlock(std::uint32_t streamId);
     std::size_t activeStreamCount() const;

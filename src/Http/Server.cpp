@@ -359,8 +359,13 @@ struct Server::Conn {
     int remotePort = 0;
 
     // peer ne write side band kar diya (half-close) — is connection par aur
-    // padhna nahi hai; poll() me POLLIN interest hat jata hai
-    bool readEof = false;
+    // padhna nahi hai; poll() me POLLIN interest hat jata hai.
+    // atomic isliye ki worker thread bhi ise padhta hai (keep-alive decision).
+    std::atomic<bool> readEof{false};
+
+    // ---- HTTP/1.1 keep-alive ----
+    std::atomic<std::size_t> served{0};   // is connection par kitne response ja chuke
+    std::atomic<bool> keptAlive{false};   // aakhri response ke baad socket khula rakha gaya?
 
     // ---- HTTP/2 (h2c prior-knowledge) ----
     // Pehle bytes "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" the? Tab ye connection
@@ -504,6 +509,9 @@ std::size_t Server::threadCount() const
     if (threads_ != 0) return threads_;
     unsigned n = std::thread::hardware_concurrency();
     if (n == 0) n = 4;
+    // 1-2 core wale box par bhi kam se kam 4 worker threads rehte hain
+    // (NOVA_THREADS=0 / setThreads(0) ka matlab "auto" hai, "CPU cores" nahi).
+    // Isliye NOVA_THREADS=0 ko CPU count mat samjho — behaviour jaan-boojh kar aisa hai.
     if (n < 4) n = 4;
     if (n > 64) n = 64;
     return n;
@@ -512,6 +520,43 @@ std::size_t Server::threadCount() const
 std::size_t Server::maxConnections() const
 {
     return maxConnections_;
+}
+
+// ============================================================
+//  HTTP/1.1 keep-alive (persistent connections)
+// ============================================================
+
+Server& Server::setKeepAlive(bool enabled)
+{
+    keepAlive_ = enabled;
+    return *this;
+}
+
+Server& Server::setKeepAliveMaxRequests(std::size_t count)
+{
+    keepAliveMaxRequests_ = count;      // 0 = unlimited
+    return *this;
+}
+
+Server& Server::setKeepAliveTimeout(int seconds)
+{
+    keepAliveTimeout_ = seconds < 0 ? 0 : seconds;   // 0 = timeout_ wala idle timeout
+    return *this;
+}
+
+bool Server::keepAlive() const
+{
+    return keepAlive_;
+}
+
+std::size_t Server::keepAliveMaxRequests() const
+{
+    return keepAliveMaxRequests_;
+}
+
+int Server::keepAliveTimeout() const
+{
+    return keepAliveTimeout_;
 }
 
 std::size_t Server::activeConnections() const
@@ -978,6 +1023,14 @@ void Server::acceptLoop()
             if (empty) closeConn(c);
         }
 
+        // keep-alive: response ja chuka hai aur usi socket par agla request buffer me
+        // pada hai (pipelined). Worker ne inFlight abhi-abhi clear kiya ho sakta hai,
+        // isliye ye sweep har loop iteration (50ms) chalti hai — poll() ka 50ms wala
+        // timeout hi iska fallback wakeup hai.
+        for (const std::shared_ptr<Conn>& c : active) {
+            maybeProcessPendingInput(c);
+        }
+
         // WebSocket: handler ready hone se pehle buffer me aaye frames ab process karo
         for (const std::shared_ptr<Conn>& c : active) {
             if (c->fd == kInvalidSocket) continue;
@@ -1036,7 +1089,15 @@ void Server::checkTimeouts()
             if (now - c->lastWrite > writeLimit) dead.push_back(c);
             continue;
         }
-        if (now - c->lastActive > limit) dead.push_back(c);
+        // keep-alive: response ja chuka hai to idle deadline keepAliveTimeout_ hai
+        // (default 5s), warna client hamesha ke liye khaali socket pakad kar baitha
+        // rehta tha aur worker slots bharte rehte the.
+        auto idleLimit = limit;
+        if (c->keptAlive.load() && keepAliveTimeout_ > 0) {
+            const auto kaLimit = std::chrono::seconds(keepAliveTimeout_);
+            if (kaLimit < idleLimit) idleLimit = kaLimit;
+        }
+        if (now - c->lastActive > idleLimit) dead.push_back(c);
     }
     for (auto& c : dead) closeConn(c);
 }
@@ -1161,13 +1222,17 @@ void Server::onReadable(const std::shared_ptr<Conn>& c)
         if (c->in.size() > saturatingAdd(maxBodySize_, 65536)) break;
     }
 
+    // peer ne write side band kar diya (EOF): flag parse se PEHLE lagao, warna
+    // worker thread keep-alive decide karte waqt ise dekh hi nahi pata (race) aur
+    // half-closed socket par bhi "Connection: keep-alive" chala jata.
+    if (peerEof) c->readEof = true;
+
     processInput(c);
 
     if (peerEof && c->fd != kInvalidSocket) {
         // Aage kuch padhna nahi hai (warna poll() baar-baar EOF par jagata rehta).
         // closing flag sirf ab lagao — response out me pada ho ya worker me
         // ban raha ho to loop use bhejne ke baad connection band karega.
-        c->readEof = true;
         // inFlight (handler chal raha hai) ho to closing abhi nahi: queueOutput
         // closing par response drop karta hai -> client ko khali response milta.
         // Worker response queue karke khud closing set karta hai.
@@ -1259,7 +1324,12 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
             std::lock_guard<std::mutex> lock(c->outMutex);
             empty = c->out.empty();
         }
-        if (empty && c->closing.load()) closeConn(c);
+        if (empty && c->closing.load()) {
+            closeConn(c);
+            return;
+        }
+        // keep-alive: TLS par bhi response ke baad agla (pipelined) request process karo
+        if (empty) maybeProcessPendingInput(c);
         return;
     }
 
@@ -1325,7 +1395,13 @@ void Server::onWritable(const std::shared_ptr<Conn>& c)
         std::lock_guard<std::mutex> lock(c->outMutex);
         empty = c->out.empty();
     }
-    if (empty && c->closing.load()) closeConn(c);
+    if (empty && c->closing.load()) {
+        closeConn(c);
+        return;
+    }
+    // keep-alive: response poora chala gaya, socket khula hai — agar isi read me
+    // agla (pipelined) request bhi aa gaya tha to use turant process karo
+    if (empty) maybeProcessPendingInput(c);
 }
 
 // ============================================================
@@ -1463,6 +1539,19 @@ void Server::processInput(const std::shared_ptr<Conn>& c)
     handleRequest(c, raw);
 }
 
+// keep-alive: response ja chuka hai aur usi socket par agla request buffer me pada
+// hai (pipelined bytes pehle wale read me hi c->in me aa gaye the) -> parse loop
+// dobara chalao. Sirf event-loop thread se hi call hota hai.
+void Server::maybeProcessPendingInput(const std::shared_ptr<Conn>& c)
+{
+    if (!c || c->fd == kInvalidSocket) return;
+    if (c->websocket || c->h2) return;
+    if (c->closing.load() || c->inFlight.load()) return;
+    if (c->readEof.load()) return;      // peer ne write band kar diya, agla request nahi aayega
+    if (c->in.empty()) return;
+    processInput(c);
+}
+
 void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& raw)
 {
     Http::Request request;
@@ -1524,6 +1613,7 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
             } catch (...) {
             }
             queueOutput(c, Http::Stream::last());
+            c->keptAlive.store(false);          // SSE/streaming: connection hamesha band
             c->closing.store(true);
             c->inFlight.store(false);
             return;
@@ -1553,11 +1643,43 @@ void Server::handleRequest(const std::shared_ptr<Conn>& c, const std::string& ra
         } else {
             response.setHeader("Content-Length", std::to_string(length));
         }
-        response.setHeader("Connection", "close");
+        // ---- HTTP/1.1 keep-alive (persistent connection) ----
+        // Default: HTTP/1.1 par socket khula rehta hai; HTTP/1.0 par sirf tab jab
+        // client ne khud `Connection: keep-alive` bheja ho. Baaki har haalat
+        // (close, half-close, request cap, band config) par band.
+        const std::string connHeader = lowerCopy(request.header("Connection"));
+        const std::string proto = lowerCopy(request.protocol());
+        bool keep = keepAlive_;
+        if (connHeader.find("close") != std::string::npos) {
+            keep = false;                                        // client ne khud band karne ko kaha
+        } else if (proto == "http/1.0") {
+            keep = connHeader.find("keep-alive") != std::string::npos;   // 1.0 me opt-in
+        } else if (proto != "http/1.1") {
+            keep = false;                                        // anjaan version -> safe side
+        }
+        if (keep && c->readEof.load()) keep = false;             // peer ne write side band kar diya
+        const std::size_t servedNow = c->served.fetch_add(1) + 1;
+        if (keep && keepAliveMaxRequests_ > 0 && servedNow >= keepAliveMaxRequests_) {
+            keep = false;                                        // request cap poora
+        }
+        if (keep) {
+            response.setHeader("Connection", "keep-alive");
+            // client ko batao connection kitni der / kitni requests tak khula rahega
+            const int kaSeconds = keepAliveTimeout_ > 0 ? keepAliveTimeout_ : (timeout_ > 0 ? timeout_ : 30);
+            std::string ka = "timeout=" + std::to_string(kaSeconds);
+            if (keepAliveMaxRequests_ > 0) {
+                ka += ", max=" + std::to_string(keepAliveMaxRequests_ - servedNow);
+            }
+            response.setHeader("Keep-Alive", ka);
+        } else {
+            response.setHeader("Connection", "close");
+        }
         if (!serverHeader_.empty()) response.setHeader("Server", serverHeader_);
         response.setDateNow();               // RFC 7231 §7.1.1.2
         queueOutput(c, response.toRaw());
-        c->closing.store(true);
+        // closing flag pehle, phir inFlight — loop ka sweep dono ek saath dekhta hai
+        c->keptAlive.store(keep);
+        if (!keep) c->closing.store(true);
         c->inFlight.store(false);
     });
 }

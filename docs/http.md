@@ -27,20 +27,62 @@ server.wait();
 | Method | Kya karta hai |
 |---|---|
 | `setHost` / `setPort` / `setBacklog` | bind address |
-| `setThreads` | worker thread pool |
+| `setThreads` | worker thread pool (0 = auto: CPU cores, kam se kam 4) |
 | `setMaxConnections` | ek saath kitne connections |
 | `setTimeout` | idle connection timeout |
 | `setMaxBodySize` | request body limit (bada -> 413) |
 | `setRouter` / `onRequest` | routing (Router ya apna handler) |
 | `setServerHeader` | `Server:` header (default `nova`) |
+| `setKeepAlive(bool)` | HTTP/1.1 persistent connection on/off (default on) |
+| `setKeepAliveMaxRequests(n)` | ek connection par max requests (default 100, 0 = unlimited) |
+| `setKeepAliveTimeout(seconds)` | idle keep-alive timeout (default 5, 0 = `setTimeout()` wala) |
 | `setCertificate(cert, key)` | HTTPS on (dekho [https.md](https.md)) |
 | `onWebSocket(path, handler)` | WebSocket (dekho [websocket.md](websocket.md)) |
 | `start` / `startAsync` / `stop` / `wait` / `isRunning` | lifecycle |
 | `boundPort` / `address` / `requestCount` / `activeConnections` / `lastError` | info |
 | `process(request)` | bina socket ke response (tests ke liye) |
 
-Server ek poll()-based event loop + thread pool chalata hai. Response ke baad connection
-`Connection: close` ke saath band hota hai.
+Server ek poll()-based event loop + thread pool chalata hai. HTTP/1.1 par connection
+**keep-alive** rehta hai (dekho [Keep-alive](#keep-alive-http11-persistent-connection)).
+
+### Threads — `threadCount()` ka minimum
+
+`setThreads(0)` (ya `.env` me `NOVA_THREADS=0`) ka matlab **"auto"** hai: server
+`std::thread::hardware_concurrency()` utne worker threads banata hai, par **kam se kam 4**
+(aur zyada se zyada 64). Yaani 1-2 core wale box par bhi 4 worker threads chalte hain —
+`NOVA_THREADS=0` ko "CPU cores" mat samjho. Chhote box par exactly CPU count chahiye to
+`setThreads(std::max(1u, std::thread::hardware_concurrency()))` khud pass karo.
+
+### Keep-alive (HTTP/1.1 persistent connection)
+
+Ek hi TCP connection par kai requests chalti hain (RFC 7230 §6.3).
+
+| Request | Response ke baad socket |
+|---|---|
+| HTTP/1.1, koi `Connection` header nahi | **khula** (`Connection: keep-alive`) |
+| HTTP/1.1 + `Connection: close` | band (`Connection: close`) |
+| HTTP/1.0 + `Connection: keep-alive` | khula |
+| HTTP/1.0 (bina keep-alive) | band |
+
+Khule connection par response me `Connection: keep-alive` aur
+`Keep-Alive: timeout=5, max=99` (jo bacha hai) jata hai.
+
+```cpp
+server.setKeepAlive(true)            // default true; false = purana behaviour (har response ke baad band)
+      .setKeepAliveMaxRequests(100)  // ek connection par max requests (0 = unlimited)
+      .setKeepAliveTimeout(5);       // idle keep-alive timeout, seconds (0 = setTimeout() wala)
+```
+
+Pipelined requests bhi chalte hain: ek hi read me aaye do requests ka jawab
+kram se milta hai (pehla request handler me jata hai, doosra buffer me pada rehta hai
+aur pehle ka response nikalte hi process ho jata hai).
+
+Connection **band** ho jata hai jab: client `Connection: close` bheje, HTTP/1.0 ho
+(keep-alive ke bina), request cap poora ho (`setKeepAliveMaxRequests`), idle
+timeout nikal jaye, peer ne write side band kar di ho (half-close), ya request
+reject hoti hai (400/413/431/501 — `rejectRequest` hamesha band karta hai),
+parse error ho, response streaming/SSE ho, WebSocket upgrade ho, ya connection
+HTTP/2 ka ho.
 
 ## Router
 
@@ -499,6 +541,20 @@ Har stream ka `:method`, `:path`, `:scheme`, `:authority` pseudo-header normal
 `nova::Http::Response` wapas HPACK HEADERS + DATA frames me badal jata hai.
 Hop-by-hop headers (`connection`, `transfer-encoding`, `keep-alive`, `upgrade`)
 HTTP/2 me nahi jate.
+
+### Flow control (outbound)
+
+* Outbound flow control (RFC 7540 §6.9) ab enforce hota hai: server har stream ka
+  send window (peer ke `SETTINGS_INITIAL_WINDOW_SIZE` se shuru, default 65535) aur
+  connection ka window (65535) dono maanta hai, aur DATA frames peer ke
+  `SETTINGS_MAX_FRAME_SIZE` (default 16384) se bade nahi jaate. Window khatam hone
+  par bacha hua body stream par queue rehta hai aur `WINDOW_UPDATE` (ya badli hui
+  `INITIAL_WINDOW_SIZE`) aane par hi flush hota hai — pehle poora response ek shot
+  me chala jata tha, jise nghttp2/curl jaisa client FLOW_CONTROL_ERROR deta tha.
+* `WINDOW_UPDATE` me increment 0 ab PROTOCOL_ERROR hai (stream 0 -> GOAWAY, stream
+  par -> RST_STREAM); window 2^31-1 se aage badhne par FLOW_CONTROL_ERROR; band ya
+  unknown stream ka `WINDOW_UPDATE` chup-chaap ignore hota hai.
+
 
 ### HPACK — `include/nova/Http/Hpack.hpp`
 

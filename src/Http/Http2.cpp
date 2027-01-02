@@ -513,9 +513,40 @@ void ServerSession::onSettings(const Frame& f)
             fail(ErrProtocolError, "bad MAX_FRAME_SIZE");
             return;
         }
+    }
+
+    // INITIAL_WINDOW_SIZE badla to har khuli stream ka send window delta se
+    // adjust hota hai (RFC 7540 §6.9.2). Pehle ye setting store hi hoti thi
+    // aur bhejne me use nahi hoti thi.
+    std::int64_t windowDelta = 0;
+    bool windowChanged = false;
+    for (const auto& s : settings) {
+        if (s.first == SettingInitialWindowSize) {
+            windowDelta = static_cast<std::int64_t>(s.second) - peerInitialWindow_;
+            peerInitialWindow_ = static_cast<std::int64_t>(s.second);
+            windowChanged = true;
+        }
+        if (s.first == SettingMaxFrameSize) {
+            peerMaxFrameSize_ = s.second;
+        }
         peerSettings_[s.first] = s.second;
     }
+
+    if (windowChanged && windowDelta != 0) {
+        // window 2^31-1 se aage nahi ja sakta -> FLOW_CONTROL_ERROR
+        for (const auto& kv : streams_) {
+            if (kv.second.sendWindow + windowDelta > 0x7FFFFFFF) {
+                fail(ErrFlowControlError, "stream window overflow");
+                return;
+            }
+        }
+        for (auto& kv : streams_) kv.second.sendWindow += windowDelta;
+    }
+
     emit_(makeSettingsAck().serialize());
+
+    // window khul gaya ho to jo body ruki thi wo ab bhejo
+    if (windowChanged && windowDelta > 0) flushAll();
 }
 
 void ServerSession::onPing(const Frame& f)
@@ -535,7 +566,38 @@ void ServerSession::onWindowUpdate(const Frame& f)
         fail(ErrFrameSizeError, "bad WINDOW_UPDATE");
         return;
     }
-    // chhote responses ke liye window ka hisaab rakhna zaroori nahi
+    // RFC 7540 §6.9: increment 0 = PROTOCOL_ERROR. Pehle ye chup-chaap accept
+    // ho jata tha. Connection (stream 0) par ye connection error hai, stream par
+    // RST_STREAM.
+    if (increment == 0) {
+        if (f.streamId == 0) {
+            fail(ErrProtocolError, "WINDOW_UPDATE increment 0");
+            return;
+        }
+        sendError(f.streamId, ErrProtocolError, "WINDOW_UPDATE increment 0");
+        streams_.erase(f.streamId);
+        return;
+    }
+    if (f.streamId == 0) {
+        // connection send window
+        if (connSendWindow_ + static_cast<std::int64_t>(increment) > 0x7FFFFFFF) {
+            fail(ErrFlowControlError, "connection window overflow");
+            return;
+        }
+        connSendWindow_ += static_cast<std::int64_t>(increment);
+        flushAll();
+        return;
+    }
+    // band/unknown stream ka WINDOW_UPDATE — ignore (error nahi)
+    auto it = streams_.find(f.streamId);
+    if (it == streams_.end()) return;
+    if (it->second.sendWindow + static_cast<std::int64_t>(increment) > 0x7FFFFFFF) {
+        sendError(f.streamId, ErrFlowControlError, "stream window overflow");
+        streams_.erase(it);
+        return;
+    }
+    it->second.sendWindow += static_cast<std::int64_t>(increment);
+    flushStream(f.streamId);
 }
 
 void ServerSession::onRstStream(const Frame& f)
@@ -598,6 +660,8 @@ void ServerSession::onHeaders(const Frame& f)
 
     StreamState& st = streams_[f.streamId];
     st.gotHeaders = true;
+    // naya stream peer ke INITIAL_WINDOW_SIZE se shuru hota hai (RFC 7540 §6.9.2)
+    if (isNew) st.sendWindow = peerInitialWindow_;
     st.headerBlock += block;
     if (st.headerBlock.size() > kMaxHeaderBlockSize) {
         // buffered header block ka cap — peer hume flood kar raha hai
@@ -830,7 +894,9 @@ void ServerSession::dispatch(std::uint32_t streamId)
 
 
     const std::string block = encoder_.encode(out);
-    const std::uint32_t maxFrame = kDefaultMaxFrameSize;
+    // peer ka MAX_FRAME_SIZE (default 16384) — HEADERS/CONTINUATION aur DATA
+    // dono isi se bante hain
+    const std::uint32_t maxFrame = peerMaxFrameSize_;
     const bool endStreamOnHeaders = body.empty();
 
     if (block.size() <= maxFrame) {
@@ -853,15 +919,70 @@ void ServerSession::dispatch(std::uint32_t streamId)
     }
 
     // ---- body -> DATA frames ----
-    std::size_t off = 0;
-    while (off < body.size()) {
-        const std::size_t chunk = std::min<std::size_t>(maxFrame, body.size() - off);
-        const bool last = off + chunk >= body.size();
-        send(streamId, FrameData, last ? FlagEndStream : 0, body.substr(off, chunk));
-        off += chunk;
+    // Pehle poora body ek shot me chala jata tha. Ab peer ke flow-control
+    // window (connection + stream) ke andar hi bhejte hain; bacha hua hissa
+    // stream par queue rehta hai aur WINDOW_UPDATE / SETTINGS par flush hota hai.
+    if (body.empty()) {
+        streams_.erase(it);                        // kuch bhejna nahi hai
+        return;
     }
+    st.pendingBody = body;
+    st.pendingOffset = 0;
+    flushStream(streamId);
+}
 
-    streams_.erase(it);
+// ek stream ka queued response body jitna window allow kare utna bhejo
+void ServerSession::flushStream(std::uint32_t streamId)
+{
+    auto it = streams_.find(streamId);
+    if (it == streams_.end()) return;
+    StreamState& st = it->second;
+    if (!st.responded) return;
+
+    const std::size_t total = st.pendingBody.size();
+    while (st.pendingOffset < total) {
+        // dono window positive honi chahiye — warna peer ka window khatam hai
+        if (connSendWindow_ <= 0 || st.sendWindow <= 0) return;
+
+        std::size_t chunk = total - st.pendingOffset;
+        if (chunk > static_cast<std::size_t>(connSendWindow_)) {
+            chunk = static_cast<std::size_t>(connSendWindow_);
+        }
+        if (chunk > static_cast<std::size_t>(st.sendWindow)) {
+            chunk = static_cast<std::size_t>(st.sendWindow);
+        }
+        if (chunk > static_cast<std::size_t>(peerMaxFrameSize_)) {
+            chunk = static_cast<std::size_t>(peerMaxFrameSize_);
+        }
+        if (chunk == 0) return;
+
+        const bool last = (st.pendingOffset + chunk >= total);
+        send(streamId, FrameData, last ? FlagEndStream : 0,
+             st.pendingBody.substr(st.pendingOffset, chunk));
+        st.pendingOffset += chunk;
+        connSendWindow_ -= static_cast<std::int64_t>(chunk);
+        st.sendWindow -= static_cast<std::int64_t>(chunk);
+        if (last) {
+            streams_.erase(it);                    // stream poora ho gaya
+            return;
+        }
+    }
+}
+
+// sab pending streams ko flush karo (connection WINDOW_UPDATE / SETTINGS ke baad)
+void ServerSession::flushAll()
+{
+    std::vector<std::uint32_t> ids;
+    ids.reserve(streams_.size());
+    for (const auto& kv : streams_) {
+        if (kv.second.responded && kv.second.pendingOffset < kv.second.pendingBody.size()) {
+            ids.push_back(kv.first);
+        }
+    }
+    for (std::uint32_t id : ids) {
+        if (connSendWindow_ <= 0) return;          // connection window khatam
+        flushStream(id);
+    }
 }
 
 // ============================================================

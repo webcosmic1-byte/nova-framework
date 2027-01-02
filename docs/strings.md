@@ -32,6 +32,17 @@ std::string out = nova::Str("  Hello, World!  ").trim().toLower().replaceAll(" "
 | Split | `split(delim)`, `splitWhitespace`, `splitLines`, `words`, `chars` |
 | Convert | `toInt`, `toLong`, `toDouble`, `toBool` (`"true"/"1"/"yes"/"on"/"y"`) |
 
+Case badalne wale methods (`toCamelCase`, `toSnakeCase`, `toKebabCase`, `toPascalCase`)
+word split karte hain: non-alphanumeric par, lower→upper par, aur acronym boundary par
+bhi — yaani jab capital ke baad capital ho par uske baad chhota letter aaye:
+
+```cpp
+Str("HTTPServer").toSnakeCase().get();     // "http_server"
+Str("XMLHttpRequest").toSnakeCase().get(); // "xml_http_request"
+Str("userID").toSnakeCase().get();         // "user_id"
+Str("helloWorld").toSnakeCase().get();     // "hello_world" (waisa hi)
+```
+
 Note: `toInt()` / `toDouble()` tabhi number dete hain jab **poori** string number ho,
 warna 0. (`"12abc"` -> 0)
 

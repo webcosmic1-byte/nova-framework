@@ -60,17 +60,28 @@ void replaceInPlace(std::string& s, const std::string& from, const std::string& 
 }
 
 // Splits "helloWorld_foo bar" into {"hello", "World", "foo", "bar"}.
-// Splits on non-alphanumeric characters AND on lower->upper transitions.
+// Splits on non-alphanumeric characters, on lower->upper transitions, AND on
+// acronym boundaries: "HTTPServer" -> {"HTTP", "Server"} (pichhla capital,
+// ye bhi capital, par agla chhota — matlab yahan se naya word shuru hota hai).
 std::vector<std::string> splitWordsRaw(const std::string& s)
 {
     std::vector<std::string> out;
     std::string cur;
-    for (char c : s) {
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
         if (isAlnumChar(c)) {
-            if (!cur.empty() && std::islower(static_cast<unsigned char>(cur.back())) &&
-                std::isupper(static_cast<unsigned char>(c))) {
-                out.push_back(cur);
-                cur.clear();
+            if (!cur.empty()) {
+                const unsigned char prev = static_cast<unsigned char>(cur.back());
+                const unsigned char now = static_cast<unsigned char>(c);
+                const bool lowerToUpper = std::islower(prev) && std::isupper(now);
+                // "XMLHttp": X M L | H t t p -> 'H' par split (prev 'L' upper, 'H' upper, agla 't' lower)
+                const bool acronymBoundary = std::isupper(prev) && std::isupper(now) &&
+                                             i + 1 < s.size() &&
+                                             std::islower(static_cast<unsigned char>(s[i + 1]));
+                if (lowerToUpper || acronymBoundary) {
+                    out.push_back(cur);
+                    cur.clear();
+                }
             }
             cur += c;
         } else if (!cur.empty()) {

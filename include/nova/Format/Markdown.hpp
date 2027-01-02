@@ -22,6 +22,10 @@ namespace nova {
 //
 //  Raw HTML escape hota hai (Options::escapeHtml = true default) — markdown me
 //  likha `<script>` text ban ke dikhega, chalega nahi.
+//  Link/image ka URL scheme allow-list hai — sirf http / https / mailto / tel
+//  aur relative URL chalte hain; `javascript:`, `data:` wagairah block hote hain
+//  aur blocked link ka sirf text render hota hai (no <a> tag).
+//  (Options::allowUnsafeUrls = true karne par ye check band.)
 //  Ek hi linear pass, koi regex nahi (backtracking bomb ka sawal nahi).
 // ============================================================
 class Markdown {
@@ -31,6 +35,10 @@ public:
         bool hardBreaks = false;  // single newline ko <br> banao
         bool escapeHtml = true;   // raw HTML ko escape karo
         bool codeLanguageClass = true;   // ```cpp -> class="language-cpp"
+        // Link/image ka URL scheme allow-list (http, https, mailto, tel aur
+        // relative URL) — default ON. true karne par koi bhi scheme (javascript:,
+        // data:, ...) jaane deta hai; tab escaping ki zimmedari caller ki.
+        bool allowUnsafeUrls = false;
     };
 
     static std::string render(const std::string& markdown);

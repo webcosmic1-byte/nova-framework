@@ -269,6 +269,9 @@ Sanitise kya karta hai:
 
 ---
 
+
+Naam har haal me 100 characters se chhota rehta hai — bahut lambi extension (100+
+chars) wale naam me pehle `size_t` underflow ho jaata tha (cap kaam nahi karta tha).
 ## Tests
 
 `tests/Storage/StorageTest.cpp` — 230 checks, network ki zaroorat nahi

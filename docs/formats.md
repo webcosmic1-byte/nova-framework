@@ -182,6 +182,15 @@ std::string html = nova::Markdown::render(md, opt);
 * `escapeHtml = true` (default): markdown me likha `<script>` text ban ke dikhta hai.
   `escapeHtml = false`: raw HTML jaisa hai waisa nikalta hai (inline code, link URL/alt
   aur fenced code phir bhi escape hote hain).
+* Link/image ka URL scheme **allow-list** hai: `http`, `https`, `mailto`, `tel` aur
+  relative URL (`/path`, `#frag`, `?q`, `path`) allowed hain; `javascript:`, `data:`,
+  `vbscript:`, `file:` jaisa koi bhi doosra scheme **block** hota hai. Obfuscation
+  (mixed case, leading/trailing whitespace, control characters, HTML entities jaise
+  `java&#115;cript:`, percent-encoded colon `%3A`) bhi pakda jata hai.
+  Blocked link ka sirf **text** render hota hai — `<a>` tag banta hi nahi
+  (`[click](javascript:alert(1))` -> `click`). Blocked image ka sirf alt text aata hai.
+  Purana behaviour chahiye to `opt.allowUnsafeUrls = true` karo (default `false`,
+  yaani safe).
 * Recursion depth **64** par cap hai — `>>>>>>...` ya `*_*_*_...` jaisi lambi line
   stack overflow nahi karti; cap ke baad ka content escaped plain text ban jata hai.
   (Xml / Json / MessagePack / Bson me bhi wahi depth guard hai.)

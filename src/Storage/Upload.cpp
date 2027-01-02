@@ -72,11 +72,23 @@ std::string sanitiseFilename(const std::string& filename)
     while (!out.empty() && (out.front() == '-' || out.front() == '.')) out.erase(0, 1);
     while (!out.empty() && (out.back() == '-' || out.back() == '.')) out.pop_back();
 
-    // bahut lamba naam nahi
+    // bahut lamba naam nahi (har haalat me <= 100 chars)
     if (out.size() > 100) {
         const std::string ext = extOf(out);
-        out = stemOf(out).substr(0, ext.empty() ? 100 : 100 - ext.size() - 1);
-        if (!ext.empty()) out += "." + ext.substr(0, 16);
+        const std::string shortExt = ext.substr(0, 16);   // extension khud lamba ho to bhi cap
+        // Budget pehle hi capped extension se nikalo. Pehle `100 - ext.size() - 1` poora
+        // ext.size() use karta tha — ext >= 100 chars par size_t me underflow ho kar
+        // substr ko huge count mil jata tha aur truncate hi nahi hota tha.
+        const std::size_t suffix = shortExt.empty() ? 0 : shortExt.size() + 1;
+        const std::size_t budget = (suffix >= 100) ? 0 : 100 - suffix;
+        std::string stem = stemOf(out).substr(0, budget);
+        // katne ke baad trailing dash/dot na bache (Windows par trailing dot galat hai)
+        while (!stem.empty() && (stem.back() == '-' || stem.back() == '.')) stem.pop_back();
+        out = stem;
+        if (!shortExt.empty()) {
+            if (!out.empty()) out += ".";                 // stem khali ho to leading dot na aaye
+            out += shortExt;
+        }
     }
 
     if (out.empty()) out = "file";

@@ -217,6 +217,129 @@ std::size_t findClosing(const std::string& s, std::size_t from, const std::strin
     return std::string::npos;
 }
 
+// ---------------- URL scheme allow-list ----------------
+//
+// Markdown bahar se (user input) aata hai, to link ka scheme check karna
+// zaroori hai. Sirf http / https / mailto / tel aur relative URL (koi scheme
+// nahi) allowed hain; javascript:, data:, vbscript:, file: ... sab block.
+// Blocked link ka sirf text render hota hai, <a> tag nahi banta.
+
+int hexDigit(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// obfuscation hataa kar ek "check string" banao: HTML entities (&#115;,
+// &#x6a;, &colon;), percent-encoding (%3A), whitespace aur control characters.
+std::string urlCheckString(const std::string& raw)
+{
+    std::string decoded;
+    decoded.reserve(raw.size());
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] != '&') {
+            decoded.push_back(raw[i]);
+            continue;
+        }
+        const std::size_t semi = raw.find(';', i + 1);
+        bool replaced = false;
+        if (semi != std::string::npos && semi > i + 1 && semi - i <= 12) {
+            const std::string ent = raw.substr(i + 1, semi - i - 1);
+            if (ent[0] == '#') {
+                unsigned long code = 0;
+                bool good = ent.size() > 1;
+                std::size_t k = 1;
+                const bool hexForm = good && (ent[1] == 'x' || ent[1] == 'X');
+                if (hexForm) {
+                    good = ent.size() > 2;
+                    k = 2;
+                }
+                for (; k < ent.size() && good; ++k) {
+                    const int d = hexForm ? hexDigit(ent[k]) : (ent[k] >= '0' && ent[k] <= '9' ? ent[k] - '0' : -1);
+                    if (d < 0) { good = false; break; }
+                    code = code * (hexForm ? 16u : 10u) + static_cast<unsigned long>(d);
+                    if (code > 0x10FFFFul) good = false;
+                }
+                if (good) {
+                    decoded.push_back(static_cast<char>(code & 0xFFul));
+                    replaced = true;
+                }
+            } else if (ent == "amp") { decoded.push_back('&'); replaced = true; }
+            else if (ent == "lt") { decoded.push_back('<'); replaced = true; }
+            else if (ent == "gt") { decoded.push_back('>'); replaced = true; }
+            else if (ent == "quot") { decoded.push_back('"'); replaced = true; }
+            else if (ent == "apos") { decoded.push_back('\''); replaced = true; }
+            else if (ent == "colon") { decoded.push_back(':'); replaced = true; }
+            else if (ent == "tab") { decoded.push_back('\t'); replaced = true; }
+            else if (ent == "newline") { decoded.push_back('\n'); replaced = true; }
+        }
+        if (replaced) {
+            i = semi;
+            continue;
+        }
+        decoded.push_back(raw[i]);
+    }
+
+    // percent-decoding (%3A -> ':')
+    std::string pct;
+    pct.reserve(decoded.size());
+    for (std::size_t i = 0; i < decoded.size(); ++i) {
+        if (decoded[i] == '%' && i + 2 < decoded.size()) {
+            const int hi = hexDigit(decoded[i + 1]);
+            const int lo = hexDigit(decoded[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                pct.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        }
+        pct.push_back(decoded[i]);
+    }
+
+    // whitespace aur control characters hatao
+    std::string out;
+    out.reserve(pct.size());
+    for (char c : pct) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc <= 0x20 || uc == 0x7F) continue;
+        out.push_back(c);
+    }
+    return out;
+}
+
+bool isAllowedUrl(const std::string& raw)
+{
+    const std::string s = urlCheckString(raw);
+    const std::size_t colon = s.find(':');
+    if (colon == std::string::npos) return true;          // koi scheme nahi -> relative
+    for (std::size_t i = 0; i < colon; ++i) {
+        // ':' se pehle path/query/fragment aa gaya -> ye scheme nahi hai
+        if (s[i] == '/' || s[i] == '?' || s[i] == '#') return true;
+    }
+    // scheme ka syntax: ALPHA *( ALPHA / DIGIT / '+' / '-' / '.' )
+    bool looksLikeScheme = colon > 0;
+    for (std::size_t i = 0; i < colon && looksLikeScheme; ++i) {
+        const char c = s[i];
+        const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        const bool digit = (c >= '0' && c <= '9');
+        if (i == 0) {
+            if (!alpha) looksLikeScheme = false;
+        } else if (!(alpha || digit || c == '+' || c == '-' || c == '.')) {
+            looksLikeScheme = false;
+        }
+    }
+    if (!looksLikeScheme) return true;                    // scheme jaisa kuch nahi -> relative
+
+    std::string scheme;
+    for (std::size_t i = 0; i < colon; ++i) {
+        const char c = s[i];
+        scheme.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    }
+    return scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel";
+}
+
 std::string inlineRender(const std::string& s, const Opt& opt, int depth);
 
 bool parseLink(const std::string& s, std::size_t start, bool image, const Opt& opt, int nest,
@@ -268,13 +391,22 @@ bool parseLink(const std::string& s, std::size_t start, bool image, const Opt& o
     if (url.size() >= 2 && url.front() == '<' && url.back() == '>') url = url.substr(1, url.size() - 2);
 
     if (image) {
-        html = "<img src=\"" + Html::escape(url) + "\" alt=\"" + Html::escape(label) + "\"";
-        if (!title.empty()) html += " title=\"" + Html::escape(title) + "\"";
-        html += ">";
-    } else {
+        // image ka src bhi wahi scheme allow-list se guzarta hai
+        if (opt.allowUnsafeUrls || isAllowedUrl(url)) {
+            html = "<img src=\"" + Html::escape(url) + "\" alt=\"" + Html::escape(label) + "\"";
+            if (!title.empty()) html += " title=\"" + Html::escape(title) + "\"";
+            html += ">";
+        } else {
+            html = Html::escape(label);            // blocked -> sirf alt text
+        }
+    } else if (opt.allowUnsafeUrls || isAllowedUrl(url)) {
         html = "<a href=\"" + Html::escape(url) + "\"";
         if (!title.empty()) html += " title=\"" + Html::escape(title) + "\"";
         html += ">" + inlineRender(label, opt, nest + 1) + "</a>";
+    } else {
+        // scheme allow-list me nahi (javascript:, data:, vbscript:, file: ...) ->
+        // <a> tag banta hi nahi, sirf link ka text render hota hai
+        html = inlineRender(label, opt, nest + 1);
     }
     next = pclose + 1;
     return true;

@@ -91,7 +91,8 @@ void closeFd(int fd)
 #endif
 }
 
-// request bhejo, response padho (server Connection: close bhejta hai)
+// request bhejo, response padho. HTTP/1.1 par server keep-alive rakhta hai, isliye
+// EOF ka intezaar nahi — headers + Content-Length jitna body aane par hi ruk jaate hain.
 std::string sendRaw(int port, const std::string& rawRequest)
 {
     const int fd = connectTo(port);
@@ -103,6 +104,20 @@ std::string sendRaw(int port, const std::string& rawRequest)
         const int n = static_cast<int>(::recv(fd, buf, sizeof(buf), 0));
         if (n <= 0) break;
         out.append(buf, static_cast<std::size_t>(n));
+        const std::size_t sep = out.find("\r\n\r\n");
+        if (sep != std::string::npos) {
+            const std::size_t cl = out.find("Content-Length: ");
+            if (cl != std::string::npos && cl < sep) {
+                const std::size_t eol = out.find("\r\n", cl);
+                if (eol != std::string::npos) {
+                    std::size_t len = 0;
+                    for (std::size_t k = cl + 16; k < eol && out[k] >= '0' && out[k] <= '9'; ++k) {
+                        len = len * 10 + static_cast<std::size_t>(out[k] - '0');
+                    }
+                    if (out.size() >= sep + 4 + len) break;
+                }
+            }
+        }
     }
     closeFd(fd);
     return out;

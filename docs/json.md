@@ -43,6 +43,21 @@ j.getArray();                  // std::vector<Json>
 (`JsonRef` ke through). Isliye sirf padhna ho to `const nova::Json` rakho ya `value()` /
 `find()` / `contains()` use karo.
 
+### `JsonRef` ki lifetime
+
+`JsonRef` andar node ka raw pointer nahi rakhta — owner `Json` ka shared handle aur
+root se ek path (key / index ke steps) rakhta hai, aur node har access par us path se
+dobara resolve hota hai. Isliye:
+
+- parent array me `pushBack` / `insert` ho kar realloc ho jaye -> ref safe rehta hai;
+- owner `Json` destroy ya move ho jaye -> ref zinda rehta hai (shared ownership);
+- jo value ref ke paas se hata di gayi (key `erase`, array `clear`), us par padhne /
+  likhne se UB nahi hota — `JsonRangeError` aata hai (likhne par path dobara ban jata hai).
+
+Dhyan rahe: ref apna *path* follow karta hai, element ki identity nahi. `JsonRef r = j[0];`
+ke baad `j.insert(0, x)` karne par `r` index 0 hi dikhata hai (ab `x`), yaani purana
+42 index 1 par chala gaya.
+
 ## Badalna
 
 ```cpp

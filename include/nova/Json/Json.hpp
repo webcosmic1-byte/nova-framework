@@ -54,9 +54,11 @@ class JsonConstIterator;
 class Json {
 private:
     struct Impl;                    // defined in src/Json/Json.cpp
-    std::unique_ptr<Impl> impl;     // never null
+    // shared_ptr (pehle unique_ptr tha): JsonRef bhi ise pin karke rakhta hai,
+    // taaki owner Json marne ke baad bhi ref zinda (memory-safe) rahe.
+    std::shared_ptr<Impl> impl;     // never null
 
-    explicit Json(std::unique_ptr<Impl> p);   // defined in src/Json/Json.cpp
+    explicit Json(std::shared_ptr<Impl> p);   // defined in src/Json/Json.cpp
 
     friend class JsonRef;
     friend class JsonSchema;      // reads impl->j directly (no copies while validating)
@@ -257,11 +259,64 @@ using JsonObject = std::map<std::string, Json>;
 //  j["key"] = 5 and j["a"]["b"] = 1 work in place.
 //  It converts to Json (a copy) and forwards every read method.
 // ============================================================
+
+// Ek kadam: object ka key ya array ka index. JsonRef apna raasta (path)
+// isi se banata hai, taaki node har baar root se dobara resolve ho.
+// (Public detail type — JsonRef/JsonIterator dono ise use karte hain.)
+namespace json_ref_detail {
+
+struct Step {
+    bool isIndex = false;
+    std::size_t index = 0;
+    std::string key;
+
+    static Step atKey(const std::string& k)
+    {
+        Step s;
+        s.key = k;
+        return s;
+    }
+    static Step atIndex(std::size_t i)
+    {
+        Step s;
+        s.isIndex = true;
+        s.index = i;
+        return s;
+    }
+    bool operator==(const Step& other) const
+    {
+        if (isIndex != other.isIndex) return false;
+        return isIndex ? index == other.index : key == other.key;
+    }
+    bool operator!=(const Step& other) const { return !(*this == other); }
+};
+
+} // namespace json_ref_detail
+
 class JsonRef {
 private:
-    void* node;                     // the nlohmann::json inside a Json
+    // Pehle yahan ek raw `void* node` tha — nlohmann array ka element reallocate
+    // hone par (pushBack/insert) ya owner Json marne par wo dangle karta tha.
+    // Ab owner ka shared_ptr + root se path rakhte hain, aur node har access par
+    // path se resolve hota hai — isliye ref realloc/move/destroy ke baad bhi safe.
+    std::shared_ptr<Json::Impl> owner;
+    std::vector<json_ref_detail::Step> path;
 
-    explicit JsonRef(void* p) : node(p) {}
+    JsonRef(std::shared_ptr<Json::Impl> o, std::vector<json_ref_detail::Step> p)
+        : owner(std::move(o)), path(std::move(p)) {}
+
+    // path se node nikalo (defined in src/Json/Json.cpp). create=true -> missing
+    // key/index bana deta hai (nlohmann operator[] jaisa), false -> missing par throw.
+    void* nodePtr(bool create) const;
+
+    // path me ek step jod kar naya ref (node banana/resolve karna caller ka kaam)
+    JsonRef child(const json_ref_detail::Step& s) const
+    {
+        std::vector<json_ref_detail::Step> p = path;
+        p.push_back(s);
+        return JsonRef(owner, std::move(p));
+    }
+
     friend class Json;
     friend class JsonIterator;
     friend class JsonConstIterator;
@@ -401,10 +456,14 @@ std::ostream& operator<<(std::ostream& os, const Json& v);
 // ============================================================
 class JsonIterator {
 private:
-    void* container;        // the array / object being walked
+    // container pointer ki jagah owner + path (JsonRef jaisa hi) — iterator ke
+    // through bhi value resolve hoti hai, isliye realloc ke baad bhi safe.
+    std::shared_ptr<Json::Impl> owner;
+    std::vector<json_ref_detail::Step> path;
     std::size_t index;
 
-    JsonIterator(void* c, std::size_t i) : container(c), index(i) {}
+    JsonIterator(std::shared_ptr<Json::Impl> o, std::vector<json_ref_detail::Step> p, std::size_t i)
+        : owner(std::move(o)), path(std::move(p)), index(i) {}
     friend class Json;
     friend class JsonRef;
 

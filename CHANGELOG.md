@@ -4,6 +4,36 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (bug report 2027-01-02 — 7 findings)
+
+- **Json/JsonRef (high)** — `JsonRef` ab `shared_ptr<Impl>` + path rakhta hai (pehle
+  `void* node` raw pointer tha). Array realloc/insert ke baad ya owner Json destroy hone
+  par bhi ref valid rehta hai; gayab hui value padhne par `JsonRangeError` (pehle UB).
+  `Json::impl` ab `shared_ptr<Impl>`. Public API wahi.
+- **Storage/Upload (high)** — `sanitiseFilename()` me 100-char cap `size_t` underflow
+  karta tha jab extension >= 100 chars ho; ab budget truncated extension se banta hai,
+  result har haal me <= 100 chars.
+- **Http/Server (protocol)** — HTTP/1.1 keep-alive ab asli hai: 1.1 par default on,
+  `Connection: close` par band, 1.0 par sirf explicit `Connection: keep-alive` se; kept
+  connection par `Connection: keep-alive` + `Keep-Alive: timeout, max` headers; pipelined
+  bytes wahi connection par process hote hain; `setKeepAlive(bool)`,
+  `setKeepAliveMaxRequests(n)` (default 100), `setKeepAliveTimeout(s)` (default 5).
+  Streaming/SSE, parse errors, rejectRequest, WebSocket upgrade aur h2 path pehle jaise
+  close karte hain.
+- **Http/Http2 (protocol)** — outbound flow control enforce: connection + per-stream send
+  window, `SETTINGS_INITIAL_WINDOW_SIZE` delta sab open streams par, peer ka
+  `SETTINGS_MAX_FRAME_SIZE`, body queue + `WINDOW_UPDATE` par flush. `WINDOW_UPDATE`
+  increment 0 -> PROTOCOL_ERROR (GOAWAY / RST_STREAM), overflow -> FLOW_CONTROL_ERROR.
+- **Format/Markdown (security)** — link/image URL scheme allow-list (`http`, `https`,
+  `mailto`, `tel` + relative); `javascript:`/`data:`/`vbscript:` blocked (entity/percent/
+  control-char obfuscation ke baad bhi). Blocked link par sirf label text. Naya
+  `Markdown::Options::allowUnsafeUrls` (default false).
+- **String/Str** — `toSnakeCase`/`toKebabCase`/`toCamelCase` ab acronym boundary todte
+  hain: `HTTPServer` -> `http_server`, `XMLHttpRequest` -> `xml_http_request`.
+- **Http/Server (docs)** — `threadCount()` ka minimum 4 threads aur `NOVA_THREADS=0` ka
+  matlab docs me likha.
+- Naye tests: `Bugfix4CoreTest`, `KeepAliveTest`, `Http2FlowControlTest`, `MarkdownLinkTest`.
+
 ### Changed (.nova GitHub language stats)
 
 - `.gitattributes`: `*.nova linguist-language=Blade -linguist-detectable` — Blade sirf
