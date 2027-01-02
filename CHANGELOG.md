@@ -4,6 +4,22 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (nova::Ffmpeg — ffmpeg/ffprobe wrapper, roadmap se bahar)
+
+- **Core** (`docs/ffmpeg-core.md`): `nova::Ffmpeg::Command` — fluent argv builder (input/output/format/
+  videoCodec/audioCodec/crf/preset/bitrate/resolution/fps/pixelFormat/videoFilter/audioFilter/
+  filterComplex/map/metadata/noVideo/noAudio/overwrite/start/duration/frames/threads/movflagsFaststart/
+  progress/quiet/arg), `argv()/toString()/run()/run(onProgress)`; `Filters` (scale/crop/fps/format/
+  hflip/vflip/rotate/trim/volume/loudnorm/atempo/fade/overlay/drawtext/subtitles/add);
+  `FfmpegError` (exit code + stderr tail); `Runner` seam (default = `nova::Process::run`);
+  progress parsing (`out_time_ms`/`out_time_us`, `fps`, `speed`, `progress=end`);
+  `probe()` → `MediaInfo` (streams, fps, tags, `video()/audio()/describe()`); `Job` (async start/wait/cancel).
+- **Ops** (`docs/ffmpeg-ops.md`): `transcode(TranscodeOptions)`, `toMp4`, `thumbnail`, `extractFrame`,
+  `toGif`, `extractAudio`, `stripAudio`, `stripVideo`, `resize`, `compress`, `trim`, `speed`,
+  `loudnorm`, `watermark`, `burnSubtitles`, `hls`, `writeConcatList`/`concat`, `mergeAudioVideo`,
+  `twoPassFirst`/`twoPassSecond`/`twoPass`.
+- Naye tests: `FfmpegCoreTest` 277, `FfmpegOpsTest` 246 (sab offline — fake runner + argv assertions).
+
 ### Added (nova::Dusk — browser testing, Dusk/Panther jaisa)
 
 - **WebDriver protocol client** (`docs/dusk-webdriver.md`): `nova::Dusk::WebDriver` — W3C WebDriver over

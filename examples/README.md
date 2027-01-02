@@ -183,3 +183,10 @@ Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/REA
 | `dusk_driver.cpp` | `WebDriver` — session, navigate, element, type/click |
 | `dusk_browser.cpp` | fluent `Browser` — visit, type, click, wait, assert |
 | `dusk_dom.cpp` | `DomBrowser` — bina Chrome HTML par assertions |
+
+## nova::Ffmpeg
+
+| File | Kya dikhata hai |
+|---|---|
+| `ffmpeg_basic.cpp` | `Command` + `Filters`, `probe()`/MediaInfo, progress |
+| `ffmpeg_ops.cpp` | ready-made ops — thumbnail, gif, hls, two-pass, concat |

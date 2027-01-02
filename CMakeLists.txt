@@ -541,6 +541,11 @@ add_library(nova
         src/Dusk/Browser.cpp
         src/Dusk/Page.cpp
         src/Dusk/DomBrowser.cpp
+        src/Ffmpeg/Command.cpp
+        src/Ffmpeg/Filters.cpp
+        src/Ffmpeg/Probe.cpp
+        src/Ffmpeg/Job.cpp
+        src/Ffmpeg/Ops.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

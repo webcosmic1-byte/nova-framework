@@ -57,6 +57,8 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 - **nova::Dusk (Dusk/Panther jaisa, roadmap se bahar)** — W3C WebDriver client (`WebDriver`, `Selector`, `Element`), fluent `Browser` (26 assertions, waits, page objects, failure screenshots, Live helpers), aur `DomBrowser` (bina Chrome, CI me chalne wala HTML mode) — `docs/dusk-webdriver.md`, `docs/dusk-browser.md`, `docs/dusk-dom.md`
 
+- **nova::Ffmpeg (ffmpeg wrapper, roadmap se bahar)** — fluent `Command` + `Filters` builder, `probe()` → `MediaInfo`, progress parsing + async `Job`, aur 21 ready-made ops (transcode, thumbnail, gif, hls, concat, two-pass, watermark, subtitles, loudnorm, …) — `docs/ffmpeg-core.md`, `docs/ffmpeg-ops.md`
+
 ## Aage
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)

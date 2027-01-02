@@ -115,3 +115,5 @@ Examples: [`../examples/`](../examples) — har module ke chhote chalne wale pro
 | [dusk-webdriver.md](dusk-webdriver.md) | `nova::Dusk` protocol layer — `WebDriver`, `Selector`, `Element` (W3C WebDriver) |
 | [dusk-browser.md](dusk-browser.md) | fluent `Browser` — assertions, waits, page objects, Live helpers, screenshots |
 | [dusk-dom.md](dusk-dom.md) | `DomBrowser` — bina Chrome, static HTML par Dusk assertions |
+| [ffmpeg-core.md](ffmpeg-core.md) | `nova::Ffmpeg` core — `Command`, `Filters`, `probe`/`MediaInfo`, progress, `Job` |
+| [ffmpeg-ops.md](ffmpeg-ops.md) | ready-made ffmpeg ops — thumbnail, gif, hls, concat, two-pass, watermark, … |
