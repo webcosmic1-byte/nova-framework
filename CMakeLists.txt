@@ -840,6 +840,14 @@ target_compile_options(nova PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>
         $<$<CXX_COMPILER_ID:MSVC>:/W4>)
 
+# MSVC ka purana (traditional) preprocessor NOVA_REFLECT ke variadic for-each
+# (EVAL/MAP_NEXT wala) ko galat expand karta tha — ReflectTest Windows par
+# "error C2143: missing ')' before ','" ke saath fail hua. Conformant
+# preprocessor (/Zc:preprocessor, VS2019 16.5+) usi macro ko theek chalata hai.
+# PUBLIC rakha hai taaki tests aur library ke consumers ko bhi ye flag mile.
+target_compile_options(nova PUBLIC
+        $<$<CXX_COMPILER_ID:MSVC>:/Zc:preprocessor>)
+
 set_target_properties(nova PROPERTIES
         OUTPUT_NAME nova
         VERSION ${PROJECT_VERSION}

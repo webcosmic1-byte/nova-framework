@@ -4,6 +4,17 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Fixed (Windows CI — ReflectTest build + FfmpegCoreTest toString)
+
+- **CMakeLists.txt**: MSVC ke liye `target_compile_options(nova PUBLIC /Zc:preprocessor)` add kiya.
+  Purana (traditional) preprocessor `NOVA_REFLECT` ke variadic for-each (EVAL/MAP_NEXT wala) ko galat
+  expand karta tha — `tests/Reflect/ReflectTest.cpp` Windows par `error C2143: missing ')' before ','`
+  ke saath fail hua. Conformant preprocessor (VS2019 16.5+) usi macro ko theek chalata hai.
+  PUBLIC hai taaki tests aur library consumers ko bhi flag mile.
+- **tests/Ffmpeg/FfmpegCoreTest.cpp**: `Command::toString()` wala check ab platform-aware hai —
+  Windows par `nova::Process::joinCommand` double quotes lagata hai (`-i "my video.mp4"`),
+  Linux/macOS par single quotes. Pehle sirf POSIX wali line thi, isliye Windows par 1 check fail hota tha.
+
 ### Added (Section K ke bache hue — reflection, struct serialization, tick scheduler, small-footprint config, build infra)
 
 - **Reflection** (`docs/reflect.md`): `NOVA_REFLECT(Type, (int, id), (std::string, name), ...)` macro (C++17 me

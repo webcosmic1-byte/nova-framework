@@ -212,7 +212,12 @@ NOVA_TEST_MAIN("nova::Ffmpeg core")
         cmd.input("my video.mp4").output("out.mp4").videoCodec("libx264");
 
         const std::string line = cmd.toString();
+#if defined(_WIN32)
+        // Windows par nova::Process::joinCommand double quotes lagata hai
+        NOVA_CHECK_TRUE(line.find("ffmpeg -i \"my video.mp4\" -c:v libx264 out.mp4") != std::string::npos);
+#else
         NOVA_CHECK_TRUE(line.find("ffmpeg -i 'my video.mp4' -c:v libx264 out.mp4") != std::string::npos);
+#endif
     }
 
     // ---- filters(): video -> -vf, audio -> -af, dono -> dono flags ----
