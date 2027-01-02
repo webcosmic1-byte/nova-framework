@@ -535,6 +535,12 @@ add_library(nova
         src/Live/Lazy.cpp
         src/Live/Authorize.cpp
         src/Live/Testing.cpp
+        src/Dusk/Selector.cpp
+        src/Dusk/WebDriver.cpp
+        src/Dusk/Element.cpp
+        src/Dusk/Browser.cpp
+        src/Dusk/Page.cpp
+        src/Dusk/DomBrowser.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

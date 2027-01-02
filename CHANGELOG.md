@@ -4,6 +4,28 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (nova::Dusk — browser testing, Dusk/Panther jaisa)
+
+- **WebDriver protocol client** (`docs/dusk-webdriver.md`): `nova::Dusk::WebDriver` — W3C WebDriver over
+  `nova::Http::Client` (session, navigate/url/title/source, back/forward/refresh, screenshot, element(s),
+  execute/sync, cookies, window handles, timeouts, W3C actions for hover, retry on connection error);
+  `Selector` (css/xpath/id/name/className/tag/linkText/data/text/any); `Element`
+  (click/clear/type/submit/select/attach/hover/scrollIntoView + text/attribute/property/value/tagName/
+  isDisplayed/isEnabled/isSelected); W3C error → `DuskError(message, errorCode)`.
+- **Browser** (`docs/dusk-browser.md`): fluent `Browser` + `BrowserOptions` (chrome/headless/window
+  size/args/timeouts/screenshot dir), navigation, interaction, ~26 Dusk assertions
+  (`assertSee/assertSeeText/assertDontSee/assertTitle/assertPathIs/assertQueryStringHas/assertVisible/
+  assertChecked/assertSelected/assertInputValue/assertAttribute/assertHasClass/assertEnabled/
+  assertSourceHas/assertScript/assertSeeInOrder/...`), waits (`waitFor/waitForText/waitForLink/
+  waitUntilMissing/waitUntil/pause`), failure par screenshot + page source save (`AssertionFailed`),
+  page objects (`Page`), aur nova::Live helpers (`assertLiveComponent`, `assertLiveSnapshotValid`,
+  `liveCall`, `liveSet`, `liveText`).
+- **DomBrowser** (`docs/dusk-dom.md`): bina Chrome/ChromeDriver wala mode — `nova::Format::HtmlParser`
+  par CSS-subset engine (tag/#id/.class/[attr]/descendant/child/comma/nth-child), `load/registerPage/
+  visit`, `fill/check/uncheck/select/click/submit`, wahi Dusk assertions — CI me browser tests chal sakte hain.
+- Naye tests: `DuskWebDriverTest` 248, `DuskBrowserTest` 206, `DuskDomTest` 188 (sab offline —
+  fake WebDriver HTTP server ya in-memory HTML).
+
 ### Added (nova::Live — Livewire-jaisa reactive components)
 
 - **Core** (`docs/live-core.md`): `nova::Live::Component` — JSON-typed properties (locked / url-synced),

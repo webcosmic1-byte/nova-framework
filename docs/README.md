@@ -112,3 +112,6 @@ Examples: [`../examples/`](../examples) — har module ke chhote chalne wale pro
 | [live-transport.md](live-transport.md) | `LiveServer` — /live/message, /live/upload, /live/live.js, /live/ws, CSRF, rate limit, HTML diff |
 | [live-client.md](live-client.md) | browser runtime — `window.Live`, `$wire`, `wire:*` directives, morph, transport |
 | [live-extras.md](live-extras.md) | uploads, pagination, URL sync, lazy components, authorise gates, `LiveTest` |
+| [dusk-webdriver.md](dusk-webdriver.md) | `nova::Dusk` protocol layer — `WebDriver`, `Selector`, `Element` (W3C WebDriver) |
+| [dusk-browser.md](dusk-browser.md) | fluent `Browser` — assertions, waits, page objects, Live helpers, screenshots |
+| [dusk-dom.md](dusk-dom.md) | `DomBrowser` — bina Chrome, static HTML par Dusk assertions |

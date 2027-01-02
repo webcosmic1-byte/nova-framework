@@ -55,6 +55,8 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 - **nova::Live (Livewire-jaisa, roadmap se bahar)** — `Component` (properties, hooks, actions, computed, validation, events, snapshot + HMAC checksum), `@live/@this/@entangle/@script/@assets/@teleport/@persist/@island/@liveStyles/@liveScripts` directives, `LiveServer` (`/live/message`, `/live/upload`, `/live/live.js`, `/live/ws`, CSRF, rate limit, HTML diff), client runtime `resources/live.js` (morph, `$wire`, `wire:*`), uploads, pagination, URL sync, lazy, authorise gates, `LiveTest` — `docs/live-core.md`, `docs/live-directives.md`, `docs/live-transport.md`, `docs/live-client.md`, `docs/live-extras.md`
 
+- **nova::Dusk (Dusk/Panther jaisa, roadmap se bahar)** — W3C WebDriver client (`WebDriver`, `Selector`, `Element`), fluent `Browser` (26 assertions, waits, page objects, failure screenshots, Live helpers), aur `DomBrowser` (bina Chrome, CI me chalne wala HTML mode) — `docs/dusk-webdriver.md`, `docs/dusk-browser.md`, `docs/dusk-dom.md`
+
 ## Aage
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)

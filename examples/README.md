@@ -175,3 +175,11 @@ Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/REA
 | `live_server.cpp` | `LiveServer` routes (message / upload / live.js / ws) |
 | `live_posts.cpp` | pagination + URL sync + upload + `LiveTest` |
 | `live_script.cpp` | `nova::Live::scriptTag()` (client runtime) |
+
+## nova::Dusk (browser testing)
+
+| File | Kya dikhata hai |
+|---|---|
+| `dusk_driver.cpp` | `WebDriver` — session, navigate, element, type/click |
+| `dusk_browser.cpp` | fluent `Browser` — visit, type, click, wait, assert |
+| `dusk_dom.cpp` | `DomBrowser` — bina Chrome HTML par assertions |
