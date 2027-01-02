@@ -53,6 +53,8 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 - **Section K: integrations** (`Otp`, `Sms`, `Push`, `Payment` Razorpay/Stripe, `MailTemplate`) — `docs/otp.md`, `docs/sms.md`, `docs/push.md`, `docs/payment.md`, `docs/mailtemplate.md`
 - **Section K: app infra** (`Container` DI, `Plugin` registry, `DevServer` hot reload, `Admin` CRUD generator) — `docs/container.md`, `docs/plugin.md`, `docs/devserver.md`, `docs/admin.md`
 
+- **nova::Live (Livewire-jaisa, roadmap se bahar)** — `Component` (properties, hooks, actions, computed, validation, events, snapshot + HMAC checksum), `@live/@this/@entangle/@script/@assets/@teleport/@persist/@island/@liveStyles/@liveScripts` directives, `LiveServer` (`/live/message`, `/live/upload`, `/live/live.js`, `/live/ws`, CSRF, rate limit, HTML diff), client runtime `resources/live.js` (morph, `$wire`, `wire:*`), uploads, pagination, URL sync, lazy, authorise gates, `LiveTest` — `docs/live-core.md`, `docs/live-directives.md`, `docs/live-transport.md`, `docs/live-client.md`, `docs/live-extras.md`
+
 ## Aage
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)

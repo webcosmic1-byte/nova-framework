@@ -165,3 +165,13 @@ Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/REA
 | `media_kit.cpp` | Image (PNG/BMP/PPM/JPEG), PDF, XLSX | `./build/example_media_kit` |
 | `integrations_kit.cpp` | OTP, SMS, Push, Payment signatures, MailTemplate + queue | `./build/example_integrations_kit` |
 | `app_kit.cpp` | DI container, plugin registry, DevServer hot reload, Admin panel | `./build/example_app_kit` |
+
+## nova::Live
+
+| File | Kya dikhata hai |
+|---|---|
+| `live_counter.cpp` | Counter component — property, action, computed, validation, snapshot |
+| `live_directives.cpp` | `@live`, `@script`, `@liveStyles`, `@liveScripts` template me |
+| `live_server.cpp` | `LiveServer` routes (message / upload / live.js / ws) |
+| `live_posts.cpp` | pagination + URL sync + upload + `LiveTest` |
+| `live_script.cpp` | `nova::Live::scriptTag()` (client runtime) |

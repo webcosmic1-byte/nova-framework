@@ -20,6 +20,10 @@
 #include <nova/Log.hpp>
 #include <nova/Uuid.hpp>
 
+// nova::Live directives (@live / @this / @script / ... ) — engine sirf
+// halka header dekhta hai, asli kaam src/Live/Directives.cpp me hai.
+#include <nova/Live/Directives.hpp>
+
 namespace nova {
 
 namespace {
@@ -765,7 +769,10 @@ struct Node {
         Text, Echo, RawEcho, JsonEcho, If, ForEach, For, While, Set, Include,
         Extends, Section, Yield, Parent, Push, Stack, Forelse, Unless, Isset, EmptyDir,
         Switch, Break, Continue, Php, Verbatim, Once, HasSection, SectionMissing,
-        ClassAttr, StyleAttr, AttrFlag, Dump, Method, Csrf, ErrorDir, Each
+        ClassAttr, StyleAttr, AttrFlag, Dump, Method, Csrf, ErrorDir, Each,
+        // nova::Live directives (include/nova/Live/Directives.hpp)
+        LiveComponent, LiveThis, LiveEntangle, LiveScript, LiveAssets,
+        LiveTeleport, LivePersist, LiveIsland, LiveStyles, LiveScripts
     };
     Kind kind = Kind::Text;
     std::string text;                        // Text content / expression
@@ -1384,6 +1391,79 @@ private:
                     continue;
                 }
 
+                // ---------------- nova::Live directives ----------------
+
+                // @live('name', ['prop' => value]) / @livewire(...) — dono ek hi cheez
+                if (word == "live" || word == "livewire") {
+                    Node node;
+                    node.kind = Node::Kind::LiveComponent;
+                    node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // @this -> JS me current component ka $wire
+                if (word == "this") {
+                    Node node;
+                    node.kind = Node::Kind::LiveThis;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // @entangle('prop') -> $wire.entangle('prop')
+                if (word == "entangle") {
+                    Node node;
+                    node.kind = Node::Kind::LiveEntangle;
+                    node.text = arg;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // @script ... @endscript / @assets ... @endassets
+                // Body raw hai (JS/CSS hai, template nahi) — @verbatim jaisa.
+                if (word == "script" || word == "assets") {
+                    const bool isScript = (word == "script");
+                    const std::string endWord = isScript ? "@endscript" : "@endassets";
+                    const std::size_t end = src_.find(endWord, pos_);
+                    if (end == std::string::npos) {
+                        throw TemplateError("Template: @" + word + " band nahi hua (@" +
+                                            endWord.substr(1) + " missing)");
+                    }
+                    Node node;
+                    node.kind = isScript ? Node::Kind::LiveScript : Node::Kind::LiveAssets;
+                    node.text = src_.substr(pos_, end - pos_);   // raw body
+                    node.text2 = arg;                            // optional naam: @script('counter')
+                    pos_ = end + endWord.size();
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // @teleport('sel') / @persist('name') / @island — wrapper divs
+                if (word == "teleport" || word == "persist" || word == "island") {
+                    Node node;
+                    node.kind = (word == "teleport") ? Node::Kind::LiveTeleport
+                              : (word == "persist") ? Node::Kind::LivePersist
+                                                     : Node::Kind::LiveIsland;
+                    node.text = arg;
+                    const std::string endWord = "end" + word;
+                    std::string stop;
+                    node.bodies.push_back(parseBlock({endWord}, stop));
+                    if (stop != endWord) {
+                        throw TemplateError("Template: @" + word + " band nahi hua (@" + endWord +
+                                            " missing)");
+                    }
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
+                // @liveStyles / @liveScripts — client runtime
+                if (word == "liveStyles" || word == "liveScripts") {
+                    Node node;
+                    node.kind = (word == "liveStyles") ? Node::Kind::LiveStyles : Node::Kind::LiveScripts;
+                    nodes.push_back(std::move(node));
+                    continue;
+                }
+
                 throw TemplateError("Template: aisa directive nahi hai: @" + word);
             }
 
@@ -1971,6 +2051,86 @@ void renderNodes(const std::vector<Node>& nodes, Json& ctx, std::string& out,
                 out += tpl.renderNamed(viewName, merged);
                 break;
             }
+
+            // ---------------- nova::Live directives ----------------
+
+            case Node::Kind::LiveComponent: {
+                // @live('name', ['prop' => value, ...]) — naam aur props dono
+                // expression hain: '@live($name, ["a" => $x])' bhi chalta hai.
+                const std::vector<std::string> parts = splitArgs(node.text);
+                if (parts.empty() || trimCopy(parts[0]).empty()) {
+                    throw TemplateError("nova::Live: @live me component ka naam chahiye: @live('name')");
+                }
+                if (parts.size() > 2) {
+                    throw TemplateError("nova::Live: @live me sirf do argument: @live('name', ['prop' => value])");
+                }
+                const std::string name = valueToString(evaluateExpression(parts[0], ctx));
+                Json props = Json::object();
+                if (parts.size() > 1) props = evaluateExpression(parts[1], ctx);
+                out += nova::Live::directives::renderComponent(name, props);
+                break;
+            }
+            case Node::Kind::LiveThis:
+                // inline handler me: onclick="@this.increment()" -> onclick="$wire.increment()"
+                out += nova::Live::directives::jsThis();
+                break;
+            case Node::Kind::LiveEntangle: {
+                if (trimCopy(node.text).empty()) {
+                    throw TemplateError("nova::Live: @entangle me property ka naam chahiye: @entangle('prop')");
+                }
+                const std::string prop = valueToString(evaluateExpression(node.text, ctx));
+                out += nova::Live::directives::jsEntangle(prop);
+                break;
+            }
+            case Node::Kind::LiveScript:
+            case Node::Kind::LiveAssets: {
+                // block ka naam optional hai: @script('counter') ... @endscript
+                std::string blockName;
+                if (!trimCopy(node.text2).empty()) {
+                    blockName = valueToString(evaluateExpression(node.text2, ctx));
+                }
+                if (node.kind == Node::Kind::LiveScript) {
+                    nova::Live::directives::addScriptBlock(blockName, node.text);
+                } else {
+                    nova::Live::directives::addAssetBlock(blockName, node.text);
+                }
+                break;
+            }
+            case Node::Kind::LiveTeleport: {
+                if (trimCopy(node.text).empty()) {
+                    throw TemplateError("nova::Live: @teleport me selector chahiye: @teleport('#modal')");
+                }
+                const std::string selector = valueToString(evaluateExpression(node.text, ctx));
+                out += "<div wire:teleport=\"";
+                out += escapeHtml(selector);
+                out += "\">";
+                renderBody(node.bodies[0], ctx, out, tpl, depth);
+                out += "</div>";
+                break;
+            }
+            case Node::Kind::LivePersist: {
+                if (trimCopy(node.text).empty()) {
+                    throw TemplateError("nova::Live: @persist me naam chahiye: @persist('player')");
+                }
+                const std::string persistName = valueToString(evaluateExpression(node.text, ctx));
+                out += "<div wire:persist=\"";
+                out += escapeHtml(persistName);
+                out += "\">";
+                renderBody(node.bodies[0], ctx, out, tpl, depth);
+                out += "</div>";
+                break;
+            }
+            case Node::Kind::LiveIsland:
+                out += "<div wire:island>";
+                renderBody(node.bodies[0], ctx, out, tpl, depth);
+                out += "</div>";
+                break;
+            case Node::Kind::LiveStyles:
+                out += nova::Live::directives::liveStyles();
+                break;
+            case Node::Kind::LiveScripts:
+                out += nova::Live::directives::liveScripts();
+                break;
         }
     }
 }
@@ -2107,6 +2267,8 @@ std::string Template::render(const std::string& source, const Json& data) const
         localState.csrfToken = token;
         gLastCsrfToken = token;
         gState = &localState;
+        // nova::Live: @script / @assets blocks is page ke liye jama karo
+        nova::Live::directives::beginPageRender();
     }
 
     try {
@@ -2124,13 +2286,20 @@ std::string Template::render(const std::string& source, const Json& data) const
         }
     } catch (const BreakSignal&) {
         gState = previous;
+        if (topLevel) nova::Live::directives::abortPageRender();
         throw TemplateError("Template: @break loop ke bahar hai");
     } catch (const ContinueSignal&) {
         gState = previous;
+        if (topLevel) nova::Live::directives::abortPageRender();
         throw TemplateError("Template: @continue loop ke bahar hai");
     } catch (...) {
         gState = previous;
+        if (topLevel) nova::Live::directives::abortPageRender();
         throw;
+    }
+    if (topLevel) {
+        // page ke aakhir me jama hue @assets + @script blocks
+        nova::Live::directives::endPageRender(out);
     }
     gState = previous;
     return out;

@@ -68,7 +68,11 @@ const std::set<std::string>& templateDirectives()
         "break", "continue", "php", "endphp", "verbatim", "endverbatim", "once", "endonce",
         "hasSection", "sectionMissing", "class", "style", "checked", "selected",
         "disabled", "readonly", "required", "dump", "method", "csrf", "error", "enderror",
-        "each", "includeWhen", "includeUnless", "includeIf", "includeFirst"
+        "each", "includeWhen", "includeUnless", "includeIf", "includeFirst",
+        // nova::Live template directives — ye bhi sirf interpreter me chalte hain
+        "live", "livewire", "this", "entangle", "script", "endscript",
+        "assets", "endassets", "teleport", "endteleport", "persist", "endpersist",
+        "island", "endisland", "liveStyles", "liveScripts"
     };
     return names;
 }

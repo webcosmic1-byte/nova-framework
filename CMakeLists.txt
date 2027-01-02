@@ -521,6 +521,20 @@ add_library(nova
         src/App/Plugin.cpp
         src/App/DevServer.cpp
         src/App/Admin.cpp
+        src/Live/Component.cpp
+        src/Live/LiveRegistry.cpp
+        src/Live/LiveEnvelope.cpp
+        src/Live/Directives.cpp
+        src/Live/Diff.cpp
+        src/Live/Server.cpp
+        src/Live/Assets.cpp
+        src/Live/CoreStub.cpp
+        src/Live/Upload.cpp
+        src/Live/Pagination.cpp
+        src/Live/Url.cpp
+        src/Live/Lazy.cpp
+        src/Live/Authorize.cpp
+        src/Live/Testing.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

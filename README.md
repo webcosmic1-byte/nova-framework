@@ -189,6 +189,7 @@ int main() {
 | `<nova/Plugin.hpp>` | `nova::Plugin` | dynamic library plugin registry |
 | `<nova/DevServer.hpp>` | `nova::DevServer` | hot reload dev server (file watch + SSE) |
 | `<nova/Admin.hpp>` | `nova::Admin` | CRUD admin panel generator from a resource description |
+| `<nova/Live.hpp>` | `nova::Live` | Livewire-jaisa reactive components: Component, snapshot+checksum, `@live`, LiveServer, client JS, uploads, pagination, LiveTest |
 | `<nova/I18n.hpp>` | `nova::I18n`, `nova::Markdown` | translations (catalogs, locale switch, pluralisation), Markdown -> HTML renderer |
 | `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
 | `<nova/Format.hpp>` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | data formats: CSV/INI/TOML/YAML parsers, XML + XPath, HTML + CSS selector, URI + query string, MIME lookup, gzip/zip/tar, protobuf wire, basic SQL parser, text diff/patch/merge |

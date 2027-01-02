@@ -4,6 +4,33 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (nova::Live — Livewire-jaisa reactive components)
+
+- **Core** (`docs/live-core.md`): `nova::Live::Component` — JSON-typed properties (locked / url-synced),
+  lifecycle hooks (`mount/hydrate/dehydrate/updating/updated/rendering/rendered/render`), actions
+  (`addAction`), computed properties (cached), validation (16 rules + Laravel-style messages, error bag),
+  events (`dispatch/dispatchLocal/listen`), children/nesting, redirect, **snapshot + HMAC-SHA256
+  checksum** (tamper reject), `LiveRegistry`, `encodeSnapshot/decodeSnapshot`, `renderComponentHtml`,
+  `handleUpdate(snapshot, updates, calls, outSnapshot, registry)`.
+- **Template directives** (`docs/live-directives.md`): `@live('name', [...])` / `@livewire`, `@this`,
+  `@entangle`, `@script…@endscript`, `@assets…@endassets`, `@teleport`, `@persist`, `@island`,
+  `@liveStyles`, `@liveScripts` — with per-page dedupe and `wire:*` passthrough.
+- **Transport** (`docs/live-transport.md`): `nova::Live::LiveServer` — `POST /live/message`,
+  `POST /live/upload`, `GET /live/live.js`, WebSocket `/live/ws`, CSRF, upload dir + max size (413),
+  in-memory rate limit (429), error envelopes, plus `nova::Live::diffHtml` (server-side HTML diff,
+  `effects.diff` jab chhota ho).
+- **Client runtime** (`docs/live-client.md`): `resources/live.js` (vanilla ES2020, no deps) —
+  `window.Live`, `$wire` proxy, saare `wire:*` directives + modifiers, WebSocket + fetch fallback,
+  batching, apna DOM morph (focus/scroll preserve, `wire:key`, `wire:ignore`), hooks, `Live.directive/magic`;
+  `nova::Live::script()/scriptTag()/scriptUrl()` se serve hota hai.
+- **Extras** (`docs/live-extras.md`): file uploads (`TemporaryUpload`, `validateUpload`, `store`,
+  `cleanup`, `handleUploaded`), pagination (`WithPagination`, `links()`), URL/query-string sync
+  (`UrlBindings`, `applyQueryString`, `queryString`), lazy components (`renderLazy`), authorisation
+  gates (`Authorize`), aur fluent **`LiveTest`** (`set/call/assertSet/assertSee/assertDispatched/
+  assertHasErrors/assertRedirect/assertPropertyLocked/assertForbidden`).
+- Naye tests: `LiveCoreTest` 303, `LiveDirectivesTest` 95, `LiveTransportTest` 180, `LiveAssetsTest` 39,
+  `LiveExtrasTest` 183, aur `tests/js/live.test.mjs` (node, 102 checks).
+
 ### Fixed (bug report 2027-01-02 — 7 findings)
 
 - **Json/JsonRef (high)** — `JsonRef` ab `shared_ptr<Impl>` + path rakhta hai (pehle

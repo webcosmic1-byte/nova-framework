@@ -107,3 +107,8 @@ Examples: [`../examples/`](../examples) — har module ke chhote chalne wale pro
 | [plugin.md](plugin.md) | `nova::Plugin` — dynamic library plugin registry |
 | [devserver.md](devserver.md) | `nova::DevServer` — hot reload dev server (SSE) |
 | [admin.md](admin.md) | `nova::Admin` — CRUD admin panel generator |
+| [live-core.md](live-core.md) | `nova::Live` core — Component, properties, hooks, actions, validation, snapshot + checksum |
+| [live-directives.md](live-directives.md) | `@live`, `@this`, `@entangle`, `@script`, `@assets`, `@teleport`, `@persist`, `@island`, `@liveStyles`, `@liveScripts` |
+| [live-transport.md](live-transport.md) | `LiveServer` — /live/message, /live/upload, /live/live.js, /live/ws, CSRF, rate limit, HTML diff |
+| [live-client.md](live-client.md) | browser runtime — `window.Live`, `$wire`, `wire:*` directives, morph, transport |
+| [live-extras.md](live-extras.md) | uploads, pagination, URL sync, lazy components, authorise gates, `LiveTest` |
