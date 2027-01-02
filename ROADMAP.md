@@ -59,6 +59,8 @@ Chhota version — poori list `nova-framework-roadmap.txt` me hai.
 
 - **nova::Ffmpeg (ffmpeg wrapper, roadmap se bahar)** — fluent `Command` + `Filters` builder, `probe()` → `MediaInfo`, progress parsing + async `Job`, aur 21 ready-made ops (transcode, thumbnail, gif, hls, concat, two-pass, watermark, subtitles, loudnorm, …) — `docs/ffmpeg-core.md`, `docs/ffmpeg-ops.md`
 
+- **Section K ke bache hue** — `nova::Reflect` (NOVA_REFLECT macro) + `nova::Serialize` (Json/MessagePack/CBOR/binary, envelope), `nova::TickScheduler`, `NOVA_FEATURE_*` + `NOVA_MINIMAL` small-footprint build, Dockerfile + devcontainer, emscripten/android-ndk toolchains, CI artifacts — `docs/reflect.md`, `docs/serialize-struct.md`, `docs/tick-scheduler.md`, `docs/embedded.md`, `docs/docker.md`, `docs/wasm.md`, `docs/mobile.md`, `docs/ci.md`
+
 ## Aage
 - nova CLI (`nova new`, `nova serve`, `nova make:*`, `nova test`, `nova doctor`)
 - Desktop app (SDL3 window/event loop, dialogs, UI toolkit, packaging)

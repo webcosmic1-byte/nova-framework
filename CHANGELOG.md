@@ -4,6 +4,25 @@ Nova ke badlav yahan likhe jaate hain (Keep a Changelog format).
 
 ## [Unreleased]
 
+### Added (Section K ke bache hue — reflection, struct serialization, tick scheduler, small-footprint config, build infra)
+
+- **Reflection** (`docs/reflect.md`): `NOVA_REFLECT(Type, (int, id), (std::string, name), ...)` macro (C++17 me
+  bhi chalta hai), `NOVA_REFLECT_NS(ns, Type, ...)`, `NOVA_ENUM_NAMES(Enum, A, B)` — `nova::Reflect::fields<T>()`,
+  `fieldNames()`, `hasField()`, `getField/setField`, `toJson/fromJson`, `isReflectable<T>`.
+- **Struct serialization** (`docs/serialize-struct.md`): `nova::Serialize::toJson/fromJson/toJsonString/fromJsonString`,
+  **MessagePack / CBOR / binary** round-trips, versioned envelope (`toEnvelope`/`fromEnvelope`), `diffFields`,
+  `NOVA_SERIALIZABLE` alias.
+- **Tick scheduler** (`docs/tick-scheduler.md`): `nova::TickScheduler` — `every/after/everyFrame/add`,
+  priority order, pause/resume/remove (callback ke andar bhi safe), `tick(dt)`/`advance()`, `setMaxDelta`,
+  `setMaxStepsPerTick`, `setTimeScale`, missed/failed stats, `attach(GameLoop&)`.
+- **Small-footprint config** (`docs/embedded.md`): `include/nova/Config/Features.hpp` (15 `NOVA_FEATURE_*` flags),
+  CMake `NOVA_MINIMAL` option (HTTP3/TLS/ONNXRUNTIME force-off + `NOVA_FEATURE_*` defs).
+- **Build infra**: `Dockerfile` (multi-stage, non-root runtime), `.dockerignore`,
+  `.devcontainer/devcontainer.json` (Codespaces), `cmake/toolchains/emscripten.cmake` (WebAssembly) aur
+  `android-ndk.cmake` (mobile), CI me `actions/upload-artifact@v4` step + `workflow_dispatch` — docs
+  `docker.md`, `wasm.md`, `mobile.md`, `ci.md`.
+- Naye tests: `ReflectTest` 164, `TickSchedulerTest` 172.
+
 ### Added (nova::Ffmpeg — ffmpeg/ffprobe wrapper, roadmap se bahar)
 
 - **Core** (`docs/ffmpeg-core.md`): `nova::Ffmpeg::Command` — fluent argv builder (input/output/format/

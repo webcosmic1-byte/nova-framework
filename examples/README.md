@@ -190,3 +190,10 @@ Har module ki detail `../docs/` me hai (index: [`../docs/README.md`](../docs/REA
 |---|---|
 | `ffmpeg_basic.cpp` | `Command` + `Filters`, `probe()`/MediaInfo, progress |
 | `ffmpeg_ops.cpp` | ready-made ops — thumbnail, gif, hls, two-pass, concat |
+
+## Section K ke extras
+
+| File | Kya dikhata hai |
+|---|---|
+| `reflect_demo.cpp` | `NOVA_REFLECT`, toJson/fromJson, get/setField, MessagePack/CBOR, envelope |
+| `tick_scheduler.cpp` | `TickScheduler` — 0.5 s spawn, 1 s save, everyFrame, one-shot |

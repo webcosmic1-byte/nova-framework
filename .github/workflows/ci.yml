@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,6 +20,21 @@ jobs:
 
       - name: Build
         run: cmake --build build --config Release
+
+      # Build ke binaries (test + example exe/lib) artifact me rakh dete hain.
+      # Windows par .exe, Linux par bina extension wale binaries — dono pattern
+      # ek hi path me, aur na mile to chup-chaap ignore (fail nahi).
+      - name: Artifacts upload karo
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-${{ matrix.os }}
+          path: |
+            build/**/*.exe
+            build/*
+            build/**/*.a
+            build/**/*.so
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --timeout 180

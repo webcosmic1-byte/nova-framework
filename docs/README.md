@@ -117,3 +117,11 @@ Examples: [`../examples/`](../examples) — har module ke chhote chalne wale pro
 | [dusk-dom.md](dusk-dom.md) | `DomBrowser` — bina Chrome, static HTML par Dusk assertions |
 | [ffmpeg-core.md](ffmpeg-core.md) | `nova::Ffmpeg` core — `Command`, `Filters`, `probe`/`MediaInfo`, progress, `Job` |
 | [ffmpeg-ops.md](ffmpeg-ops.md) | ready-made ffmpeg ops — thumbnail, gif, hls, concat, two-pass, watermark, … |
+| [reflect.md](reflect.md) | `nova::Reflect` — `NOVA_REFLECT` macro, field names, get/set |
+| [serialize-struct.md](serialize-struct.md) | `nova::Serialize` — struct ↔ Json / MessagePack / CBOR / binary |
+| [tick-scheduler.md](tick-scheduler.md) | `nova::TickScheduler` — game/app tick scheduler |
+| [embedded.md](embedded.md) | small-footprint build — `NOVA_FEATURE_*` + `NOVA_MINIMAL` |
+| [docker.md](docker.md) | Docker image + devcontainer/Codespaces |
+| [wasm.md](wasm.md) | WebAssembly (Emscripten) target |
+| [mobile.md](mobile.md) | Android NDK / iOS build notes |
+| [ci.md](ci.md) | CI + release workflows |

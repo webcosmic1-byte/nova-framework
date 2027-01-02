@@ -97,6 +97,30 @@ target_compile_options(nova_sqlite PRIVATE
 
 # Windows par sqlite ko bhi winsock/threade nahi chahiye (pure C, stdlib kaafi hai).
 
+# ---- Chhota (minimal / embedded) build: NOVA_MINIMAL ----
+# Ek hi switch jo bhaari optional cheezein band kar deta hai (dekho docs/embedded.md):
+#   NOVA_ENABLE_HTTP3       OFF  (picoquic/picotls fetch hi nahi hota)
+#   NOVA_ENABLE_TLS         OFF  (OpenSSL dhoondha hi nahi jaata)
+#   NOVA_ENABLE_ONNXRUNTIME OFF  (ONNX Runtime wrapper stub mode me)
+#   + NOVA_FEATURE_HTTP3/TLS/AI = 0 compile definitions
+#
+# Option OFF (default) ho to neeche ka kuch bhi nahi chalta — purana behaviour
+# bilkul waisa hi rehta hai. Block ko yahan (library banne se pehle) rakha hai
+# kyunki NOVA_ENABLE_HTTP3 ka asar neeche 100 line baad padta hai; isliye
+# definitions `add_compile_definitions` se jaati hain (is directory ke saare
+# targets par lagti hain, jismein `nova` bhi hai).
+option(NOVA_MINIMAL "Chhota build: heavy optional modules off" OFF)
+if (NOVA_MINIMAL)
+    set(NOVA_ENABLE_HTTP3 OFF CACHE BOOL "" FORCE)
+    set(NOVA_ENABLE_TLS OFF CACHE BOOL "" FORCE)
+    set(NOVA_ENABLE_ONNXRUNTIME OFF CACHE BOOL "" FORCE)
+    add_compile_definitions(
+            NOVA_FEATURE_HTTP3=0
+            NOVA_FEATURE_TLS=0
+            NOVA_FEATURE_AI=0)
+    message(STATUS "Nova: NOVA_MINIMAL=ON -> HTTP3/TLS/ONNXRUNTIME OFF, NOVA_FEATURE_HTTP3/TLS/AI=0")
+endif ()
+
 # ---- Third-party: picoquic + picotls (asli QUIC transport, HTTP/3 ke liye) ----
 # picoquic (MIT, private-octopus) ek chhoti C library hai jo QUIC (RFC 9000/9001/9002)
 # ka poora implementation deti hai; TLS 1.3 ke liye picotls (MIT, h2o) chahiye.
@@ -546,6 +570,8 @@ add_library(nova
         src/Ffmpeg/Probe.cpp
         src/Ffmpeg/Job.cpp
         src/Ffmpeg/Ops.cpp
+        src/Reflect.cpp
+        src/TickScheduler.cpp
 )
 add_library(Nova::nova ALIAS nova)
 

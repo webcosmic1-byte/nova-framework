@@ -192,6 +192,10 @@ int main() {
 | `<nova/Live.hpp>` | `nova::Live` | Livewire-jaisa reactive components: Component, snapshot+checksum, `@live`, LiveServer, client JS, uploads, pagination, LiveTest |
 | `<nova/Dusk.hpp>` | `nova::Dusk` | browser testing (W3C WebDriver): `WebDriver`/`Selector`/`Element`, fluent `Browser` + assertions + waits + page objects + Live helpers, `DomBrowser` (bina Chrome) |
 | `<nova/Ffmpeg.hpp>` | `nova::Ffmpeg` | ffmpeg/ffprobe wrapper: fluent `Command` + `Filters`, `probe`/`MediaInfo`, progress + `Job`, ready-made ops (thumbnail, gif, hls, concat, two-pass, …) |
+| `<nova/Reflect.hpp>` | `nova::Reflect` | macro-based reflection — `NOVA_REFLECT`, field names, `toJson`/`fromJson` |
+| `<nova/Serialize.hpp>` | `nova::Serialize` | struct ↔ Json / MessagePack / CBOR / binary, versioned envelope, `diffFields` |
+| `<nova/TickScheduler.hpp>` | `nova::TickScheduler` | game/app tick scheduler — intervals, priority, one-shot, pause, time scale, stats |
+| `<nova/Config/Features.hpp>` | `nova::Config` | `NOVA_FEATURE_*` flags + `NOVA_MINIMAL` small-footprint build |
 | `<nova/I18n.hpp>` | `nova::I18n`, `nova::Markdown` | translations (catalogs, locale switch, pluralisation), Markdown -> HTML renderer |
 | `<nova/Result.hpp>` | `nova::Result<T, E>`, `Result<void, E>`, `Error`, `ResultError` | value ya error — exception-free error handling (std::expected jaisa) |
 | `<nova/Format.hpp>` | `nova::Csv`, `Ini`, `Toml`, `Yaml`, `Xml`, `HtmlParser`, `Uri`, `QueryString`, `Mime`, `Gzip`, `Zip`, `Tar`, `Protobuf`, `Sql`, `Diff` | data formats: CSV/INI/TOML/YAML parsers, XML + XPath, HTML + CSS selector, URI + query string, MIME lookup, gzip/zip/tar, protobuf wire, basic SQL parser, text diff/patch/merge |

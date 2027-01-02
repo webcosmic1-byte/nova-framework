@@ -1,0 +1,82 @@
+# ---- Docker build context se kya kya bahar rakhna hai ----
+# Isse build context chhota rehta hai aur image me junk nahi jaata.
+# Dhyan: Dockerfile jin folders ko COPY karta hai (src/, include/, tests/,
+# cmake/, examples/, tools/, resources/, .env) unhe yahan ignore NAHI karna.
+
+# ---- Build / install output ----
+build/
+build-*/
+cmake-build-*/
+out/
+dist/
+install/
+install-test/
+_deps/
+coverage/
+
+# ---- CMake / compiler generated ----
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+CMakeUserPresets.json
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.idb
+
+# ---- Git / VCS ----
+.git/
+.gitignore
+.gitattributes
+.github/
+
+# ---- Archives / release dabbas ----
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# ---- Editor / IDE ----
+.vscode/
+.idea/
+.vs/
+*.code-workspace
+*.user
+*.suo
+*.swp
+*~
+
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ---- Logs / secrets ----
+*.log
+.env.*
+# Note: repo ka .env (NOVA_VERSION ka source) ignore NAHI karte —
+# Dockerfile use explicitly COPY karta hai.
+
+# ---- Docs / misc (image me nahi chahiye) ----
+docs/
+CHANGELOG.md
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+README.md
+ROADMAP.md
+.clang-format
